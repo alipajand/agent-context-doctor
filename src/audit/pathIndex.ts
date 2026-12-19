@@ -8,12 +8,21 @@ import fs from 'node:fs/promises'
  * `package.json` at all. Paths are repo-relative and `/`-separated.
  */
 export type PathIndex = {
-  /** True when a file or directory with exactly this name exists anywhere. */
+  /**
+   * True when a file or directory with exactly this name was found. False
+   * only proves absence when `complete()` is true.
+   */
   hasName(name: string): Promise<boolean>
+  /**
+   * False when the walk stopped early (the entry cap or the depth limit), so
+   * absence and "exactly one match" cannot be concluded from the index.
+   */
+  complete(): Promise<boolean>
   /**
    * Paths whose trailing segments equal `suffix` (`server/dev-server.ts`
    * matches `packages/a/src/server/dev-server.ts`). With `directory`, only
-   * directories match. At most `limit` paths are returned.
+   * directories match. At most `limit` paths are returned. When the index
+   * is not complete, more matches may exist than are returned.
    */
   withSuffix(suffix: string, directory: boolean, limit?: number): Promise<string[]>
   /**
@@ -26,9 +35,10 @@ export type PathIndex = {
   lookup(rel: string): Promise<'present' | 'absent' | 'unknown'>
 }
 
-// The walk is bounded so a hostile or huge repository cannot exhaust memory:
-// twelve levels (the top level is depth 0) and a fixed number of entries.
-const MAX_DEPTH = 11
+// The entry cap bounds memory however the tree is shaped. The depth limit
+// only stops pathological nesting; real repositories stay far below it, and
+// a walk cut off by either limit is reported as incomplete.
+const MAX_DEPTH = 63
 export const MAX_INDEXED_PATHS = 400_000
 
 type Entries = {
@@ -122,6 +132,9 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
       if (entries.all.has(prefix)) return 'present'
       if (!entries.complete || entries.lowerCase.has(prefix.toLowerCase())) return 'unknown'
       return 'absent'
+    },
+    async complete() {
+      return (await load()).complete
     },
     async hasName(name) {
       return (await load()).byName.has(name)

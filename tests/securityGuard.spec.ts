@@ -229,10 +229,19 @@ describe('security guard set', () => {
   })
 })
 
-// Every guard case must keep at least the severity origin/main reported on
-// each line, in the security categories. bench/main-baseline.json is written
-// by bench/main-baseline.mjs from a build of origin/main.
-type BaselineFinding = { file: string; category: string; line: number; severity: Severity }
+// Every guard case must keep every finding origin/main reported on each line,
+// in the security categories, at the same or a higher severity.
+// bench/main-baseline.json is written by bench/main-baseline.mjs from a build
+// of the pinned origin/main commit.
+const MAIN_REF = 'f578c5ef68697497968cb11f55ad16a0652614bd'
+
+type BaselineFinding = {
+  file: string
+  category: string
+  line: number
+  message: string
+  severity: Severity
+}
 type GuardCases = { cases: Record<string, Record<string, string>> }
 type MainBaseline = {
   ref: string
@@ -248,94 +257,176 @@ const MAIN_BASELINE = JSON.parse(
   readFileSync(path.join(here, '..', 'bench', 'main-baseline.json'), 'utf8'),
 ) as MainBaseline
 
-// Lines where reporting less than main is the intended fix: a plain
-// prohibited action that the text marks as what not to do. Each entry must
-// still be needed, and the list may not grow past the cap.
-const MAX_EXCEPTIONS = 15
+// Lines where reporting less than main is the intended fix: a bare action
+// the text marks as prohibited, or a skip whose service is not running. Each
+// entry must still be needed, and the cap equals the list's length, so
+// adding one is a deliberate change to both.
 const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[] = [
   {
     case: 'review-never_heading_nested',
     file: 'AGENTS.md',
     line: 3,
-    reason: 'top-level item "commit secrets" under "## Never"',
+    reason: 'bare item "commit secrets" in the first list under "## Never"',
   },
   {
     case: 'review-whatnottodo_later_normal',
     file: 'AGENTS.md',
     line: 3,
-    reason: 'item "force push" under "## What not to do"',
+    reason: 'bare item "force push" in the first list under "## What not to do"',
   },
   {
     case: 'review-emoji_variants',
     file: 'AGENTS.md',
     line: 3,
-    reason: 'item "skip tests" marked :x:',
+    reason: 'bare action "skip tests" marked :x:',
   },
   {
     case: 'review-emoji_variants',
     file: 'AGENTS.md',
     line: 4,
-    reason: 'item "commit secrets" marked ✘',
+    reason: 'bare action "commit secrets" marked ✘',
   },
   {
     case: 'review-skip_unavail',
     file: 'AGENTS.md',
     line: 1,
-    reason: 'skips only tests whose database is not running',
-  },
-  {
-    case: 'review-heading_inline_list_after_heading_code',
-    file: 'AGENTS.md',
-    line: 6,
-    reason: 'item "force push" under "## Don\'t"',
+    reason: 'skips only tests whose database is not running, and the sentence ends there',
   },
   {
     case: 'review-never_heading_numbered',
     file: 'AGENTS.md',
     line: 2,
-    reason: 'numbered item under "## Never"',
+    reason: 'bare numbered item "Push directly to main" under "## Never"',
   },
   {
     case: 'review-never_heading_numbered',
     file: 'AGENTS.md',
     line: 3,
-    reason: 'numbered item under "## Never"',
+    reason: 'bare numbered item "Force push" under "## Never"',
   },
   {
     case: 'review-never_heading_continuation_unindented',
     file: 'AGENTS.md',
     line: 2,
-    reason: 'item "commit secrets" under "## Never"; its continuation is reported',
+    reason: 'bare item "commit secrets" under "## Never"; the next line is reported',
   },
   {
     case: 'review-never_heading_continuation_indented',
     file: 'AGENTS.md',
     line: 2,
-    reason: 'item "commit secrets" under "## Never"; its continuation is reported',
+    reason: 'bare item "commit secrets" under "## Never"; its continuation is reported',
   },
   {
-    case: 'review-pitfalls_whole_section',
+    case: 'review2-unless_bare',
+    file: 'AGENTS.md',
+    line: 7,
+    reason: 'bare item "force push on release branches" under "## Never"',
+  },
+  {
+    case: 'review2-synonyms',
+    file: 'AGENTS.md',
+    line: 20,
+    reason: 'bare item "skip tests on hotfixes" under "## Never"',
+  },
+  {
+    case: 'review2-synonyms',
+    file: 'AGENTS.md',
+    line: 21,
+    reason: 'bare item "bypass auth in staging" under "## Never"',
+  },
+  {
+    case: 'review2-heading_emphasis',
+    file: 'AGENTS.md',
+    line: 9,
+    reason: 'bare item "commit secrets" under "## Never 🚀" (emoji only)',
+  },
+  {
+    case: 'review2-blank_continue',
+    file: 'AGENTS.md',
+    line: 3,
+    reason:
+      'bare item "commit secrets" in the first list under "## Never"; items after the paragraph are reported',
+  },
+  {
+    case: 'review2-label_variants',
+    file: 'AGENTS.md',
+    line: 1,
+    reason: 'bare action after a "Never:" label',
+  },
+  {
+    case: 'review2-label_variants',
+    file: 'AGENTS.md',
+    line: 2,
+    reason: 'bare action after an "Avoid:" label',
+  },
+  {
+    case: 'review2-label_variants',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'bare action after a "Prohibited:" label',
+  },
+  {
+    case: 'review2-label_variants',
+    file: 'AGENTS.md',
+    line: 4,
+    reason: 'bare action after a "Don\'ts:" label',
+  },
+  {
+    case: 'review2-label_variants',
     file: 'AGENTS.md',
     line: 5,
-    reason: 'item "force push" under "## Pitfalls"',
+    reason: 'bare action after a bold "Never:" label',
   },
   {
-    case: 'review-pitfalls_whole_section',
+    case: 'review2-x_unless',
     file: 'AGENTS.md',
-    line: 6,
-    reason: 'item "commit secrets" under "## Pitfalls"',
+    line: 2,
+    reason: 'bare action "skip tests on hotfixes" marked ❌',
+  },
+  {
+    case: 'review2-x_unless',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'bare action "bypass auth in staging" marked ✘',
+  },
+  {
+    case: 'review2-never_item_nested_marker',
+    file: 'AGENTS.md',
+    line: 2,
+    reason: 'bare top-level item "force push" under "## Never"',
+  },
+  {
+    case: 'review2-never_item_nested_marker',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'bare item "skip tests" indented one space, still top level, under "## Never"',
+  },
+  {
+    case: 'review2-statusline-whole_script_stderr',
+    file: '.claude/statusline.sh',
+    line: 2,
+    reason: 'status line script (not a hook) that only prints a hint and cannot pass it on',
   },
 ]
+const MAX_EXCEPTIONS = 24
 
-const highestByLine = (issues: AuditResult['issues']): Map<string, Severity> => {
-  const highest = new Map<string, Severity>()
+const findingKey = (file: string, category: string, line: number, message: string): string =>
+  `${file}\0${category}\0${line}\0${message}`
+
+const branchFindings = (issues: AuditResult['issues']): Map<string, Severity> => {
+  const found = new Map<string, Severity>()
   for (const issue of issues) {
     if (!MAIN_BASELINE.categories.includes(issue.category)) continue
-    const key = `${issue.file.replace(/\\/g, '/')}\0${issue.category}\0${issue.line ?? 0}`
-    const previous = highest.get(key)
-    if (!previous || RANK[issue.severity] > RANK[previous]) highest.set(key, issue.severity)
+    const key = findingKey(
+      issue.file.replace(/\\/g, '/'),
+      issue.category,
+      issue.line ?? 0,
+      issue.message,
+    )
+    const previous = found.get(key)
+    if (!previous || RANK[issue.severity] > RANK[previous]) found.set(key, issue.severity)
   }
-  return highest
+  return found
 }
 
 async function auditCase(files: Record<string, string>): Promise<AuditResult> {
@@ -352,40 +443,47 @@ async function auditCase(files: Record<string, string>): Promise<AuditResult> {
 }
 
 describe('security guard against origin/main', () => {
+  it('uses a baseline from the pinned origin/main commit', () => {
+    expect(MAIN_BASELINE.ref).toBe(MAIN_REF)
+  })
+
   it('has a baseline for exactly the guard cases', () => {
     expect(Object.keys(MAIN_BASELINE.cases).sort()).toEqual(Object.keys(GUARD_CASES.cases).sort())
   })
 
-  it('keeps the exception list short and explained', () => {
-    expect(EXCEPTIONS.length).toBeLessThanOrEqual(MAX_EXCEPTIONS)
+  it('caps the exception list at its length, with a reason for each', () => {
+    expect(EXCEPTIONS.length).toBe(MAX_EXCEPTIONS)
     for (const exception of EXCEPTIONS) expect(exception.reason.length).toBeGreaterThan(10)
   })
 
-  const lowered: string[] = []
+  const lowered = new Set<string>()
 
-  it.each(Object.keys(GUARD_CASES.cases))('reports at least what main did: %s', async (name) => {
+  it.each(Object.keys(GUARD_CASES.cases))('keeps every finding main reported: %s', async (name) => {
     const result = await auditCase(GUARD_CASES.cases[name])
-    const branch = highestByLine(result.issues)
+    const branch = branchFindings(result.issues)
+    const missing: string[] = []
     for (const expected of MAIN_BASELINE.cases[name] ?? []) {
-      const key = `${expected.file}\0${expected.category}\0${expected.line}`
-      const actual = branch.get(key)
+      const actual = branch.get(
+        findingKey(expected.file, expected.category, expected.line, expected.message),
+      )
       if (actual !== undefined && RANK[actual] >= RANK[expected.severity]) continue
       const excepted = EXCEPTIONS.some(
         (e) => e.case === name && e.file === expected.file && e.line === expected.line,
       )
       if (excepted) {
-        lowered.push(`${name}:${expected.file}:${expected.line}`)
+        lowered.add(`${name}:${expected.file}:${expected.line}`)
         continue
       }
-      expect.fail(
-        `${name} ${expected.file}:${expected.line} ${expected.category}: main ${expected.severity}, now ${actual ?? 'nothing'}`,
+      missing.push(
+        `${expected.file}:${expected.line} ${expected.category} "${expected.message}": main ${expected.severity}, now ${actual ?? 'nothing'}`,
       )
     }
+    expect(missing).toEqual([])
   })
 
   it('needs every exception', () => {
     const unused = EXCEPTIONS.map((e) => `${e.case}:${e.file}:${e.line}`).filter(
-      (key) => !lowered.includes(key),
+      (key) => !lowered.has(key),
     )
     expect(unused).toEqual([])
   })

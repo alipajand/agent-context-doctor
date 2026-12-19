@@ -64,4 +64,23 @@ describe('createPathIndex', () => {
     }
     expect(held).toBe(10)
   })
+
+  it('says when a cut-off index cannot prove absence or uniqueness', async () => {
+    for (let i = 0; i < 30; i++) await write(`d${i}/f${i}.txt`)
+    const capped = createPathIndex(tmpDir, 10)
+    expect(await capped.complete()).toBe(false)
+    expect(await capped.lookup('nowhere/missing.txt')).toBe('unknown')
+    const full = createPathIndex(tmpDir)
+    expect(await full.complete()).toBe(true)
+    expect(await full.lookup('nowhere/missing.txt')).toBe('absent')
+    expect(await full.lookup('d3/f3.txt')).toBe('present')
+  })
+
+  it('leaves a path through a symlink to the disk', async () => {
+    await write('real/a.txt')
+    await fs.symlink(path.join(tmpDir, 'real'), path.join(tmpDir, 'link'))
+    const index = createPathIndex(tmpDir)
+    expect(await index.lookup('link/a.txt')).toBe('unknown')
+    expect(await index.lookup('link')).toBe('unknown')
+  })
 })
