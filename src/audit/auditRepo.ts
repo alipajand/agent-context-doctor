@@ -20,8 +20,7 @@ import { fingerprintIssue } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
 import { buildDelegationGraph, loadImportedFiles } from './delegation.js'
-import { glob } from 'tinyglobby'
-import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
+import { createPathIndex, type PathIndex } from './pathIndex.js'
 import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
@@ -54,47 +53,85 @@ export type AuditOptions = {
 type LoadedFile = { path: string; kind: ContextFileKind; content: string }
 
 type ReferenceContext = {
-  gitignore: GitignoreMatcher
-  /** True when a file or directory with this exact name exists anywhere in the repository. */
-  nameExists: (name: string) => Promise<boolean>
+  /** The .gitignore matcher of a repo-relative directory ('' is the root). */
+  gitignoreFor: (dir: string) => Promise<GitignoreMatcher>
+  paths: PathIndex
 }
 
-// Extensions of the bare file names `broken-references` checks.
-const BARE_NAME_PATTERNS = ['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'sh'].map(
-  (ext) => `**/*.${ext}`,
-)
+/** The directory of `filePath` and each of its ancestors, deepest first, ending with the root (''). */
+function ancestorDirs(filePath: string): string[] {
+  const dirs: string[] = []
+  let dir = path.posix.dirname(toPosix(filePath))
+  while (dir !== '.' && dir !== '/' && dir !== '') {
+    dirs.push(dir)
+    dir = path.posix.dirname(dir)
+  }
+  dirs.push('')
+  return dirs
+}
 
-/**
- * Lookup of bare file names (`RELEASING.md`) anywhere in the repository. The
- * first lookup walks the tree once, like context-file discovery does, and
- * later lookups use the collected names. Symlinked directories are not
- * traversed, so the walk stays inside the repository.
- */
-function createNameLookup(repoPath: string): (name: string) => Promise<boolean> {
-  let names: Promise<Set<string>> | null = null
-  return async (name) => {
-    names ??= glob(BARE_NAME_PATTERNS, {
-      cwd: repoPath,
-      dot: true,
-      onlyFiles: false,
-      followSymbolicLinks: true,
-      fs: reportSymlinksWithoutFollowing,
-      expandDirectories: false,
-      caseSensitiveMatch: false,
-      // Twelve levels, counting the top level as depth 0.
-      deep: 11,
-      ignore: ['**/node_modules/**', '**/.git/**'],
-    }).then((matches) => new Set(matches.map((match) => path.posix.basename(match))))
-    return (await names).has(name)
+function createGitignoreLookup(repoPath: string): (dir: string) => Promise<GitignoreMatcher> {
+  const cache = new Map<string, Promise<GitignoreMatcher>>()
+  return (dir) => {
+    let matcher = cache.get(dir)
+    if (!matcher) {
+      matcher = readRepoFile(repoPath, path.posix.join(dir, '.gitignore')).then(parseGitignore)
+      cache.set(dir, matcher)
+    }
+    return matcher
   }
 }
 
 /**
- * References from `filePath` that resolve to nothing, trying the repository
- * root and then the file's own directory. Paths that would resolve outside
- * the repository are never probed. A missing directory that the root
- * .gitignore matches is expected to be absent, and a bare file name counts as
- * present when a file with that name exists anywhere in the repository.
+ * True when the .gitignore of the referencing file's directory or of one of
+ * its ancestors ignores the repo-relative `candidate`: a local file that each
+ * developer creates, such as `.dev/secrets.json`, is expected to be absent.
+ */
+async function isGitignored(
+  context: ReferenceContext,
+  filePath: string,
+  candidate: string,
+  isDirectory: boolean,
+): Promise<boolean> {
+  for (const dir of ancestorDirs(filePath)) {
+    if (dir !== '' && !candidate.startsWith(`${dir}/`)) continue
+    const rel = dir === '' ? candidate : candidate.slice(dir.length + 1)
+    if ((await context.gitignoreFor(dir)).ignores(rel, isDirectory)) return true
+  }
+  return false
+}
+
+/**
+ * True when a partial path exists deeper in the tree: a single folder name
+ * anywhere (`tests/`, `fixtures/`), a longer path anywhere below the
+ * referencing file's directory (`src/plugin.rs` in `lib/backends/AGENTS.md`
+ * names each backend's file), or at exactly one place in the repository
+ * (`server/dev-server.ts` for `packages/vinext/src/server/dev-server.ts`).
+ */
+async function existsBelow(
+  context: ReferenceContext,
+  filePath: string,
+  target: string,
+): Promise<boolean> {
+  const suffix = target.replace(/^\.\//, '').replace(/\/$/, '')
+  if (suffix === '' || suffix.split('/').some((segment) => segment === '..' || segment === '.')) {
+    return false
+  }
+  const matches = await context.paths.withSuffix(suffix, target.endsWith('/'))
+  if (matches.length === 1 || (matches.length > 1 && !suffix.includes('/'))) return true
+  const dir = path.posix.dirname(toPosix(filePath))
+  return dir === '.' ? matches.length > 0 : matches.some((match) => match.startsWith(`${dir}/`))
+}
+
+/**
+ * References from `filePath` that resolve to nothing. A target is looked up
+ * from the repository root, the file's own directory, and every directory in
+ * between, then as a partial path deeper in the tree. Paths that would
+ * resolve outside the repository are never probed. A path a .gitignore
+ * matches is expected to be absent, a bare file name counts as present when
+ * a file with that name exists anywhere in the repository, and a module
+ * specifier (`next/navigation.js`) is not a path when no directory has the
+ * name of its first segment.
  */
 async function findMissingReferences(
   repoPath: string,
@@ -103,7 +140,7 @@ async function findMissingReferences(
   context: ReferenceContext,
 ): Promise<Set<string>> {
   const missing = new Set<string>()
-  const bases = [repoPath, path.resolve(repoPath, path.dirname(filePath))]
+  const bases = ancestorDirs(filePath).map((dir) => path.resolve(repoPath, dir))
   const realRepo = await fs.realpath(repoPath).catch(() => repoPath)
   // A candidate only counts when its real path stays inside the repository, so
   // a symlinked directory cannot be used to probe for files outside it.
@@ -113,7 +150,7 @@ async function findMissingReferences(
       () => false,
     )
 
-  for (const { target, bare } of extractFileReferences(content)) {
+  for (const { target, bare, moduleLike } of extractFileReferences(content)) {
     // ESM TypeScript imports name `.js` files whose source is `.ts`.
     const names = /\.[cm]?js$/.test(target)
       ? [target, target.replace(/\.([cm]?)js$/, '.$1ts'), target.replace(/\.js$/, '.tsx')]
@@ -132,15 +169,23 @@ async function findMissingReferences(
     }
     if (found) continue
 
+    let ignored = false
+    for (const candidate of candidates) {
+      const rel = toPosix(path.relative(repoPath, candidate))
+      if (await isGitignored(context, filePath, rel, target.endsWith('/'))) {
+        ignored = true
+        break
+      }
+    }
+    if (ignored) continue
+    if (bare && (await context.paths.hasName(target))) continue
+    if (!bare && (await existsBelow(context, filePath, target))) continue
     if (
-      target.endsWith('/') &&
-      candidates.some((candidate) =>
-        context.gitignore.ignores(toPosix(path.relative(repoPath, candidate)), true),
-      )
+      moduleLike &&
+      (await context.paths.withSuffix(target.split('/')[0], true, 1)).length === 0
     ) {
       continue
     }
-    if (bare && (await context.nameExists(target))) continue
     missing.add(target)
   }
   return missing
@@ -209,9 +254,10 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     fileContents.push({ path: ctxFile.path, kind: ctxFile.kind, content })
   }
 
+  const paths = createPathIndex(absoluteRepo)
   const referenceContext: ReferenceContext = {
-    gitignore: parseGitignore(await readRepoFile(absoluteRepo, '.gitignore')),
-    nameExists: createNameLookup(absoluteRepo),
+    gitignoreFor: createGitignoreLookup(absoluteRepo),
+    paths,
   }
 
   // Structural checks see a file together with everything it delegates to

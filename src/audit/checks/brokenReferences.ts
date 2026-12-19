@@ -7,6 +7,11 @@ export type FileReference = {
   line: number
   /** A file name with no directory (`RELEASING.md`), taken from inline code. */
   bare?: boolean
+  /**
+   * The sentence talks about imports or modules, so the target may be a
+   * module specifier (`next/navigation.js`) rather than a repository path.
+   */
+  moduleLike?: boolean
 }
 
 const PATH_EXTENSIONS =
@@ -16,6 +21,19 @@ const PATH_EXTENSIONS =
 const IGNORED =
   /path\/to\/|your[-_]|<|>|\{|\}|\*|\?|\$|xxx|(?:^|\/)(?:foo|bar|baz)\.|^(?:node_modules|dist|build|coverage)\//i
 
+// Link targets that are placeholders in an example: `[Workflow](url)`, `![alt](path)`.
+const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
+
+// Path segments that stand for a name rather than being one: naming templates
+// (`NNNN-title.md`), illustrative names (`my-post/`, `ComponentName/`,
+// `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
+const TEMPLATE_SEGMENT =
+  /^(?:.*(?:N{3,}|X{3,}|YYYY).*|my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?|[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])$/
+
+// A host name or an elision is part of a URL, and `//` is a build-target
+// cell (`fbcode//`), not a path.
+const NOT_A_PATH = /…|\/\/|^[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|app|ai|co)(?:\/|$)/i
+
 const MAX_REFERENCES_PER_FILE = 200
 
 // Longer targets are never real paths; rejecting them first also keeps the
@@ -24,8 +42,20 @@ const MAX_TARGET_LENGTH = 512
 
 // A bare name in inline code is a file only with a documentation or config
 // extension (`RELEASING.md`, `pyproject.toml`); `index.ts` or `config.get`
-// could be anything.
+// could be anything. Lower-case Markdown names (`plan.md`, `report.md`) and
+// JSON names (`stats.json`) are almost always files a tool or agent writes,
+// so only upper-case documents and well-known config files count.
 const BARE_FILE = /^\.?[A-Za-z0-9][\w.-]*\.(?:md|mdx|json|jsonc|ya?ml|toml|sh)$/i
+const BARE_DATA_FILE = /\.(?:mdx?|jsonc?)$/i
+const BARE_DOCUMENT = /^[A-Z][A-Z0-9_-]*\.mdx?$/
+const BARE_CONFIG_JSON =
+  /^(?:package|composer|deno|turbo|nx|lerna|renovate|biome|vercel|angular|app|manifest|tsconfig(?:\.[\w-]+)?|jsconfig|\.[\w-]*rc|[\w.-]*config)\.jsonc?$/i
+
+function isBareFile(token: string): boolean {
+  if (!BARE_FILE.test(token)) return false
+  if (!BARE_DATA_FILE.test(token)) return true
+  return BARE_DOCUMENT.test(token) || BARE_CONFIG_JSON.test(token)
+}
 
 // A sentence saying paths are ignored or excluded ("`.gitignore` excludes
 // `.idea/`", "`out/` is ignored by git") describes what a checkout leaves
@@ -78,6 +108,91 @@ function forbidsCreating(sentence: string, start: number, end: number): boolean 
   return !REMINDER.test(first) && CREATION_VERB.test(first)
 }
 
+// The words just before a path offer it as an illustration ("e.g. `aws.yml`",
+// "a path like `docs/x.md`"), say it is absent ("There is no `scorecards/`
+// directory", "NOT a `packaging/README.md`"), or name a fallback or a
+// condition ("fall back to `.ai-team/team.md`", "if `x.json` exists").
+const EXAMPLE_OR_ABSENT_BEFORE =
+  /(?:\be\.g\.|\bi\.e\.|\bfor\s+(?:example|instance)|\bexample:|\bsuch\s+as|\blike|\bno|\bnot|\bnever|\bwithout|\bfalls?\s+back\s+to|\bfallback(?:\s+to)?|\b(?:if|whether|unless)(?:\s+there\s+is)?)\s*[,:(]?\s*(?:an?\s+|the\s+|any\s+)?[*_]*$/i
+const CUE_WINDOW = 40
+
+// In the clause before a path, a verb that makes the file rather than
+// pointing at it: "Write the evidence to `knowledge-consult.md`", "create a
+// `next-candidate/` directory", "`release_scope.py` → `scope.json`".
+// "Write-through" and "generated-code" are adjectives, not the verb.
+const PRODUCES_BEFORE =
+  /\b(?:creat(?:e|es|ed|ing)|writ(?:e|es|ing|ten)|generat(?:e|es|ed|ing)|produc(?:e|es|ed|ing)|sav(?:e|es|ed|ing)|emit(?:s|ted|ting)?|render(?:s|ed|ing)?|scaffold(?:s|ed|ing)?)\b(?!-)|→|->/i
+
+// After a path: it is made at run time ("`report.md` re-renders on every
+// command", "is generated"), exists only conditionally ("if `x` exists",
+// "(if present)"), lives in another repository ("in `Org/cloud`"), or the
+// name is a file type ("generated `.lock.yml` files").
+const GENERATED_AFTER =
+  /^[`'"*)]*\s*(?:is|are|will\s+be|gets?)\s+(?:re)?(?:generated|created|written|produced|rendered)\b/i
+// A generated file the text says to commit is expected to exist.
+const COMMITTED = /\bcommit(?:s|ted|ting)?\b|\bchecked\s+in\b/i
+const AFTER_CUE =
+  /^[`'"*)]*\s*(?:(?:re-?)?renders?\b|(?:exists?|is\s+present|is\s+missing)\b|\(if\s+(?:it\s+)?(?:exists|present)\)|(?:in|from)\s+`[\w.-]+\/[\w.-]+`(?!\/)|files\b)/i
+
+// A sentence about another repository: "search the Next.js repo's `test/e2e/`".
+// The name before "repo" is read from a bounded window so a long run of word
+// characters cannot make the match quadratic.
+const REPOSITORY_WORD = /\b(?:repo|repository)\b/gi
+const NAMED_BEFORE =
+  /(?:^|[^\w.@-])(?!(?:this|our|the|same|your|current|main|local|its|their|each|every|a|an|that|which|whole|entire|monorepo)\b)[\w.@-]{1,60}(?:'s)?\s+$/i
+const MAX_REPOSITORY_WORDS = 8
+
+function mentionsOtherRepository(sentence: string): boolean {
+  let seen = 0
+  for (const m of sentence.matchAll(REPOSITORY_WORD)) {
+    if (++seen > MAX_REPOSITORY_WORDS) break
+    if (NAMED_BEFORE.test(sentence.slice(Math.max(0, m.index - 64), m.index))) return true
+  }
+  return false
+}
+
+// Words that make a path-like token a module specifier: `next/navigation.js`.
+const MENTIONS_MODULES = /\b(?:imports?|imported|importing|specifiers?|modules?)\b/i
+
+function cueBefore(sentence: string, start: number): boolean {
+  const before = sentence.slice(Math.max(0, start - CUE_WINDOW), start)
+  if (EXAMPLE_OR_ABSENT_BEFORE.test(before)) return true
+  const clause =
+    sentence
+      .slice(Math.max(0, start - CREATION_WINDOW), start)
+      .replace(/`[^`]*`/g, '`x`')
+      .split(CLAUSE_BREAK)
+      .pop() ?? ''
+  return PRODUCES_BEFORE.test(clause)
+}
+
+function cueAfter(sentence: string, end: number): boolean {
+  const after = sentence.slice(end, end + CUE_WINDOW)
+  if (GENERATED_AFTER.test(after)) return !COMMITTED.test(sentence)
+  return AFTER_CUE.test(after)
+}
+
+const MAX_LINKED_REPOSITORIES = 50
+
+/**
+ * `owner/repo` of the GitHub repositories the file links to, lower-cased, so
+ * that `meshery/schemas/AGENTS.md` next to a link to github.com/meshery/schemas
+ * is read as a file in that repository.
+ */
+function linkedRepositories(content: string): Set<string> {
+  const repositories = new Set<string>()
+  for (const m of content.matchAll(/github\.com\/([\w.-]{1,100})\/([\w.-]{1,100})/gi)) {
+    if (repositories.size >= MAX_LINKED_REPOSITORIES) break
+    repositories.add(`${m[1]}/${m[2].replace(/\.git$/i, '')}`.toLowerCase())
+  }
+  return repositories
+}
+
+function inLinkedRepository(target: string, repositories: ReadonlySet<string>): boolean {
+  const [owner, repo] = target.split('/')
+  return repo !== undefined && repositories.has(`${owner}/${repo}`.toLowerCase())
+}
+
 function saysRemoved(sentence: string, end: number): boolean {
   const clause = sentence.slice(end, end + REMOVED_WINDOW).split(CLAUSE_BREAK)[0] ?? ''
   return REMOVED_AFTER.test(clause)
@@ -91,7 +206,8 @@ function normalizeTarget(raw: string): string | null {
   while (end > 0 && '.,;:)'.includes(withoutFragment[end - 1])) end--
   const target = withoutFragment.slice(0, end)
   if (!target || target.includes('://') || /^(?:mailto:|#|\/|~|-)/.test(target)) return null
-  if (IGNORED.test(target)) return null
+  if (IGNORED.test(target) || NOT_A_PATH.test(target)) return null
+  if (target.split('/').some((segment) => TEMPLATE_SEGMENT.test(segment))) return null
   return target
 }
 
@@ -114,15 +230,16 @@ export function extractFileReferences(content: string): FileReference[] {
   const refs: FileReference[] = []
   const seen = new Set<string>()
   let inFence = false
+  const repositories = linkedRepositories(content)
 
-  const add = (raw: string, line: number, bare = false) => {
+  const add = (raw: string, line: number, bare = false, moduleLike = false) => {
     if (refs.length >= MAX_REFERENCES_PER_FILE) return
     const target = normalizeTarget(raw)
     if (!target) return
     const key = `${line}:${target}`
     if (seen.has(key)) return
     seen.add(key)
-    refs.push(bare ? { target, line, bare } : { target, line })
+    refs.push({ target, line, ...(bare ? { bare } : {}), ...(moduleLike ? { moduleLike } : {}) })
   }
 
   content.split('\n').forEach((text, idx) => {
@@ -139,18 +256,24 @@ export function extractFileReferences(content: string): FileReference[] {
     for (const m of text.matchAll(
       /\[[^[\]]{0,500}\]\(\s*([^)\s]{1,512})(?:\s+"[^"]{0,500}")?\s*\)/g,
     )) {
+      if (PLACEHOLDER_LINK.test(m[1])) continue
       add(m[1], line)
     }
     for (const sentence of text.split(SENTENCE_BREAK)) {
-      if (DESCRIBES_EXCLUDED.test(sentence)) continue
+      if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
+      const moduleLike = MENTIONS_MODULES.test(sentence)
       for (const m of sentence.matchAll(/`([^`\s]+)`/g)) {
         const isPath = looksLikePath(m[1])
-        if (!isPath && !BARE_FILE.test(m[1])) continue
+        if (!isPath && !isBareFile(m[1])) continue
         // A path the clause forbids creating or says was removed ("Do not add
-        // `package-lock.json`", "`docs/old.html` is gone") is expected to be absent.
+        // `package-lock.json`", "`docs/old.html` is gone") is expected to be
+        // absent, and so is one it offers as an example, a fallback, or
+        // something to produce.
         const end = m.index + m[0].length
         if (forbidsCreating(sentence, m.index, end) || saysRemoved(sentence, end)) continue
-        add(m[1], line, !isPath)
+        if (cueBefore(sentence, m.index) || cueAfter(sentence, end)) continue
+        if (inLinkedRepository(m[1], repositories)) continue
+        add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'))
       }
     }
     for (const m of text.matchAll(/(?:^|\s)@([\w./-]+\.\w+)/g)) add(m[1], line)
