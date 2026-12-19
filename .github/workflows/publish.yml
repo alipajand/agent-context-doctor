@@ -1,13 +1,10 @@
 name: Publish to npm
 
 # Publishes the package when a GitHub release is published for a `v*` tag, or when this workflow
-# is run by hand on such a tag (to retry after fixing npm access). It builds and tests the tagged
-# commit, publishes the exact tarball it tested, and checks the registry copy afterwards.
-#
-# Authentication: npm trusted publishing (OIDC) once the package's trusted publisher is set to this
-# repository and `publish.yml`. Before that (npm only allows trusted publishing for a package that
-# already exists), the owner can set an `NPM_TOKEN` secret on the `npm` environment for the first
-# publish and delete it afterwards. Provenance is generated either way.
+# is run by hand on such a tag (to retry after fixing npm access). The `build` job checks and tests
+# the tagged commit and packs it, with no OIDC token. The `publish` job runs no project code: it
+# downloads that tarball, checks its hash, publishes it with provenance, and checks the registry
+# copy. See docs/RELEASE.md for the `npm` environment and trusted publishing setup.
 
 on:
   release:
@@ -22,20 +19,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish ${{ github.ref_name }}
+  build:
+    name: Build ${{ github.ref_name }}
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: npm
-    permissions:
-      contents: read
-      id-token: write # trusted publishing and provenance
+    outputs:
+      name: ${{ steps.pack.outputs.name }}
+      version: ${{ steps.pack.outputs.version }}
+      file: ${{ steps.pack.outputs.file }}
+      sha512: ${{ steps.pack.outputs.sha512 }}
     steps:
       - name: Checkout the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # the tag must be on main, and some tests diff real history
           persist-credentials: false
+
+      - name: Check that the tag matches the version and is on main
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points to a commit that is not on main. Release only reviewed commits."
+            exit 1
+          fi
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -44,28 +55,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false # nothing restored from a cache goes into a release
-
-      - name: Check the tag, package version, and npm version
-        run: |
-          version="$(node -p 'require("./package.json").version')"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version."
-            exit 1
-          fi
-          # Trusted publishing needs npm 11.5.1 or later.
-          node -e '
-            const [a, b, c] = process.argv[1].split(".").map(Number);
-            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) {
-              console.error(`::error::npm ${process.argv[1]} is older than 11.5.1, which trusted publishing needs.`);
-              process.exit(1);
-            }' "$(npm --version)"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check, test, and build
+      - name: Check, build, and test
         run: |
           pnpm format:check
           pnpm typecheck
@@ -79,44 +74,102 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
           tarball="$(ls "$RUNNER_TEMP"/pack/*.tgz)"
-          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
-          sha256sum "$tarball"
+          {
+            echo "tarball=$tarball"
+            echo "file=$(basename "$tarball")"
+            echo "name=$(node -p 'require("./package.json").name')"
+            echo "version=$(node -p 'require("./package.json").version')"
+            echo "sha512=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Smoke test the tarball
         env:
           TARBALL: ${{ steps.pack.outputs.tarball }}
         run: node scripts/smoke-pack.mjs --tarball "$TARBALL"
 
+      - name: Upload the tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ needs.build.outputs.name }}@${{ needs.build.outputs.version }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # trusted publishing and provenance; this job runs no project code
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check the npm version
+        run: |
+          # Trusted publishing needs npm 11.5.1 or later.
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map(Number);
+            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) {
+              console.error(`::error::npm ${process.argv[1]} is older than 11.5.1, which trusted publishing needs.`);
+              process.exit(1);
+            }' "$(npm --version)"
+
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/pack
+
+      - name: Check the tarball is the one that was tested
+        env:
+          TARBALL: ${{ runner.temp }}/pack/${{ needs.build.outputs.file }}
+          EXPECTED: ${{ needs.build.outputs.sha512 }}
+        run: |
+          actual="$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)"
+          if [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The downloaded tarball does not match the one the build job tested."
+            exit 1
+          fi
+
       - name: Publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          TARBALL: ${{ steps.pack.outputs.tarball }}
-        run: npm publish "$TARBALL" --access public --provenance --ignore-scripts
+          TARBALL: ${{ runner.temp }}/pack/${{ needs.build.outputs.file }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          npm publish "$TARBALL" --access public --provenance --ignore-scripts --tag "$tag"
 
       - name: Verify the registry copy
         env:
-          TARBALL: ${{ steps.pack.outputs.tarball }}
+          NAME: ${{ needs.build.outputs.name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          EXPECTED: ${{ needs.build.outputs.sha512 }}
         run: |
-          name="$(node -p 'require("./package.json").name')"
-          version="$(node -p 'require("./package.json").version')"
-          local_integrity="$(node -e '
-            const { createHash } = require("node:crypto");
-            const data = require("node:fs").readFileSync(process.argv[1]);
-            console.log("sha512-" + createHash("sha512").update(data).digest("base64"));' "$TARBALL")"
+          remote=""
           for attempt in 1 2 3 4 5 6; do
-            remote_integrity="$(npm view "$name@$version" dist.integrity 2>/dev/null || true)"
-            [ -n "$remote_integrity" ] && break
+            remote="$(npm view "$NAME@$VERSION" dist.integrity 2>/dev/null || true)"
+            [ -n "$remote" ] && break
             sleep 10
           done
-          echo "local:    $local_integrity"
-          echo "registry: $remote_integrity"
-          if [ "$local_integrity" != "$remote_integrity" ]; then
-            echo "::error::The registry tarball for $name@$version does not match the tarball this job built."
+          echo "tested:   sha512-$EXPECTED"
+          echo "registry: $remote"
+          if [ "$remote" != "sha512-$EXPECTED" ]; then
+            echo "::error::The registry tarball for $NAME@$VERSION does not match the tarball the build job tested."
             exit 1
           fi
           {
-            echo "### Published \`$name@$version\`"
+            echo "### Published \`$NAME@$VERSION\`"
             echo
-            echo "- Registry integrity matches the tested tarball: \`$remote_integrity\`"
-            echo "- Install: \`npm install $name@$version\`"
+            echo "- Registry integrity matches the tested tarball: \`$remote\`"
+            echo "- Install: \`npm install $NAME@$VERSION\`"
           } >> "$GITHUB_STEP_SUMMARY"

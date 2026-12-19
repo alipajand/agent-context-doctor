@@ -15,14 +15,23 @@ const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const args = process.argv.slice(2)
 const keep = args.includes('--keep')
-const tarballArg = args.includes('--tarball') ? args[args.indexOf('--tarball') + 1] : undefined
+const tarballIndex = args.indexOf('--tarball')
+const tarballArg = tarballIndex === -1 ? undefined : args[tarballIndex + 1]
+if (tarballIndex !== -1 && (!tarballArg || tarballArg.startsWith('--'))) {
+  console.error('--tarball needs the path of a .tgz file.')
+  process.exit(2)
+}
 const isWindows = process.platform === 'win32'
 const failures = []
 
 // npm and pnpm are .cmd shims on Windows, which Node only starts through a shell. The shell
 // joins arguments with spaces, so each one is quoted there. Node itself runs without a shell.
+// cmd.exe still expands %VAR% (and !VAR! with delayed expansion) inside quotes, so arguments
+// with those characters are refused rather than quoted.
 function quoteForCmd(arg) {
-  return /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg
+  if (/[%!]/.test(arg))
+    throw new Error(`Cannot pass ${JSON.stringify(arg)} through cmd.exe safely.`)
+  return /[\s"&|<>^()]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg
 }
 
 function run(cmd, cmdArgs, cwd) {

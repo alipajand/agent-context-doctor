@@ -18,9 +18,10 @@ an unrelated project: never publish to it or tell users to install it.
    ```
 
 3. Publish a GitHub release for the tag, with the changelog section as its notes.
-   `.github/workflows/publish.yml` then runs every check on the tag, packs the package, smoke-tests
-   the tarball, publishes that tarball with provenance, and checks that the registry's integrity
-   hash matches it.
+   `.github/workflows/publish.yml` then checks that the tag is on `main`, runs every check, packs
+   and smoke-tests the package, and uploads the tarball. After the `npm` environment's approval,
+   the `publish` job, which runs no project code, checks the tarball's hash, publishes it with
+   provenance, and checks that the registry's integrity hash matches it.
 4. Check the published package from a clean directory:
 
    ```bash
@@ -31,20 +32,29 @@ an unrelated project: never publish to it or tell users to install it.
 5. Update the install instructions in `README.md` (pinned commit SHA and versions) in a follow-up
    pull request, only after step 4 passes.
 
-## npm authentication
+## One-time setup (repository owner)
 
-The workflow uses npm trusted publishing (OIDC), so no token is stored. npm only lets you configure a
-trusted publisher for a package that already exists, so the first version needs one of:
+These are repository and npm settings, so they are not in this repository's files. Do them before
+the first release.
 
-- An `NPM_TOKEN` secret (a granular token that can publish `@alipajand/agent-context-doctor`) on the
-  repository's `npm` environment. Run the workflow, then delete the secret and the token.
-- A publish by the owner from a clean checkout of the tag: `pnpm install --frozen-lockfile`,
-  `pnpm build`, then `npm publish --access public`.
-
-Then, on npmjs.com, open the package's **Settings → Trusted publishing**, choose GitHub Actions, and
-enter owner `alipajand`, repository `agent-context-doctor`, workflow `publish.yml`, and environment
-`npm`. Later releases need no token. Under **Publishing access**, choose "Require two-factor
-authentication and disallow tokens".
+1. **`npm` environment.** Under **Settings → Environments**, create `npm`. Under **Deployment
+   branches and tags**, choose "Selected branches and tags" and add the tag rule `v*`. Add yourself
+   as a required reviewer, so each publish waits for an approval. The `publish` job is the only job
+   that uses this environment and the only one that can get an OIDC token.
+2. **Tag ruleset.** Under **Settings → Rules → Rulesets**, add a tag ruleset for `v*` that
+   restricts creation, update, and deletion to the owner. The workflow also refuses a tag whose
+   commit is not on `main`.
+3. **First publish.** npm only allows trusted publishing for a package that already exists, so the
+   first version needs either:
+   - An `NPM_TOKEN` secret on the `npm` environment (a granular token that can publish
+     `@alipajand/agent-context-doctor`). Publish the release, approve the deployment, then delete
+     the secret and revoke the token.
+   - Or a publish by the owner from a clean checkout of the tag: `pnpm install --frozen-lockfile`,
+     `pnpm build`, `node scripts/smoke-pack.mjs`, then `npm publish --access public`.
+4. **Trusted publishing.** On npmjs.com, open the package's **Settings → Trusted publishing**,
+   choose GitHub Actions, and enter owner `alipajand`, repository `agent-context-doctor`, workflow
+   `publish.yml`, and environment `npm`. Then, under **Publishing access**, choose "Require
+   two-factor authentication and disallow tokens". Later releases need no token.
 
 To retry a failed publish after fixing access, run the workflow by hand on the tag:
 `gh workflow run publish.yml --ref v1.1.0`.
