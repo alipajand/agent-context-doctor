@@ -84,5 +84,8 @@ describe('checkFrontmatter Cursor manual rules', () => {
     expect(issue).toMatchObject({ severity: 'low', category: 'frontmatter' })
     expect(issue.message).toContain('only applied when mentioned with @')
     expect(issue.message).not.toContain('never applied')
+    expect(issue.recommendation).toBe(
+      'This rule applies when mentioned with @. Add a description, globs, or alwaysApply: true only if it should apply automatically.',
+    )
   })
 })
