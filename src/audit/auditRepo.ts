@@ -12,6 +12,8 @@ import {
   checkPackageManagerAlignment,
   extractChangedDirectories,
   extractMakeTargets,
+  extractNamedDirectories,
+  type MakeReference,
   parseMakeIncludes,
   parseMakeTargets,
 } from './checks/commandAlignment.js'
@@ -323,25 +325,13 @@ async function readMakefileTargets(read: RepoReader, dir: string): Promise<Set<s
 }
 
 /**
- * Make targets an instruction file can mean: those of the Makefiles in its own
- * directory and each ancestor, and in the directories it `cd`s into or names
- * next to a `make` command ("`make lint` from `deploy/operator`"). A
- * directory is tried from the root and from the file's directory, then
- * without its first segments, so `cd meshery/docs` in a clone finds `docs/`.
- * Null when none of them has a Makefile.
+ * Directories a name can mean from `fileDir`: tried from the root and from
+ * the file's directory, then without its first segments, so `cd meshery/docs`
+ * in a clone finds `docs/`. Paths that leave the repository are dropped.
  */
-async function makeTargetsFor(
-  repoPath: string,
-  filePath: string,
-  content: string,
-  readTargets: (dir: string) => Promise<Set<string> | null>,
-): Promise<Set<string> | null> {
-  const refs = extractMakeTargets(content)
-  if (refs.length === 0) return null
-  const fileDir = path.posix.dirname(toPosix(filePath))
-  const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
-  const dirs = new Set(ancestorDirs(filePath))
-  for (const name of named) {
+function directoryCandidates(names: readonly string[], fileDir: string): string[] {
+  const dirs = new Set<string>()
+  for (const name of names) {
     const segments = name.replace(/^\.\//, '').split('/')
     for (let drop = 0; drop < Math.min(3, segments.length); drop++) {
       const rest = segments.slice(drop).join('/')
@@ -353,14 +343,56 @@ async function makeTargetsFor(
       }
     }
   }
-  let union: Set<string> | null = null
-  for (const dir of dirs) {
-    const targets = await readTargets(dir)
-    if (targets === null) continue
-    union ??= new Set<string>()
-    for (const target of targets) union.add(target)
+  return [...dirs]
+}
+
+/**
+ * The make targets each `make` command in an instruction file can mean: those
+ * of the Makefiles where it runs. A command whose line names directories
+ * (`cd docs && make lint`, "`make lint` from `deploy/operator`") runs there,
+ * one after a `cd` earlier in its block runs in that directory, and one
+ * before such a `cd` runs where the block starts: the file's directory or an
+ * ancestor. Any other command may mean the Makefiles of those directories or
+ * of any directory the file changes into or names next to a command. When
+ * the directories a command names have no Makefile, the wider set is used.
+ * Null for a command when no Makefile is in scope.
+ */
+async function makeTargetsFor(
+  filePath: string,
+  content: string,
+  readTargets: (dir: string) => Promise<Set<string> | null>,
+): Promise<(ref: MakeReference) => ReadonlySet<string> | null> {
+  const refs = extractMakeTargets(content)
+  const fileDir = path.posix.dirname(toPosix(filePath))
+  const ancestors = ancestorDirs(filePath)
+  const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
+    let all: Set<string> | null = null
+    for (const dir of new Set(dirs)) {
+      const targets = await readTargets(dir)
+      if (targets === null) continue
+      all ??= new Set<string>()
+      for (const target of targets) all.add(target)
+    }
+    return all
   }
-  return union
+  const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
+  const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
+  const byRef = new Map<string, ReadonlySet<string> | null>()
+  const key = (ref: MakeReference): string => `${ref.line}\0${ref.script}\0${ref.raw}`
+  for (const ref of refs) {
+    let targets: ReadonlySet<string> | null
+    if (ref.dirs.length > 0) {
+      targets = (await union(directoryCandidates(ref.dirs, fileDir))) ?? wide
+    } else if (ref.sessionDir === '') {
+      targets = await union(ancestors)
+    } else if (ref.sessionDir !== undefined) {
+      targets = (await union(directoryCandidates([ref.sessionDir], fileDir))) ?? wide
+    } else {
+      targets = wide
+    }
+    byRef.set(key(ref), targets)
+  }
+  return (ref) => byRef.get(key(ref)) ?? null
 }
 
 // Guidance a file delegates to is read up to this many characters in total,
@@ -530,8 +562,25 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         const expected = (await packageManagers?.expectedFor(filePath)) ?? null
         fileIssues.push(...checkPackageManagerAlignment(filePath, content, expected))
       } else {
-        // A repository with only nested packages runs its commands in them.
-        if (!(await paths.hasName('package.json'))) {
+        // A repository with only nested packages runs its commands in them,
+        // when the file sits in one or changes into or names one.
+        const packageDirs = [
+          ...ancestorDirs(filePath).filter((dir) => dir !== ''),
+          ...directoryCandidates(
+            extractNamedDirectories(content),
+            path.posix.dirname(toPosix(filePath)),
+          ).filter((dir) => dir !== ''),
+        ]
+        let inPackage = false
+        for (const dir of packageDirs) {
+          if (
+            await referenceContext.existsInside(path.resolve(absoluteRepo, dir, 'package.json'))
+          ) {
+            inPackage = true
+            break
+          }
+        }
+        if (!inPackage) {
           fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
         }
       }
@@ -539,7 +588,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         ...checkMakeTargets(
           filePath,
           content,
-          await makeTargetsFor(absoluteRepo, filePath, content, readTargets),
+          await makeTargetsFor(filePath, content, readTargets),
         ),
       )
     }

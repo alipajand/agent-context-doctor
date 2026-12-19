@@ -3673,6 +3673,15 @@
         "hash": "7232ee75c431",
         "label": "TP",
         "reason": "missing; the page is the ui/ui/ directory (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 500,
+        "hash": "3e1a179ef3fb",
+        "label": "TP",
+        "reason": "make docs right after a standalone cd docs; docs/Makefile has no docs target (only the root Makefile does)"
       }
     ],
     "meta/buck2": [

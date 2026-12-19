@@ -528,3 +528,75 @@ describe('commands without a root package.json', () => {
     expect((await lowIssues()).length).toBe(1)
   })
 })
+
+describe('command-alignment scope (#109 review)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const found = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message}`)
+
+  it.each([
+    ['consecutive lines', 'make lint\ncd docs && make lint\n'],
+    ['a fenced session', '```sh\nmake lint\ncd docs && make lint\n```\n'],
+  ])('checks a make target before a cd against the starting directory: %s', async (_n, text) => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('docs/Makefile', 'lint:\n\tvale .\n')
+    await write('AGENTS.md', text)
+    expect(await found()).toEqual([
+      `AGENTS.md:${text.startsWith('```') ? 2 : 1} Instruction references missing make target: "lint"`,
+    ])
+  })
+
+  it('checks a make target after a cd in the same session against that directory', async () => {
+    await write('Makefile', 'lint:\n\tgolangci-lint run\n')
+    await write('docs/Makefile', 'site:\n\thugo\n')
+    await write('AGENTS.md', '```sh\ncd docs\nmake lint\n```\n')
+    expect(await found()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "lint"',
+    ])
+  })
+
+  it('checks a local make target on a line that also names a sibling checkout', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', 'Run `make ship` here before comparing `../schemas`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "ship"',
+    ])
+  })
+
+  it('checks a fenced make target whose name is an English word', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', '```sh\nmake changes\n```\n')
+    expect(await found()).toEqual([
+      'AGENTS.md:2 Instruction references missing make target: "changes"',
+    ])
+  })
+
+  it('reports the missing package.json when no nested package applies to the commands', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `npm run lint`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:0 Instruction references package manager commands but no package.json was found',
+    ])
+  })
+
+  it('does not report the missing package.json for a file inside a package', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('ui/AGENTS.md', 'Run `npm run lint`.')
+    expect(await found()).toEqual([])
+  })
+})
+
+describe('extractCommands explicit invocations (#109 review)', () => {
+  it('keeps "the pnpm docs command" as a command', () => {
+    expect(extractCommands('Use the pnpm docs command.').map((c) => c.script)).toEqual(['docs'])
+  })
+
+  it('still ignores a package manager that is the subject of a sentence', () => {
+    expect(extractCommands('Note that pnpm warns when the lockfile is stale.')).toEqual([])
+  })
+})
