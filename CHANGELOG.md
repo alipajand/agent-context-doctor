@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-19
+
 ### Fixed
 
 - `placeholder-content` no longer reports a TODO or TBD marker that the instruction forbids, such as "Do not leave TODO comments" or "TODO comments are not allowed". A negation alone does not count: "No project description yet (TODO)" is still reported.
