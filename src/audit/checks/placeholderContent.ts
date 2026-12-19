@@ -1,5 +1,7 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
+import { createLineContext, type LineContext } from '../lineContext.js'
+import { isProhibitedAfter } from '../negation.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
 
@@ -18,6 +20,20 @@ const SCOPED_MARKERS = [
   { pattern: /^out\s+of\s+scope\s*:/im, label: 'Out of scope:' },
 ]
 
+// A marker the line forbids ("Do not leave TODO comments", "TBD sections are
+// not allowed") is a rule about placeholders, not one.
+function hasPlaceholder(line: string, pattern: RegExp): boolean {
+  const global = new RegExp(pattern.source, `${pattern.flags}g`)
+  let context: LineContext | null = null
+  for (const m of line.matchAll(global)) {
+    context ??= createLineContext(line)
+    if (context.negatedAt(m.index)) continue
+    if (isProhibitedAfter(line, m.index + m[0].length)) continue
+    return true
+  }
+  return false
+}
+
 function looksLikeBlankTemplate(content: string, matchLine: string): boolean {
   const trimmed = matchLine.replace(/^(in|out of)\s+scope\s*:\s*/i, '').trim()
   return trimmed === '' || trimmed === '*' || trimmed === '-' || trimmed.length < 5
@@ -29,7 +45,7 @@ export function checkPlaceholderContent(filePath: string, content: string): Cont
 
   for (const pattern of TEMPLATE_MARKERS) {
     lines.forEach((line, idx) => {
-      if (pattern.test(line)) {
+      if (hasPlaceholder(line, pattern)) {
         issues.push({
           id: `placeholder-${filePath}-${idx}`,
           severity: 'medium',
