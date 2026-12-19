@@ -54,10 +54,13 @@ type ContextFileKind =
 type ContextFileSkipReason = 'outside-repo' | 'not-a-file' | 'too-large'
 
 type ContextFile = {
-  path: string           // Relative path from repoRoot
+  path: string           // Relative path from repoRoot, always /-separated
   kind: ContextFileKind
   bytes: number          // 0 when the file was not inspected
   skipped?: ContextFileSkipReason // Set when the file was detected but not read
+  aliasOf?: string       // Set when this file is a symlink to, or a byte-identical copy of,
+                         // another context file in the same directory (that file's path).
+                         // Findings it shares with that file are reported only on that file.
 }
 ```
 
@@ -137,7 +140,7 @@ Applies severity deductions to compute the final 0–100 score.
 function computeScore(issues: ContextIssue[]): AuditScore
 ```
 
-Deductions: `high` −20 · `medium` −8 · `low` −3. Score floored at 0. When the issues include `presence-no-files`, the score is 0 (`risky`).
+Deductions: `high` −20 · `medium` −8 · `low` −3. The `medium` and `low` deductions of one category together are capped at 30 points (`CATEGORY_DEDUCTION_CAP`); `high` deductions are never capped. Score floored at 0. When the issues include `presence-no-files`, the score is 0 (`risky`).
 
 ---
 
