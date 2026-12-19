@@ -600,3 +600,30 @@ describe('extractCommands explicit invocations (#109 review)', () => {
     expect(extractCommands('Note that pnpm warns when the lockfile is stale.')).toEqual([])
   })
 })
+
+describe('command order and nested packages (#114)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const found = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message}`)
+
+  it('checks a make target before a later cd on the same line where the line starts', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('ui/Makefile', 'lint:\n\teslint .\n')
+    await write('AGENTS.md', 'Run `make lint && cd ui`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "lint"',
+    ])
+  })
+
+  it('still checks a make target after a cd on the same line in that directory', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('ui/Makefile', 'lint:\n\teslint .\n')
+    await write('AGENTS.md', 'Run `cd ui && make lint && cd .. && make build`.')
+    expect(await found()).toEqual([])
+  })
+})

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { ContextIssue } from '../../types.js'
 import type { PackageJsonScripts } from '../../fs/readPackageJson.js'
 import { getLineEvidence } from '../evidence.js'
@@ -438,11 +439,36 @@ function directoriesOn(line: string): string[] {
     if (dirs.size >= MAX_DIRS_PER_LINE) break
     dirs.add(m[1])
   }
-  for (const m of line.matchAll(CODE_DIRECTORY)) {
+  for (const dir of codeDirectoriesOn(line)) {
     if (dirs.size >= MAX_DIRS_PER_LINE) break
-    if (m[1].includes('/') && !/\.\w+$/.test(m[1])) dirs.add(m[1])
+    dirs.add(dir)
   }
   return [...dirs].map((dir) => dir.replace(/\/+$/, '')).filter((dir) => dir !== '' && dir !== '.')
+}
+
+function codeDirectoriesOn(line: string): string[] {
+  const dirs: string[] = []
+  for (const m of line.matchAll(CODE_DIRECTORY)) {
+    if (dirs.length >= MAX_DIRS_PER_LINE) break
+    if (m[1].includes('/') && !/\.\w+$/.test(m[1])) dirs.push(m[1].replace(/\/+$/, ''))
+  }
+  return dirs.filter((dir) => dir !== '' && dir !== '.')
+}
+
+/**
+ * Where a command at `index` of `line` runs, from the `cd` commands before it
+ * on the line, taken in order (`cd ui && make a && cd .. && make b` runs `b`
+ * where the line starts): the directory, '' for where the line starts, or
+ * undefined when the line has no `cd` before the command.
+ */
+function changedDirectoryBefore(line: string, index: number): string | undefined {
+  let dir: string | undefined
+  let seen = 0
+  for (const m of line.matchAll(CHANGE_DIRECTORY)) {
+    if (m.index >= index || ++seen > MAX_DIRS_PER_LINE) break
+    dir = path.posix.normalize(path.posix.join(dir ?? '', m[1])).replace(/\/+$/, '')
+  }
+  return dir === '.' ? '' : dir
 }
 
 /** Directories the text changes into with `cd` or names in inline code (`web/`). */
@@ -511,7 +537,7 @@ export function extractMakeTargets(content: string): MakeReference[] {
     const changed = directoriesOnlyChangedOn(line)
     const refsBefore = blockRefs.length
     if (codeLine || line.includes('`make ')) {
-      const dirs = directoriesOn(line)
+      const codeDirs = codeDirectoriesOn(line)
       // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot
       // be checked; a command before the sibling is named still can.
       const outside = line.search(OUTSIDE_DIRECTORY)
@@ -529,8 +555,12 @@ export function extractMakeTargets(content: string): MakeReference[] {
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         if (tokens.slice(0, i).some((t) => t === '-C' || t === '--directory')) continue
+        // A `cd` later on the line does not move this command.
+        const changedTo = changedDirectoryBefore(line, match.index)
+        const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
         const ref: MakeReference = { script: target, raw: match[0].trim(), line: idx + 1, dirs }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
+        else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)
         if (session) blockRefs.push(ref)
       }
