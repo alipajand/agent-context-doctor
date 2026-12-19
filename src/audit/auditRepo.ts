@@ -126,9 +126,11 @@ function createGitignoreLookup(read: RepoReader): (dir: string) => Promise<Gitig
 }
 
 /**
- * True when the .gitignore of the referencing file's directory or of one of
- * its ancestors ignores the repo-relative `candidate`: a local file that each
+ * True when the .gitignore files of the referencing file's directory and its
+ * ancestors ignore the repo-relative `candidate`: a local file that each
  * developer creates, such as `.dev/secrets.json`, is expected to be absent.
+ * As in git, the deepest file with a matching rule decides, so a nested
+ * `!required.json` re-includes what the root ignores.
  */
 async function isGitignored(
   context: ReferenceContext,
@@ -139,7 +141,8 @@ async function isGitignored(
   for (const dir of ancestorDirs(filePath)) {
     if (dir !== '' && !candidate.startsWith(`${dir}/`)) continue
     const rel = dir === '' ? candidate : candidate.slice(dir.length + 1)
-    if ((await context.gitignoreFor(dir)).ignores(rel, isDirectory)) return true
+    const decision = (await context.gitignoreFor(dir)).decides(rel, isDirectory)
+    if (decision !== undefined) return decision
   }
   return false
 }

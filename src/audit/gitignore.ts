@@ -30,6 +30,12 @@ type Rule = { segments: Segment[]; anchored: boolean; negated: boolean; dirOnly:
 export type GitignoreMatcher = {
   /** True when `relPath` (repo-relative, `/`-separated) is ignored. */
   ignores(relPath: string, isDir?: boolean): boolean
+  /**
+   * Whether this file decides `relPath`: true when it ignores the path or a
+   * directory above it, false when its last matching rule re-includes the
+   * path, and undefined when no rule matches, so a parent's .gitignore applies.
+   */
+  decides(relPath: string, isDir?: boolean): boolean | undefined
 }
 
 function parseClass(glob: string, start: number): { token: Token; end: number } | null {
@@ -191,7 +197,7 @@ export function parseGitignore(content: string): GitignoreMatcher {
   }
 
   const budget: Budget = { left: MAX_MATCH_STEPS }
-  const cache = new Map<string, boolean>()
+  const cache = new Map<string, boolean | undefined>()
 
   const ruleMatches = (rule: Rule, parts: string[], isDir: boolean): boolean => {
     if (rule.dirOnly && !isDir) return false
@@ -204,40 +210,42 @@ export function parseGitignore(content: string): GitignoreMatcher {
     return matchSegments(rule.segments, parts, budget)
   }
 
-  // The last matching rule wins, so a later `!pattern` can re-include a path.
-  const isIgnored = (parts: string[], isDir: boolean): boolean => {
-    let ignored = false
-    for (const rule of rules) {
-      if (budget.left < 0) return false
-      if (rule.negated === ignored && ruleMatches(rule, parts, isDir)) ignored = !rule.negated
+  // The last matching rule wins, so a later `!pattern` can re-include a path;
+  // undefined when no rule matches.
+  const lastMatch = (parts: string[], isDir: boolean): boolean | undefined => {
+    for (let i = rules.length - 1; i >= 0; i--) {
+      if (budget.left < 0) return undefined
+      if (ruleMatches(rules[i], parts, isDir)) return !rules[i].negated
     }
-    return ignored
+    return undefined
+  }
+
+  const decides = (relPath: string, isDir = false): boolean | undefined => {
+    if (rules.length === 0 || budget.left < 0 || relPath.length > MAX_PATH_LENGTH) return undefined
+    const parts = relPath
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter((part, i) => part !== '' && !(i === 0 && part === '.'))
+    if (parts.length === 0 || parts.length > MAX_PATH_SEGMENTS) return undefined
+    if (parts.some((part) => part.length > MAX_SEGMENT_LENGTH)) return undefined
+
+    const key = `${isDir ? 'd' : 'f'}:${parts.join('/')}`
+    if (cache.has(key)) return cache.get(key)
+
+    // Git does not descend into an ignored directory, so nothing below it
+    // can be re-included by a later negation.
+    let result: boolean | undefined
+    for (let k = 1; k < parts.length && result !== true; k++) {
+      if (lastMatch(parts.slice(0, k), true) === true) result = true
+    }
+    if (result !== true) result = lastMatch(parts, isDir)
+    if (budget.left < 0) result = undefined
+    cache.set(key, result)
+    return result
   }
 
   return {
-    ignores(relPath: string, isDir = false): boolean {
-      if (rules.length === 0 || budget.left < 0 || relPath.length > MAX_PATH_LENGTH) return false
-      const parts = relPath
-        .replace(/\\/g, '/')
-        .split('/')
-        .filter((part, i) => part !== '' && !(i === 0 && part === '.'))
-      if (parts.length === 0 || parts.length > MAX_PATH_SEGMENTS) return false
-      if (parts.some((part) => part.length > MAX_SEGMENT_LENGTH)) return false
-
-      const key = `${isDir ? 'd' : 'f'}:${parts.join('/')}`
-      const cached = cache.get(key)
-      if (cached !== undefined) return cached
-
-      // Git does not descend into an ignored directory, so nothing below it
-      // can be re-included by a later negation.
-      let result = false
-      for (let k = 1; k < parts.length && !result; k++) {
-        result = isIgnored(parts.slice(0, k), true)
-      }
-      if (!result) result = isIgnored(parts, isDir)
-      if (budget.left < 0) result = false
-      cache.set(key, result)
-      return result
-    },
+    ignores: (relPath, isDir = false) => decides(relPath, isDir) === true,
+    decides,
   }
 }

@@ -99,3 +99,13 @@ describe('parseGitignore', () => {
     expect(ignores('', '.idea', true)).toBe(false)
   })
 })
+
+describe('GitignoreMatcher.decides', () => {
+  it('tells an ignored, a re-included and an unmatched path apart', () => {
+    const matcher = parseGitignore('*.json\n!keep.json\nbuild/\n')
+    expect(matcher.decides('a.json')).toBe(true)
+    expect(matcher.decides('keep.json')).toBe(false)
+    expect(matcher.decides('README.md')).toBeUndefined()
+    expect(matcher.decides('build/keep.json')).toBe(true)
+  })
+})

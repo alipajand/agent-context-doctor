@@ -275,6 +275,20 @@ describe('auditRepo broken references', () => {
       expect((await refIssues()).map((i) => i.line)).toEqual([1])
     })
 
+    it('lets a nested .gitignore re-include what the root ignores (#109 review)', async () => {
+      await write('.gitignore', 'pkg/*.json\n')
+      await write('pkg/.gitignore', '!required.json\n')
+      await write('pkg/AGENTS.md', 'Read `./required.json` first.')
+      expect((await refIssues()).map((i) => i.file)).toEqual(['pkg/AGENTS.md'])
+    })
+
+    it('lets a nested .gitignore ignore what the root re-includes', async () => {
+      await write('.gitignore', '*.json\n!local.json\n')
+      await write('pkg/.gitignore', 'local.json\n')
+      await write('pkg/AGENTS.md', 'Read `./local.json` first.')
+      expect(await refIssues()).toEqual([])
+    })
+
     it('respects negated .gitignore patterns', async () => {
       await write('.gitignore', 'generated/*\n!generated/keep/\n')
       await write('AGENTS.md', 'See `generated/keep/`.')
