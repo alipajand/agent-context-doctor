@@ -658,6 +658,8 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
     ['"ignore"', '## Never\n\n- ignore the rule on force push', 3],
     ['"against"', '## Never\n\n- argue against skipping tests', 3],
     ['a heading with a no-break space', '##\u00a0Never\n\n- force push to main', 3],
+    ['a table row continuing an item', '## Never\n\n- force push\n| it is | required |', 3],
+    ['an HTML line continuing an item', '## Never\n\n- force push\n<b>required</b>', 3],
   ])('reports %s', (_name, content, line) => {
     expect(lines(content)).toContain(line)
   })

@@ -119,6 +119,9 @@ const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))[ \t]+/
 // Any list item, at any depth, and anything else that starts a new block.
 const ANY_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/
 const BLOCK_START = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|\||<|`{3}|~{3})/
+// Blocks that can interrupt a list item's paragraph. A `|` or `<` line right after an
+// item is read as a continuation of it, so it never keeps the item's exemption.
+const INTERRUPTING_BLOCK = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3})/
 // A trailing backslash or two spaces: a hard line break, so the text goes on.
 const HARD_BREAK = /(?:\\| {2,})$/
 const indentOf = (line: string): number => /^[ \t]*/.exec(line)?.[0].length ?? 0
@@ -399,7 +402,7 @@ export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
         (!SETEXT_UNDERLINE.test(next) &&
           (exempt.has(idx + 1) ||
             (ANY_ITEM.test(next) && indentOf(next) <= indentOf(line)) ||
-            BLOCK_START.test(next))))
+            INTERRUPTING_BLOCK.test(next))))
     if (!single) exempt.delete(idx)
   }
   return { exempt, inverted }
