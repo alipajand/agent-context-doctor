@@ -8,6 +8,14 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `placeholder-content` no longer reports a TODO or TBD marker that the instruction forbids, such as "Do not leave TODO comments" or "TODO comments are not allowed".
+- `broken-references` no longer reports a path in inline code that its clause forbids ("Do not add `package-lock.json`") or says was removed ("The old `docs/old-pitch.html` is gone", "was removed", "was deleted", "no longer exists"). Cursor `mdc:` links such as `[guide](mdc:docs/guide.md)` are resolved without the scheme.
+- `command-alignment` no longer reads a file name such as `bun.lock` or `pnpm-lock.yaml` as a package-manager command, and ignores a manager name after an article in prose ("a pnpm monorepo", "the npm package").
+- `risky-language` reports a bare "YOLO mode" mention at medium, asking to check that it does not skip agent permission prompts. It stays high when the line also mentions permissions, approvals, prompts, or `--dangerously-skip-permissions`.
+- `frontmatter` reports a Cursor rule with no `alwaysApply: true`, `globs`, or `description` at low, as a rule that is only applied when mentioned with @ (Cursor's Manual rule type), instead of saying it is never applied.
+
 ## [1.1.0] - 2026-12-19
 
 ### Changed
