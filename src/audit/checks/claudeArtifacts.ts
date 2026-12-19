@@ -214,10 +214,17 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
+// A line that only prints literal text: `echo "Add 'curl … | sh' to setup" >&2`.
+// Double-quoted text with `$` or a backtick can run commands, and anything
+// after the strings other than a redirect to stdout or stderr (a pipe, `;`,
+// `&&`, a file) can run or store the text, so those lines are still checked.
+const PRINTS_LITERAL_TEXT =
+  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*(?:[12]?>&[12]\s*)?$/
+
 export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []
   content.split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line)) return
+    if (/^\s*#/.test(line) || PRINTS_LITERAL_TEXT.test(line)) return
     for (const risk of findShellRisks(line)) {
       issues.push({
         id: `agent-config-${filePath.replace(/\\/g, '/')}-${i + 1}-${risk.label}`,

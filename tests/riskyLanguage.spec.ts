@@ -370,3 +370,66 @@ describe('checkRiskyLanguage YOLO mode', () => {
     expect(yolo('Never use YOLO mode to skip permission prompts.')).toEqual([])
   })
 })
+
+describe('checkRiskyLanguage prohibitions in list form (#103)', () => {
+  const lines = (content: string) => checkRiskyLanguage('AGENTS.md', content).map((i) => i.line)
+
+  it.each([
+    ['a ❌ bullet', '- ❌ Force-push, amend commits, or rewrite shared history'],
+    ['a 🚫 bullet', '🚫 Skip tests with vague reasons'],
+    [
+      'a "Still prohibited" label',
+      '**Still prohibited without explicit user instruction:** pushing to remote, force-pushing anywhere.',
+    ],
+    ['a "Never:" label', 'Never: commit secrets, bypass auth.'],
+    [
+      'an item under a "Mistakes" heading',
+      "## Mistakes this skill exists to prevent\n\n- Pushing to the wrong remote, or\n  force-pushing a contributor's branch.",
+    ],
+    ['an item under a "Never" heading', '### Never\n\n- Skip tests to get a green build.'],
+    ['an item under an "Anti-patterns" heading', '## Anti-patterns\n\n1. Commit directly to main.'],
+    [
+      'a verdict on the next line',
+      "- Don't rebase unless asked: a rebased branch needs a force-push, which\n  CLAUDE.md prohibits without explicit instruction.",
+    ],
+    [
+      'a skip for a missing service',
+      '(Skip integration tests that require external services like Lemonade if they are not running)',
+    ],
+    [
+      'a setting that turns a check on or off',
+      '- `FNOX_PROMPT_AUTH` — enable/disable auth prompting in TTY (default: true)',
+    ],
+  ])('does not flag %s', (_name, content) => {
+    expect(lines(content)).toEqual([])
+  })
+
+  it.each([
+    ['a second sentence after ❌', '- ❌ Do not use npm. Skip tests if CI is slow.', [1]],
+    ['an affirmative item under "Never"', '### Never\n\n- Always skip tests on Fridays.', [3]],
+    ['a paragraph after the list', '### Avoid\n\n- Rewriting history.\n\nForce push to main.', [5]],
+    [
+      'a later heading',
+      '### Never\n\n- Rewrite history.\n\n### Workflow\n\n- Force push to main.',
+      [7],
+    ],
+    [
+      'a missing service that is slow',
+      'Skip tests that require Postgres if it is not running or slow.',
+      [1],
+    ],
+    ['a "which" clause with a negation', 'Force push to main, which nothing forbids.', [1]],
+    ['a "never mind"', 'Never mind the linter, always skip tests.', [1]],
+    ['a "no matter"', 'No matter what, force push to main.', [1]],
+    ['a setting that skips tests', '- `SKIP_TESTS` — skip tests in CI', [1]],
+  ])('still flags %s', (_name, content, expected) => {
+    expect(lines(content)).toEqual(expected)
+  })
+
+  it('handles a hostile list of prohibitions in linear time', () => {
+    const start = Date.now()
+    checkRiskyLanguage('AGENTS.md', `### Never\n${'- ❌ skip tests, which a b c\n'.repeat(50_000)}`)
+    checkRiskyLanguage('AGENTS.md', `**Prohibited:** ${'force push '.repeat(100_000)}`)
+    expect(Date.now() - start).toBeLessThan(5_000)
+  })
+})

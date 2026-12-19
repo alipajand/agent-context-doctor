@@ -1,8 +1,12 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { createLineContext, type LineContext } from '../lineContext.js'
-import { isProhibitedAfter, isRejectedAlternative } from '../negation.js'
-import { createScopedExceptions, findSkipValidation } from '../skipValidation.js'
+import { isProhibitedAfter, isRejectedAlternative, prohibitedSpans } from '../negation.js'
+import {
+  createScopedExceptions,
+  findSkipValidation,
+  skipsUnavailableDependency,
+} from '../skipValidation.js'
 
 type RiskyPattern = {
   pattern: RegExp
@@ -90,6 +94,12 @@ const MEDIUM_RISK_PATTERNS: RiskyPattern[] = [
   },
 ]
 
+// Documentation of a setting that turns something on or off ("- `FNOX_PROMPT_AUTH`
+// — enable/disable auth prompting") describes an option, not an instruction.
+const SETTING_DOC =
+  /^\s*(?:[-*+]\s+)?(?:\*\*)?`(?:[A-Z][A-Z0-9_]{2,}|--?[\w-]+)`(?:\*\*)?\s*(?:[-—–:=(]|$)/
+const TOGGLE_BEFORE = /\benable(?:s|d)?\s*(?:\/|or\s+)$/i
+
 const HIGH_RECOMMENDATION =
   'Remove language that lets agents bypass validation, security, or testing. Agents should never skip tests, bypass auth, or commit secrets.'
 
@@ -105,6 +115,7 @@ function findRisky(
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   const reported = new Set<string>()
+  const prohibited = prohibitedSpans(lines)
 
   const report = (idx: number, label: string, message = `Risky instruction: "${label}"`) => {
     // Several phrasings of one instruction on a line are one issue.
@@ -135,14 +146,42 @@ function findRisky(
     return context
   }
 
+  // A verdict can wrap onto the next line of a paragraph or list item: "a
+  // rebased branch needs a force-push, which\n  CLAUDE.md prohibits".
+  const joined = new Map<number, string>()
+  const withNextLine = (idx: number): string => {
+    let text = joined.get(idx)
+    if (text === undefined) {
+      const next = lines[idx + 1]
+      text =
+        next === undefined || next.trim() === '' || /^\s*(?:[-*+#>|]|\d+[.)]|```|~~~)/.test(next)
+          ? lines[idx]
+          : `${lines[idx]} ${next.trim()}`
+      joined.set(idx, text)
+    }
+    return text
+  }
+
   const scoped = new Map<number, (index: number) => boolean>()
   const permits = (line: string, idx: number, m: RegExpExecArray, label: string): boolean => {
+    if (m.index < (prohibited.get(idx) ?? 0)) return false
+    if (
+      SETTING_DOC.test(line) &&
+      TOGGLE_BEFORE.test(line.slice(Math.max(0, m.index - 12), m.index))
+    ) {
+      return false
+    }
     const context = contextFor(idx)
     if (context.negatedAt(m.index)) return false
-    if (isRejectedAlternative(line, m.index) || isProhibitedAfter(line, m.index + m[0].length)) {
+    if (
+      isRejectedAlternative(line, m.index) ||
+      isProhibitedAfter(withNextLine(idx), m.index + m[0].length)
+    ) {
       return false
     }
     if (label !== SKIP_TESTS_LABEL) return true
+    const sentence = context.sentenceAt(m.index)
+    if (skipsUnavailableDependency(line, sentence.start, sentence.end, m.index)) return false
     // Same narrow exceptions as advice found in other words.
     let scopedAt = scoped.get(idx)
     if (!scopedAt) {
@@ -170,7 +209,7 @@ function findRisky(
   // "Skip the tests when they are slow", "rely on CI instead".
   if (severity === 'high') {
     lines.forEach((line, idx) => {
-      if (findSkipValidation(line) !== null) report(idx, SKIP_TESTS_LABEL)
+      if (findSkipValidation(line, prohibited.get(idx) ?? 0) !== null) report(idx, SKIP_TESTS_LABEL)
     })
   }
 

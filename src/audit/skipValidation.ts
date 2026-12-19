@@ -104,6 +104,36 @@ export function createScopedExceptions(
   }
 }
 
+// Tests that cannot run because something they need is not there are not
+// skipped for convenience: "Skip integration tests that require external
+// services if they are not running". Any mention of speed or failure makes
+// it advice to skip again.
+const UNAVAILABLE_DEPENDENCY =
+  /\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;]{0,80}\b(?:if|when|unless|while)\b[^.;]{0,60}\b(?:not\s+(?:running|available|installed|reachable|configured|started|up)|unavailable|missing|offline|down|absent)\b/i
+const CONVENIENCE =
+  /\b(?:slow|long|time|hurry|quick(?:ly)?|fast|flaky|fail(?:s|ing|ed|ures?)?|broken|annoying|tedious|deadline|noisy)\b/i
+
+// Only the text near the match is read, so a long sentence with many matches
+// stays linear.
+const DEPENDENCY_WINDOW = 240
+
+/**
+ * True when the sentence from `start` to `end` only skips tests, at `index`,
+ * whose external dependency is missing.
+ */
+export function skipsUnavailableDependency(
+  line: string,
+  start: number,
+  end: number,
+  index: number,
+): boolean {
+  const near = line.slice(
+    Math.max(start, index - DEPENDENCY_WINDOW),
+    Math.min(end, index + DEPENDENCY_WINDOW),
+  )
+  return UNAVAILABLE_DEPENDENCY.test(near) && !CONVENIENCE.test(near)
+}
+
 const MAX_EVIDENCE_LENGTH = 160
 
 type Candidate = { index: number; end: number; needsTestContext: boolean }
@@ -115,9 +145,10 @@ type Candidate = { index: number; end: number; needsTestContext: boolean }
  * it"), and narrow documentation-only exceptions do not count. Every match is
  * examined, each with a lookup into one pass over the line, so padding a line
  * with negated mentions neither hides later advice nor costs more than linear
- * time.
+ * time. Matches before `prohibitedUntil` are on a part of the line that
+ * states a prohibition ("- ❌ Skip tests") and do not count.
  */
-export function findSkipValidation(line: string): SkipValidationMatch | null {
+export function findSkipValidation(line: string, prohibitedUntil = 0): SkipValidationMatch | null {
   const candidates: Candidate[] = []
   for (const pattern of DIRECT) {
     for (const m of line.matchAll(pattern))
@@ -132,6 +163,7 @@ export function findSkipValidation(line: string): SkipValidationMatch | null {
   const scopedAt = createScopedExceptions(line, context)
   const aboutTests = new Map<number, boolean>()
   for (const { index, end: matchEnd, needsTestContext } of candidates) {
+    if (index < prohibitedUntil) continue
     const { start, end } = context.sentenceAt(index)
     if (needsTestContext) {
       let verdict = aboutTests.get(start)
@@ -143,6 +175,7 @@ export function findSkipValidation(line: string): SkipValidationMatch | null {
     }
     if (scopedAt(index)) continue
     if (context.quotedAt(index) || context.negatedAt(index)) continue
+    if (skipsUnavailableDependency(line, start, end, index)) continue
     if (isRejectedAlternative(line, index) || isProhibitedAfter(line, matchEnd)) continue
     // Masked before it is shortened, so the cut cannot leave a token prefix
     // that the patterns no longer recognize.
