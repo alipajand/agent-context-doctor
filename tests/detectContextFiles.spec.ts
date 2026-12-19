@@ -152,7 +152,7 @@ describe('detectContextFiles', () => {
     await fs.mkdir(path.join(tmpDir, '.claude'))
     await fs.symlink('../AGENTS.md', path.join(tmpDir, '.claude', 'CLAUDE.md'))
     const files = await detectContextFiles(tmpDir)
-    const link = files.find((f) => f.path === path.join('.claude', 'CLAUDE.md'))
+    const link = files.find((f) => f.path === '.claude/CLAUDE.md')
     expect(link).toBeDefined()
     expect(link?.skipped).toBeUndefined()
     expect(link?.bytes).toBe(8)

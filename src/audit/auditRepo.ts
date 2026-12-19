@@ -574,12 +574,12 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     for (const rel of AGENT_CONFIG_FILES) {
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
-      issues.push(...checkAgentConfig(path.normalize(rel), content))
+      issues.push(...checkAgentConfig(rel, content))
       if (rel !== '.claude/settings.json') continue
       for (const script of claudeSettingsScripts(content)) {
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
-          issues.push(...checkClaudeScript(path.normalize(script), scriptContent))
+          issues.push(...checkClaudeScript(script, scriptContent))
         }
       }
     }

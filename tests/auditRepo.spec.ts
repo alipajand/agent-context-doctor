@@ -252,7 +252,7 @@ describe('auditRepo structural checks across related files', () => {
     await write('AGENTS.md', fullGuidance)
     await write('packages/web/AGENTS.md', 'In this package you can skip tests.')
     const result = await auditRepo(tmpDir)
-    const nested = result.issues.filter((i) => i.file === path.join('packages', 'web', 'AGENTS.md'))
+    const nested = result.issues.filter((i) => i.file === 'packages/web/AGENTS.md')
     expect(nested.map((i) => i.category)).toEqual(['risky-language'])
   })
 })

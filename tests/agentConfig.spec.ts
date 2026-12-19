@@ -158,7 +158,7 @@ describe('auditRepo agent configuration', () => {
     )
     const result = await auditRepo(tmpDir)
     expect(result.issues.find((i) => i.category === 'agent-config')?.file).toBe(
-      path.join('.claude', 'settings.json'),
+      '.claude/settings.json',
     )
   })
 
