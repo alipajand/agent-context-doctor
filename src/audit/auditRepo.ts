@@ -41,6 +41,8 @@ import { computeScore } from './score.js'
 import { readTextFile } from '../fs/readTextFile.js'
 import { readPackageScripts } from '../fs/readPackageJson.js'
 import { readRepoFile } from '../fs/readRepoFile.js'
+import { glob } from 'tinyglobby'
+import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
 import {
   filterSuppressedIssues,
   parseSuppressions,
@@ -63,6 +65,39 @@ type ReferenceContext = {
   paths: PathIndex
   /** Whether an absolute path exists and its real path stays inside the repository. */
   existsInside: (candidate: string) => Promise<boolean>
+  /** Whether a file or directory with this name exists anywhere in the repository. */
+  nameExists: (name: string) => Promise<boolean>
+}
+
+// Extensions of the bare file names `broken-references` checks.
+const BARE_NAME_PATTERNS = ['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'sh'].map(
+  (ext) => `**/*.${ext}`,
+)
+
+/**
+ * Lookup of bare file names (`RELEASING.md`) anywhere in the repository,
+ * from the path index. When the index was cut off, a name it does not hold
+ * may still exist, so the tree is walked for such names once, as 1.1.1 did:
+ * twelve levels, symlinked directories not entered.
+ */
+function createNameLookup(repoPath: string, paths: PathIndex): (name: string) => Promise<boolean> {
+  let names: Promise<Set<string>> | null = null
+  return async (name) => {
+    if (await paths.hasName(name)) return true
+    if (await paths.complete()) return false
+    names ??= glob(BARE_NAME_PATTERNS, {
+      cwd: repoPath,
+      dot: true,
+      onlyFiles: false,
+      followSymbolicLinks: true,
+      fs: reportSymlinksWithoutFollowing,
+      expandDirectories: false,
+      caseSensitiveMatch: false,
+      deep: 11,
+      ignore: ['**/node_modules/**', '**/.git/**'],
+    }).then((matches) => new Set(matches.map((match) => path.posix.basename(match))))
+    return (await names).has(name)
+  }
 }
 
 /**
@@ -228,7 +263,7 @@ async function findMissingReferences(
       }
     }
     if (ignored) continue
-    if (bare && (await context.paths.hasName(target))) continue
+    if (bare && (await context.nameExists(target))) continue
     if (!bare && (await existsBelow(repoPath, context, filePath, target))) continue
     if (
       moduleLike &&
@@ -473,6 +508,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     gitignoreFor: createGitignoreLookup(readIndexed),
     paths,
     existsInside: createExistenceCheck(absoluteRepo, paths),
+    nameExists: createNameLookup(absoluteRepo, paths),
   }
 
   // Structural checks see a file together with everything it delegates to
