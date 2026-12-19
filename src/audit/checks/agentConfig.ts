@@ -378,6 +378,26 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   return [...issues, ...secretIssues]
 }
 
+/**
+ * Scripts that `.claude/settings.json` runs only as the status line, never
+ * from a hook. Claude Code shows a hook's output to the model, so text a
+ * hook prints is an instruction to the agent; the status line's is not.
+ */
+export function claudeStatusLineOnlyScripts(content: string): Set<string> {
+  try {
+    const settings = asRecord(JSON.parse(stripJsonComments(content)))
+    if (!settings) return new Set()
+    const other = new Set(referencedScripts(settings, (source) => source !== 'statusLine'))
+    return new Set(
+      referencedScripts(settings, (source) => source === 'statusLine').filter(
+        (script) => !other.has(script),
+      ),
+    )
+  } catch {
+    return new Set()
+  }
+}
+
 /** Repository scripts that `.claude/settings.json` runs from hooks or the status line. */
 export function claudeSettingsScripts(content: string): string[] {
   try {

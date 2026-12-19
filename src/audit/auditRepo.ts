@@ -29,6 +29,7 @@ import {
   AGENT_CONFIG_FILES,
   checkAgentConfig,
   claudeSettingsScripts,
+  claudeStatusLineOnlyScripts,
 } from './checks/agentConfig.js'
 import { checkClaudeArtifact, checkClaudeScript } from './checks/claudeArtifacts.js'
 import { checkFrontmatter } from './checks/frontmatter.js'
@@ -161,7 +162,9 @@ async function existsBelow(
     return false
   }
   const matches = await context.paths.withSuffix(suffix, target.endsWith('/'))
-  if (matches.length === 1 || (matches.length > 1 && !suffix.includes('/'))) return true
+  if (matches.length > 0 && !suffix.includes('/')) return true
+  // "Exactly one place" needs the whole tree; a cut-off index cannot show it.
+  if (matches.length === 1 && (await context.paths.complete())) return true
   const dir = path.posix.dirname(toPosix(filePath))
   return dir === '.' ? matches.length > 0 : matches.some((match) => match.startsWith(`${dir}/`))
 }
@@ -218,6 +221,7 @@ async function findMissingReferences(
     if (!bare && (await existsBelow(context, filePath, target))) continue
     if (
       moduleLike &&
+      (await context.paths.complete()) &&
       (await context.paths.withSuffix(target.split('/')[0], true, 1)).length === 0
     ) {
       continue
@@ -573,10 +577,15 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
       if (content === '') continue
       issues.push(...checkAgentConfig(path.normalize(rel), content))
       if (rel !== '.claude/settings.json') continue
+      const statusLineOnly = claudeStatusLineOnlyScripts(content)
       for (const script of claudeSettingsScripts(content)) {
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
-          issues.push(...checkClaudeScript(path.normalize(script), scriptContent))
+          issues.push(
+            ...checkClaudeScript(path.normalize(script), scriptContent, {
+              statusLine: statusLineOnly.has(script),
+            }),
+          )
         }
       }
     }

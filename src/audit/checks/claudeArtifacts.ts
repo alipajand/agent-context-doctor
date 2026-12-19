@@ -3,7 +3,7 @@ import type { ContextIssue, Severity } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
-import { findShellRisks } from './shellRisk.js'
+import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
 
@@ -214,38 +214,69 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
-// A line that only prints literal text to stderr: `echo "Add 'curl … | sh'
-// to setup" >&2`. Double-quoted text with `$` or a backtick can run commands,
-// and anything after the strings other than the redirect can run or store
-// the text, so those lines are still checked.
-const PRINTS_HINT_TO_STDERR =
-  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*1?>&2\s*$/
-// Constructs that can send a printed line to a shell from elsewhere in the
-// script: a piped `{ }` or `( )` group, process substitution, `eval`,
-// `source`, a command substitution left open at the end of a line, stderr
-// merged into a pipe, or stderr redirected for the whole script.
-const RUNS_PRINTED_TEXT =
-  /[})]\s*\|(?!\|)|[<>]\(|\beval\b|\bsource\b|(?:^|[;&|({]\s*)\.\s|\$\(\s*$|`\s*$|2>&1\s*\|(?!\|)|\|&|\bexec\b[^\n]*[0-9]?>/m
+// The status line's output is only shown to the user, so a line there that
+// prints literal text (an install hint) cannot run it, as long as nothing in
+// the script could pass printed text on: no stderr redirect, pipe, `exit 2`,
+// `eval`, `source`, process or command substitution, here document, or
+// function. Quoted literal text is removed before that test, since the hint
+// itself usually contains `| sh`. Hooks never get this exemption: Claude
+// Code shows a hook's output to the model.
+const PRINTS_LITERAL_TEXT =
+  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*(?:1?>&2)?\s*$/
+const LITERAL_STRING = /'[^'\n]*'|"(?:[^"\\$`\n]|\\[^$`\n])*"/g
+const PASSES_TEXT_ON =
+  /2>|\||\bexit\s+2\b|\bexec\b|\beval\b|\bsource\b|<\(|>\(|\$\(|`|<<|^\s*(?:function\s+)?[\w.-]+\s*\(\s*\)|\bfunction\s+[\w.-]+|['"]/m
 
-export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
+function printedTextIsInert(content: string): boolean {
+  const code = content
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .replace(LITERAL_STRING, "''")
+    .replace(/''/g, '')
+  return !PASSES_TEXT_ON.test(code)
+}
+
+// A command continues on the next line after a trailing `|`, `&&`, `||` or `\`.
+const CONTINUES = /(?:\||&&|\\)\s*$/
+
+export function checkClaudeScript(
+  filePath: string,
+  content: string,
+  options: { statusLine?: boolean } = {},
+): ContextIssue[] {
   const issues: ContextIssue[] = []
-  const hintsAreInert = !RUNS_PRINTED_TEXT.test(content)
-  content.split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line)) return
-    if (hintsAreInert && PRINTS_HINT_TO_STDERR.test(line)) return
-    for (const risk of findShellRisks(line)) {
-      issues.push({
-        id: `agent-config-${filePath.replace(/\\/g, '/')}-${i + 1}-${risk.label}`,
-        severity: risk.severity,
-        category: 'agent-config',
-        file: filePath,
-        line: i + 1,
-        evidence: getLineEvidence(content, i + 1),
-        message: `Script run by Claude Code settings ${risk.label}`,
-        recommendation:
-          'Hooks and status line scripts run automatically. Keep them local and reviewed; never fetch and run remote code from them.',
-      })
+  const lines = content.split('\n')
+  const skipLiteral = options.statusLine === true && printedTextIsInert(content)
+  const written = new Set<string>()
+  const report = (index: number, label: string, severity: ContextIssue['severity']) => {
+    issues.push({
+      id: `agent-config-${filePath.replace(/\\/g, '/')}-${index + 1}-${label}`,
+      severity,
+      category: 'agent-config',
+      file: filePath,
+      line: index + 1,
+      evidence: getLineEvidence(content, index + 1),
+      message: `Script run by Claude Code settings ${label}`,
+      recommendation:
+        'Hooks and status line scripts run automatically. Keep them local and reviewed; never fetch and run remote code from them.',
+    })
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^\s*#/.test(line)) continue
+    if (skipLiteral && PRINTS_LITERAL_TEXT.test(line)) continue
+    let command = line
+    for (let j = i; CONTINUES.test(lines[j]) && j + 1 < lines.length && j - i < 20; j++) {
+      command = `${command.replace(/\\\s*$/, '')} ${lines[j + 1].trim()}`
     }
-  })
+    const risks = findShellRisks(command)
+    if (runsFile(command, written) && !risks.some((r) => r.label === RUNS_PRINTED)) {
+      risks.push({ severity: 'high', label: RUNS_PRINTED })
+    }
+    for (const risk of risks) report(i, risk.label, risk.severity)
+    for (const file of writtenFiles(line)) written.add(file)
+  }
   return issues
 }
