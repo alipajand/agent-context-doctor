@@ -175,13 +175,23 @@ async function isGitignored(
   candidate: string,
   isDirectory: boolean,
 ): Promise<boolean> {
-  for (const dir of ancestorDirs(filePath)) {
-    if (dir !== '' && !candidate.startsWith(`${dir}/`)) continue
-    const rel = dir === '' ? candidate : candidate.slice(dir.length + 1)
-    const decision = (await context.gitignoreFor(dir)).decides(rel, isDirectory)
-    if (decision !== undefined) return decision
+  const dirs = ancestorDirs(filePath)
+  const decide = async (target: string, isDir: boolean): Promise<boolean | undefined> => {
+    for (const dir of dirs) {
+      if (dir !== '' && !target.startsWith(`${dir}/`)) continue
+      const rel = dir === '' ? target : target.slice(dir.length + 1)
+      const decision = (await context.gitignoreFor(dir)).decides(rel, isDir)
+      if (decision !== undefined) return decision
+    }
+    return undefined
   }
-  return false
+  // Git does not descend into an ignored directory, so a deeper `!negation`
+  // cannot re-include anything below a directory a parent .gitignore excludes.
+  const segments = candidate.split('/')
+  for (let k = 1; k < segments.length; k++) {
+    if ((await decide(segments.slice(0, k).join('/'), true)) === true) return true
+  }
+  return (await decide(candidate, isDirectory)) === true
 }
 
 /**

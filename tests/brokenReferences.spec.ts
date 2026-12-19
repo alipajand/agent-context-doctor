@@ -677,3 +677,42 @@ describe('explicit links and case-only symlink matches (#114)', () => {
     },
   )
 })
+
+describe('gitignore negation under an excluded parent (#114)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-114-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => `${i.file}: ${i.message}`)
+
+  it('does not let a nested negation re-include a file under a directory the root excludes', async () => {
+    await write('.gitignore', 'pkg/out/\n')
+    await write('pkg/.gitignore', '!out/keep.json\n')
+    await write('pkg/AGENTS.md', 'Read `out/keep.json` after the build.')
+    expect(await refIssues()).toEqual([])
+  })
+
+  it('still lets a nested negation re-include a file the root ignores by name', async () => {
+    await write('.gitignore', 'pkg/**/*.json\n')
+    await write('pkg/.gitignore', '!keep.json\n')
+    await write('pkg/AGENTS.md', 'Read `config/keep.json` after the build.')
+    expect(await refIssues()).toEqual([
+      'pkg/AGENTS.md: Instruction references a file that does not exist: "config/keep.json"',
+    ])
+  })
+})
