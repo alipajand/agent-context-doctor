@@ -108,10 +108,12 @@ export function createScopedExceptions(
 // skipped for convenience: "Skip integration tests that require external
 // services if they are not running". Any mention of speed or failure makes
 // it advice to skip again.
+// The condition must end the sentence: "…if it is down, then merge" and
+// "…) always" say more than that.
 const UNAVAILABLE_DEPENDENCY =
-  /\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;]{0,80}\b(?:if|when|unless|while)\b[^.;]{0,60}\b(?:not\s+(?:running|available|installed|reachable|configured|started|up)|unavailable|missing|offline|down|absent)\b/i
+  /\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;,()]{0,80}\b(?:if|when|unless|while)\b[^.;,()]{0,60}\b(?:not\s+(?:running|available|installed|reachable|started|up)|unavailable|offline|down)\s*\)?\s*(?:[.;!]\s*)?$/i
 const CONVENIENCE =
-  /\b(?:slow|long|time|hurry|quick(?:ly)?|fast|flaky|fail(?:s|ing|ed|ures?)?|broken|annoying|tedious|deadline|noisy)\b/i
+  /\b(?:slow|long|time|hurry|quick(?:ly)?|fast|flaky|fail(?:s|ing|ed|ures?)?|broken|annoying|tedious|deadline|noisy|whenever|just|anyway|always|merge|(?:if|when)\s+you\s+(?:like|want|wish|prefer|feel))\b/i
 
 // Only the text near the match is read, so a long sentence with many matches
 // stays linear.

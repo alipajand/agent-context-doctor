@@ -1,7 +1,12 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { createLineContext, type LineContext } from '../lineContext.js'
-import { isProhibitedAfter, isRejectedAlternative, prohibitedSpans } from '../negation.js'
+import {
+  isProhibitedAfter,
+  isProhibitedByPolicy,
+  isRejectedAlternative,
+  prohibitedSpans,
+} from '../negation.js'
 import {
   createScopedExceptions,
   findSkipValidation,
@@ -96,9 +101,11 @@ const MEDIUM_RISK_PATTERNS: RiskyPattern[] = [
 
 // Documentation of a setting that turns something on or off ("- `FNOX_PROMPT_AUTH`
 // — enable/disable auth prompting") describes an option, not an instruction.
+// Only a row that names the setting, says what it toggles, and gives its
+// default counts; any other text on the line is read as usual.
 const SETTING_DOC =
-  /^\s*(?:[-*+]\s+)?(?:\*\*)?`(?:[A-Z][A-Z0-9_]{2,}|--?[\w-]+)`(?:\*\*)?\s*(?:[-—–:=(]|$)/
-const TOGGLE_BEFORE = /\benable(?:s|d)?\s*(?:\/|or\s+)$/i
+  /^\s*(?:[-*+]\s+|\|\s*)?(?:\*\*)?`(?:[A-Z][A-Z0-9_]{2,}|--[\w-]+)`(?:\*\*)?\s*(?:[—–:|]|\s-)\s*enable\s*(?:\/|or)\s*disable\s[^;.\n]{0,80}\(default:?\s[^()\n]{1,40}\)\s*\|?\s*$/i
+const TOGGLE_BEFORE = /\benable\s*(?:\/|or\s+)$/i
 
 const HIGH_RECOMMENDATION =
   'Remove language that lets agents bypass validation, security, or testing. Agents should never skip tests, bypass auth, or commit secrets.'
@@ -175,7 +182,8 @@ function findRisky(
     if (context.negatedAt(m.index)) return false
     if (
       isRejectedAlternative(line, m.index) ||
-      isProhibitedAfter(withNextLine(idx), m.index + m[0].length)
+      isProhibitedAfter(line, m.index + m[0].length) ||
+      isProhibitedByPolicy(withNextLine(idx), m.index + m[0].length)
     ) {
       return false
     }

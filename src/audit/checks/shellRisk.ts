@@ -9,6 +9,7 @@ const HIDDEN_CODE = 'decodes and runs hidden code'
 const DELETES_HOME = 'deletes the root or home directory'
 const READS_CREDENTIALS = 'reads credential files from the home directory'
 const UNPINNED_RUNNER = 'runs a package from the registry without a pinned version'
+const RUNS_PRINTED = 'pipes generated or encoded text into a shell'
 
 const SEVERITY: Record<string, Severity> = {
   [REMOTE_SCRIPT]: 'high',
@@ -18,6 +19,7 @@ const SEVERITY: Record<string, Severity> = {
   [DELETES_HOME]: 'high',
   [READS_CREDENTIALS]: 'medium',
   [UNPINNED_RUNNER]: 'medium',
+  [RUNS_PRINTED]: 'high',
 }
 
 // Commands are split into pipeline stages first, so every pattern below only
@@ -36,6 +38,12 @@ const BASE64_DECODE = /\bbase64\s+(?:-d|-D|--decode)\b/i
 const RM_HOME = /\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?(?=\s|$)/
 const HOME_CREDENTIALS =
   /(?:~|\$HOME|\$\{HOME\})\/\.(?:ssh|aws|gnupg|kube|netrc|docker\/config\.json|config\/gh|npmrc)\b/i
+// `printf '%s' "$X" | bash`, `echo -e '\x63\x75…' | sh`: text built from a
+// variable, a command, or escape codes, run as a script.
+const PRINTER = /^\s*(?:echo|printf)\b/i
+// A shell that reads its script from stdin: `sh`, `bash -s`, `sudo bash`.
+const STDIN_SHELL = /^\s*(?:sudo\s+)?(?:ba|z|da|k)?sh(?:\s+-[a-z]+)*\s*$/i
+const GENERATED_TEXT = /\$|`|\\(?:x[0-9a-f]{2}|[0-7]{3}|u[0-9a-f]{4})/i
 const RUNNER = /\b(?:npx|bunx|pnpx)\s+(?:(?:-y|--yes)\s+)*(\S+)/i
 
 function stagesOf(command: string): string[][] {
@@ -64,10 +72,15 @@ export function findShellRisks(command: string): ShellRisk[] {
     const sequence = stages.join('|')
     if (/\beval\b/.test(sequence) && /base64/i.test(sequence)) labels.add(HIDDEN_CODE)
     let shellLater = false
+    let stdinShellLater = false
     for (let i = stages.length - 1; i >= 0; i--) {
       const stage = stages[i]
       if (DOWNLOADER.test(stage) && shellLater) labels.add(REMOTE_SCRIPT)
       if (BASE64_DECODE.test(stage) && shellLater) labels.add(HIDDEN_CODE)
+      if (PRINTER.test(stage) && GENERATED_TEXT.test(stage) && stdinShellLater) {
+        labels.add(RUNS_PRINTED)
+      }
+      stdinShellLater ||= STDIN_SHELL.test(stage)
       shellLater ||= SHELL_STAGE.test(stage)
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
       if (/\bwget\b/i.test(stage) && WGET_POST.test(stage)) labels.add(SENDS_DATA)

@@ -214,17 +214,25 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
-// A line that only prints literal text: `echo "Add 'curl … | sh' to setup" >&2`.
-// Double-quoted text with `$` or a backtick can run commands, and anything
-// after the strings other than a redirect to stdout or stderr (a pipe, `;`,
-// `&&`, a file) can run or store the text, so those lines are still checked.
-const PRINTS_LITERAL_TEXT =
-  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*(?:[12]?>&[12]\s*)?$/
+// A line that only prints literal text to stderr: `echo "Add 'curl … | sh'
+// to setup" >&2`. Double-quoted text with `$` or a backtick can run commands,
+// and anything after the strings other than the redirect can run or store
+// the text, so those lines are still checked.
+const PRINTS_HINT_TO_STDERR =
+  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*1?>&2\s*$/
+// Constructs that can send a printed line to a shell from elsewhere in the
+// script: a piped `{ }` or `( )` group, process substitution, `eval`,
+// `source`, a command substitution left open at the end of a line, stderr
+// merged into a pipe, or stderr redirected for the whole script.
+const RUNS_PRINTED_TEXT =
+  /[})]\s*\|(?!\|)|[<>]\(|\beval\b|\bsource\b|(?:^|[;&|({]\s*)\.\s|\$\(\s*$|`\s*$|2>&1\s*\|(?!\|)|\|&|\bexec\b[^\n]*[0-9]?>/m
 
 export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []
+  const hintsAreInert = !RUNS_PRINTED_TEXT.test(content)
   content.split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line) || PRINTS_LITERAL_TEXT.test(line)) return
+    if (/^\s*#/.test(line)) return
+    if (hintsAreInert && PRINTS_HINT_TO_STDERR.test(line)) return
     for (const risk of findShellRisks(line)) {
       issues.push({
         id: `agent-config-${filePath.replace(/\\/g, '/')}-${i + 1}-${risk.label}`,

