@@ -1,5 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
+import { afterNegationBefore, isProhibitedAfter } from '../negation.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
 
@@ -18,6 +19,26 @@ const SCOPED_MARKERS = [
   { pattern: /^out\s+of\s+scope\s*:/im, label: 'Out of scope:' },
 ]
 
+// A marker the line forbids ("Do not leave TODO comments", "TBD sections are
+// not allowed") is a rule about placeholders, not one. A negation alone does
+// not forbid it: "No project description yet (TODO)" is a placeholder.
+const PROHIBITED_VERB =
+  /\b(?:leav(?:e|es|ing)|add(?:s|ing)?|writ(?:e|es|ing)|commit(?:s|ting)?|us(?:e|es|ing)|introduc(?:e|es|ing)|keep(?:s|ing)?|includ(?:e|es|ing)|ship(?:s|ping)?|merg(?:e|es|ing)|push(?:es|ing)?|check(?:s|ing)?\s+in)\b/i
+
+function forbidsMarker(line: string, start: number, end: number): boolean {
+  const scope = afterNegationBefore(line, start)
+  if (scope !== null && PROHIBITED_VERB.test(scope)) return true
+  return isProhibitedAfter(line, end)
+}
+
+function hasPlaceholder(line: string, pattern: RegExp): boolean {
+  const global = new RegExp(pattern.source, `${pattern.flags}g`)
+  for (const m of line.matchAll(global)) {
+    if (!forbidsMarker(line, m.index, m.index + m[0].length)) return true
+  }
+  return false
+}
+
 function looksLikeBlankTemplate(content: string, matchLine: string): boolean {
   const trimmed = matchLine.replace(/^(in|out of)\s+scope\s*:\s*/i, '').trim()
   return trimmed === '' || trimmed === '*' || trimmed === '-' || trimmed.length < 5
@@ -29,7 +50,7 @@ export function checkPlaceholderContent(filePath: string, content: string): Cont
 
   for (const pattern of TEMPLATE_MARKERS) {
     lines.forEach((line, idx) => {
-      if (pattern.test(line)) {
+      if (hasPlaceholder(line, pattern)) {
         issues.push({
           id: `placeholder-${filePath}-${idx}`,
           severity: 'medium',

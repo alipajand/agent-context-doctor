@@ -302,6 +302,43 @@ describe('extractCommands accuracy', () => {
   it('checks prose-like words inside code blocks', () => {
     expect(scripts('```bash\npnpm check\n```')).toEqual(['check'])
   })
+
+  it.each([
+    'Use bun.lock only in the legacy tool folder.',
+    'Keep pnpm-lock.yaml and yarn.lock out of sync checks.',
+    'See npm.md for details.',
+  ])('ignores a manager name joined to other text: %s', (line) => {
+    expect(scripts(line)).toEqual([])
+  })
+
+  it.each(['This is a pnpm monorepo.', 'It is an npm package.', 'Use the pnpm workspace layout.'])(
+    'ignores a manager name after an article: %s',
+    (line) => {
+      expect(scripts(line)).toEqual([])
+    },
+  )
+
+  it('still checks a command in code, or after a word ending in an article', () => {
+    expect(scripts('Run the `pnpm lint` script.')).toEqual(['lint'])
+    expect(scripts('Then pnpm lint.')).toEqual(['lint'])
+  })
+
+  it('ignores a manager name after an article and several blanks', () => {
+    expect(scripts('This is a  pnpm monorepo.')).toEqual([])
+    expect(scripts('This is the\t\tpnpm monorepo.')).toEqual([])
+  })
+
+  it('does not read the end of a longer word as an article', () => {
+    expect(scripts(`Then bathe${' '.repeat(21)}pnpm lint.`)).toEqual(['lint'])
+  })
+
+  it.each([
+    ['Run the pnpm run lint command.', 'lint'],
+    ['Use the pnpm test script before pushing.', 'test'],
+    ['Try a pnpm build command first.', 'build'],
+  ])('still checks an invocation after an article: %s', (line, script) => {
+    expect(scripts(line)).toEqual([script])
+  })
 })
 
 describe('make targets', () => {

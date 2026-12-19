@@ -81,3 +81,31 @@ describe('checkPlaceholderContent', () => {
     expect(issues.some((i) => i.message.includes('In scope:'))).toBe(true)
   })
 })
+
+describe('checkPlaceholderContent prohibitions', () => {
+  it.each([
+    '- Do not leave TODO comments or placeholder buttons.',
+    'Never commit TBD sections.',
+    'TODO comments are not allowed in merged code.',
+  ])('does not flag a marker the instruction forbids: %s', (line) => {
+    expect(checkPlaceholderContent('AGENTS.md', line)).toEqual([])
+  })
+
+  it.each(['No project description yet (TODO)', 'Not decided: TBD', 'Never mind, TODO later'])(
+    'still flags a marker after a negation that does not forbid it: %s',
+    (line) => {
+      expect(checkPlaceholderContent('AGENTS.md', line).map((i) => i.line)).toEqual([1])
+    },
+  )
+
+  it('still flags a marker after the negated clause ends', () => {
+    const issues = checkPlaceholderContent('AGENTS.md', 'Do not leave TODO comments; TODO: fill in')
+    expect(issues.map((i) => i.line)).toEqual([1])
+  })
+
+  it('handles a hostile line of negated markers in linear time', () => {
+    const start = Date.now()
+    checkPlaceholderContent('AGENTS.md', `never ${'TODO '.repeat(100_000)}`)
+    expect(Date.now() - start).toBeLessThan(5_000)
+  })
+})

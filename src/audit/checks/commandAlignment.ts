@@ -62,6 +62,27 @@ const PROSE_WORDS = new Set(
 
 const TOKEN = /^[\w:.@/-]+$/
 
+const ARTICLE_BEFORE = /(?:^|[^\w'`])(?:a|an|the)[ \t]+$/i
+// Enough for an article, the character before it, and a run of blanks.
+const ARTICLE_WINDOW = 24
+
+// "the pnpm run lint command", "a pnpm build script": after an article these
+// still name an invocation, so they are checked.
+const INVOKING_SUBCOMMANDS = new Set(['run', 'run-script', 'exec', 'x', 'dlx'])
+const INVOCATION_NOUN = /^(?:commands?|scripts?)$/i
+
+function articleBefore(line: string, index: number): boolean {
+  const start = Math.max(0, index - ARTICLE_WINDOW)
+  // A window that starts inside a word ("bathe") must not read its tail as one.
+  const before = line.slice(start, index)
+  const whole = start > 0 && /\w/.test(line[start - 1]) ? before.replace(/^\w+/, '') : before
+  return ARTICLE_BEFORE.test(whole)
+}
+
+function invokedAfterArticle(tokens: string[]): boolean {
+  return INVOKING_SUBCOMMANDS.has(tokens[0] ?? '') || INVOCATION_NOUN.test(tokens[1] ?? '')
+}
+
 // A version after a package manager's name ("pnpm 11", "npm v10.x") is prose
 // about which release to use, not a script.
 const VERSION = /^v?\d+(?:\.(?:\d+|x))*$/i
@@ -151,9 +172,15 @@ export function extractCommands(content: string): ExtractedCommand[] {
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
       const pm = match[1] as PackageManager
       const after = line.slice(match.index + match[0].length)
-      // `pnpm@9.12.0` or `npm@latest` names a release, not a command.
-      if (after.startsWith('@')) continue
+      // A command needs whitespace before its script: `pnpm@9.12.0`,
+      // `bun.lock`, and `pnpm-lock.yaml` are versions and file names.
+      if (!/^[ \t]/.test(after)) continue
       const tokens = commandSegment(after)
+      // "a pnpm monorepo", "the npm package": an article makes the manager's
+      // name an adjective in prose, not the start of a command.
+      if (articleBefore(line, match.index) && !invokedAfterArticle(tokens)) {
+        continue
+      }
       const parsed = parseInvocation(tokens)
       if (!parsed || parsed.workspaceScoped) continue
 

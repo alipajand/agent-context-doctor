@@ -309,4 +309,95 @@ describe('auditRepo broken references', () => {
       expect(await refIssues()).toEqual([])
     })
   })
+
+  describe('references the text says are absent', () => {
+    it('resolves a Cursor mdc: link to the file it names', async () => {
+      await write('docs/guide.md')
+      await write('AGENTS.md', '- See [the guide](mdc:docs/guide.md) for conventions.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a missing mdc: link target without the scheme', async () => {
+      await write('AGENTS.md', 'See [the guide](mdc:docs/missing.md).')
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+      ])
+    })
+
+    it.each([
+      '- Do not add `package-lock.json`; this repo uses pnpm.',
+      'Never commit `config/local.json`.',
+      "Don't use `.yarnrc.yml` here.",
+      'Avoid creating `docs/drafts/notes.md`.',
+      'Do not check in `.vscode/settings.json`.',
+      'Never install `tools/legacy.sh` globally.',
+      'Committing `config/secrets.json` is not allowed.',
+    ])('does not report a path the clause forbids creating: %s', async (line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it.each([
+      ['Never edit `src/missing.ts`.', 'src/missing.ts'],
+      ["Don't forget to update `CHANGELOG.md`.", 'CHANGELOG.md'],
+      ["Don't forget to use `docs/missing.md`.", 'docs/missing.md'],
+      ['Never forget to add `docs/notes.md` to the index.', 'docs/notes.md'],
+      ['Do not add dependencies, use `src/missing.ts` instead.', 'src/missing.ts'],
+      ["Don't worry about it, add `docs/new.md`.", 'docs/new.md'],
+      ['`docs/missing.md` never was removed.', 'docs/missing.md'],
+      ['`docs/kept.md` was not removed.', 'docs/kept.md'],
+      ['Do not modify `src/legacy/x.ts`.', 'src/legacy/x.ts'],
+      ['Editing `docs/old.md` is not allowed.', 'docs/old.md'],
+      ['`pnpm-workspace.yaml` is not allowed here.', 'pnpm-workspace.yaml'],
+    ])(
+      'still reports a missing path the clause only forbids changing: %s',
+      async (line, target) => {
+        await write('AGENTS.md', line)
+        expect((await refIssues()).map((i) => i.message)).toEqual([
+          `Instruction references a file that does not exist: "${target}"`,
+        ])
+      },
+    )
+
+    it('still reports a path after the forbidding clause ends', async () => {
+      await write('AGENTS.md', 'Do not add `package-lock.json`; read `docs/missing.md` instead.')
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+      ])
+    })
+
+    it.each([
+      '- The old `docs/old-pitch.html` is gone.',
+      '`docs/legacy.md` was removed in 2.0.',
+      'The `scripts/setup.sh` script was deleted.',
+      '`docs/old/` no longer exists.',
+      '`CONTRIBUTING.md` has been removed.',
+    ])('does not report a path its clause says was removed: %s', async (line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('keeps every path in a forbidden list suppressed', async () => {
+      await write('AGENTS.md', 'Do not add `package-lock.json`, `yarn.lock.json`, or `bun.json`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('limits removal wording to the clause that names the path', async () => {
+      await write(
+        'AGENTS.md',
+        'Read `docs/missing.md`; the old setup is gone. Also see `docs/other.md` before the legacy flow was removed.',
+      )
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+        'Instruction references a file that does not exist: "docs/other.md"',
+      ])
+    })
+
+    it('handles hostile lines of negated and removed paths in linear time', () => {
+      const start = Date.now()
+      extractFileReferences(`never ${'`a/b.md` '.repeat(100_000)}`)
+      extractFileReferences(`${'`a/b.md` x '.repeat(50_000)} is gone`)
+      expect(Date.now() - start).toBeLessThan(5_000)
+    })
+  })
 })

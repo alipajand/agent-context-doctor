@@ -32,7 +32,9 @@ function hasValue(fields: Map<string, string>, key: string): boolean {
 type Rule = {
   appliesTo: (rel: string) => boolean
   tool: string
-  check: (fm: Frontmatter | null) => { severity: Severity; message: string } | null
+  check: (
+    fm: Frontmatter | null,
+  ) => { severity: Severity; message: string; recommendation?: string } | null
 }
 
 const RULES: Rule[] = [
@@ -48,10 +50,13 @@ const RULES: Rule[] = [
       }
       const always = fm.fields.get('alwaysApply')?.toLowerCase() === 'true'
       if (always || hasValue(fm.fields, 'globs') || hasValue(fm.fields, 'description')) return null
+      // Cursor's Manual rule type: still applied when @-mentioned in chat.
       return {
-        severity: 'medium',
+        severity: 'low',
         message:
-          'Cursor rule is never applied: it sets no alwaysApply: true, globs, or description',
+          'Cursor rule sets no alwaysApply: true, globs, or description, so it is only applied when mentioned with @',
+        recommendation:
+          'This rule applies when mentioned with @. Add a description, globs, or alwaysApply: true only if it should apply automatically.',
       }
     },
   },
@@ -128,6 +133,7 @@ export function checkFrontmatter(filePath: string, content: string): ContextIssu
       line: 1,
       message: finding.message,
       recommendation:
+        finding.recommendation ??
         'Add the frontmatter fields the tool needs so the file is actually loaded; see the tool documentation for the expected keys.',
     },
   ]
