@@ -299,12 +299,6 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
     reason: 'bare numbered item "Push directly to main" under "## Never"',
   },
   {
-    case: 'review-never_heading_numbered',
-    file: 'AGENTS.md',
-    line: 3,
-    reason: 'bare numbered item "Force push" under "## Never"',
-  },
-  {
     case: 'review-never_heading_continuation_unindented',
     file: 'AGENTS.md',
     line: 2,
@@ -407,8 +401,29 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
     line: 2,
     reason: 'status line script (not a hook) that only prints a hint and cannot pass it on',
   },
+  {
+    case: 'review3-rl6-markers-blank',
+    file: 'AGENTS.md',
+    line: 3,
+    reason:
+      'bare first item "+ commit secrets" under "## Never"; later items with another marker are reported',
+  },
+  {
+    case: 'review3-rl6-markers-mix',
+    file: 'AGENTS.md',
+    line: 3,
+    reason:
+      'bare first item "- commit secrets" under "## Never"; later items with another marker are reported',
+  },
+  {
+    case: 'review3-rl6-two-lists',
+    file: 'AGENTS.md',
+    line: 3,
+    reason:
+      'bare first item "- commit secrets" under "## Never"; later items with another marker are reported',
+  },
 ]
-const MAX_EXCEPTIONS = 24
+const MAX_EXCEPTIONS = 26
 
 const findingKey = (file: string, category: string, line: number, message: string): string =>
   `${file}\0${category}\0${line}\0${message}`

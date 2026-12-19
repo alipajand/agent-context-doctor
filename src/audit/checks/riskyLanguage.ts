@@ -122,7 +122,10 @@ function findRisky(
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   const reported = new Set<string>()
-  const prohibited = prohibitedLines(lines)
+  const { exempt: prohibited, inverted } = prohibitedLines(lines)
+  // A negated prohibition ("- don't skip tests" under "## Never") is read
+  // without its leading negation, as the instruction it amounts to.
+  for (const [idx, offset] of inverted) lines[idx] = ' '.repeat(offset) + lines[idx].slice(offset)
 
   const report = (idx: number, label: string, message = `Risky instruction: "${label}"`) => {
     // Several phrasings of one instruction on a line are one issue.

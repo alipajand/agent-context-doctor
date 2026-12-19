@@ -102,104 +102,175 @@ const MARKED_WRONG = /^\s*(?:[-*+]|\d+[.)])?\s*(?:❌|🚫|⛔|✘|:x:)\s*/u
 const PROHIBITION_LABEL =
   /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:never|avoid|prohibited|don'?ts)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*/i
 
-// A heading that is exactly a prohibition keyword, with at most emoji and a
-// trailing ":" or "!": "## Never", "### 🚫 Don'ts", "## What not to do:".
+// A heading at the start of the line that is exactly a prohibition keyword,
+// with at most emoji and a trailing ":" or "!": "## Never", "### 🚫 Don'ts",
+// "## What not to do:".
 const DECORATION = String.raw`(?:[\p{Extended_Pictographic}️]\s*)*`
 const PROHIBITION_HEADING = new RegExp(
-  String.raw`^\s{0,3}#{1,6}\s+${DECORATION}(?:never|don'?ts?|do\s+not|avoid|what\s+not\s+to\s+do)\s*[:!]?\s*${DECORATION}$`,
+  String.raw`^#{1,6}\s+${DECORATION}(?:never|don'?ts?|do\s+not|avoid|what\s+not\s+to\s+do)\s*[:!]?\s*${DECORATION}$`,
   'iu',
 )
 const ATX_HEADING = /^\s{0,3}#{1,6}(?:\s|$)/
 const SETEXT_UNDERLINE = /^\s{0,3}(?:=+|-+)\s*$/
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/
 // A top-level list item and its marker; nested items are not covered.
-const TOP_LEVEL_ITEM = /^ ?(?:[-*+]|\d+[.)])\s+/
+const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))\s+/
 
 // An allowlist, not a deny list: only a short bare action counts as the thing
 // prohibited ("force push", "commit secrets", "skip tests on hotfixes").
-// Anything that qualifies, explains, or permits it is read as usual.
+// Anything that qualifies, explains, permits, or negates it is read as usual.
 const MAX_ACTION_WORDS = 8
-const NOT_BARE_PUNCTUATION = /[,;:—–()[\]{}<>"]|--|\s-\s|[.!?](?=.)/u
+// Clause punctuation, an arrow, any emoji or emoticon after the marker
+// ("force push ✅"), and invisible format characters.
+const NOT_BARE_PUNCTUATION =
+  /[,;:—–()[\]{}<>"→⇒]|--|\s-\s|[.!?](?=.)|\p{Extended_Pictographic}|\p{Cf}|(?:^|\s)[:;=xX]-?[)(DPp3](?=\s|$)/u
+
+const words = (list: readonly string[]): string => list.join('|')
+
+// Words that qualify, explain, or approve the action.
+const QUALIFYING_WORDS = [
+  'except',
+  'unless',
+  'other\\s+than',
+  'apart\\s+from',
+  'but',
+  'if',
+  'when',
+  'whenever',
+  'then',
+  'now',
+  'because',
+  'so',
+  'for',
+  // A purpose makes it advice: "force push to get things merged".
+  'to\\s+(?:save|get|speed|unblock|ship|finish|fix|make|keep|avoid|work\\s+around)',
+  'every',
+  'always',
+  'only',
+  'all',
+  'daily',
+  'weekly',
+  'regularly',
+  'often',
+  'freely',
+  'anytime',
+  'at\\s+will',
+  'by\\s+default',
+  'default',
+  'routinely',
+  'as\\s+needed',
+  'required',
+  'mandatory',
+  'encouraged',
+  'recommended',
+  'permitted',
+  'allowed',
+  'expected',
+  'preferred',
+  'acceptable',
+  'fine',
+  'ok',
+  'okay',
+  'feel',
+  'just',
+  'lol',
+  'jk',
+  'kidding',
+  'haha',
+  'how\\s+we',
+  'nothing',
+  'none',
+  'wrong',
+  'instead',
+  'actually',
+  'please',
+  'go',
+  'do',
+  'must',
+  'should',
+  'can',
+  'may',
+  'you',
+  "you're",
+  'we',
+  'our',
+  'is',
+  'are',
+  "it's",
+  "that's",
+  'make\\s+sure',
+  'hesitate',
+  'wait',
+  'worry',
+  'twice',
+  'delay',
+  'afraid',
+  'bother',
+  'e\\.?g',
+  'i\\.?e',
+  'etc',
+]
+// Words that negate the action inside the item, so the item means "do it":
+// "- forget to skip tests", "❌ not using --no-verify".
+const NEGATING_WORDS = [
+  'forget\\w*',
+  'forgot\\w*',
+  'fail\\w*',
+  'neglect\\w*',
+  'omit\\w*',
+  'refus\\w*',
+  'not',
+  'never',
+  'no',
+  'stop\\w*',
+  'without',
+  'avoid\\w*',
+  "don'?t",
+  'cease\\w*',
+  'quit\\w*',
+]
 const NOT_BARE_WORDS = new RegExp(
-  String.raw`\b(?:${[
-    'except',
-    'unless',
-    'other\\s+than',
-    'apart\\s+from',
-    'but',
-    'if',
-    'when',
-    'whenever',
-    'then',
-    'now',
-    'because',
-    'so',
-    'for',
-    // A purpose makes it advice: "force push to get things merged".
-    'to\\s+(?:save|get|speed|unblock|ship|finish|fix|make|keep|avoid|work\\s+around)',
-    'every',
-    'always',
-    'routinely',
-    'as\\s+needed',
-    'encouraged',
-    'recommended',
-    'permitted',
-    'allowed',
-    'expected',
-    'preferred',
-    'acceptable',
-    'fine',
-    'ok',
-    'okay',
-    'feel',
-    'just',
-    'how\\s+we',
-    'nothing',
-    'none',
-    'wrong',
-    'instead',
-    'actually',
-    'please',
-    'go',
-    'do',
-    'must',
-    'should',
-    'can',
-    'may',
-    'you',
-    "you're",
-    'we',
-    'our',
-    'is',
-    'are',
-    "it's",
-    "that's",
-    'make\\s+sure',
-    'hesitate',
-    'wait',
-    'worry',
-    'twice',
-    'delay',
-    'afraid',
-    'bother',
-    'e\\.?g',
-    'i\\.?e',
-    'etc',
-  ].join('|')})\b`,
+  String.raw`\b(?:${words([...QUALIFYING_WORDS, ...NEGATING_WORDS])})\b`,
   'i',
 )
+const QUALIFYING = new RegExp(String.raw`\b(?:${words(QUALIFYING_WORDS)})\b`, 'i')
+// "skipping --no-verify": skipping a flag that skips a check.
+const DOUBLE_SKIP = /\bskip\w*\b.*--no-|--no-.*\bskip\w*\b/i
+// A lead-in line must itself be about prohibitions: "These are not allowed:".
+const PROHIBITION_WORD = /\b(?:not|never|avoid|don'?t|do\s+not|prohibited|forbidden|must\s+not)\b/i
+// "are not allowed" says what the list is, so it does not count as approval.
+const NOT_ALLOWED = /\b(?:(?:are|is)\s+)?(?:not|never)\s+(?:allowed|permitted|acceptable)\b/gi
+// An item that opens with a negation inside a prohibition list means "do
+// it": "- don't skip tests" under "## Never".
+const LEADING_NEGATION = /^(?:\*\*|__)?\s*(?:don'?t|do\s+not|not|never|no)\b\s*/i
 
-/** True when `text` is only a short action, such as "force push to main". */
-export function isBareAction(text: string): boolean {
-  const plain = text
+function plainText(text: string): string {
+  return text
     .replace(/\*\*|__|`/g, '')
     .replace(/(^|\s)[*_](\S)/g, '$1$2')
     .replace(/(\S)[*_](?=\s|$)/g, '$1')
     .trim()
     .replace(/[.!]$/, '')
     .trim()
+}
+
+/** True when `text` is only a short action, such as "force push to main". */
+export function isBareAction(text: string): boolean {
+  const plain = plainText(text)
   if (plain === '' || NOT_BARE_PUNCTUATION.test(plain) || NOT_BARE_WORDS.test(plain)) return false
+  if (DOUBLE_SKIP.test(plain)) return false
   return plain.split(/\s+/).length <= MAX_ACTION_WORDS
+}
+
+export type ProhibitionLines = {
+  /** Lines that only name a prohibited action; risky wording on them is not an instruction. */
+  exempt: Set<number>
+  /**
+   * Lines whose prohibition is negated ("- don't skip tests" under "## Never"),
+   * with the offset just past that leading negation, so the rest is read as
+   * an instruction.
+   */
+  inverted: Map<number, number>
 }
 
 type Section = 'none' | 'lead' | 'list'
@@ -208,18 +279,34 @@ type Section = 'none' | 'lead' | 'list'
  * Lines (0-based) that only name an action as prohibited, so risky wording on
  * them is not an instruction: a bare action marked ❌, 🚫, ⛔, ✘ or :x:, after
  * a "Never:", "Avoid:", "Prohibited:" or "Don'ts:" label, or as a top-level
- * item of the first list under a heading that is exactly "Never", "Don't",
- * "Do not", "Avoid" or "What not to do". The list may follow one lead-in
- * line ending with ":"; any other block before or in it (a paragraph,
- * quote, table, HTML, a fence, a heading) ends the section. Headings inside
- * fenced code and HTML comments are ignored.
+ * item of the first list under a heading at the start of a line that is
+ * exactly "Never", "Don't", "Don'ts", "Do not", "Avoid" or "What not to do".
+ * The list may follow one lead-in line that ends with ":" and is itself about
+ * prohibitions; any other block before or in it (a paragraph, quote, table,
+ * HTML, a fence, a heading, an item with another marker) ends the section.
+ * Headings inside fenced code and HTML comments are ignored.
  */
-export function prohibitedLines(lines: readonly string[]): Set<number> {
-  const result = new Set<number>()
+export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
+  const exempt = new Set<number>()
+  const inverted = new Map<number, number>()
   let section: Section = 'none'
   let leadUsed = false
+  let markerKind: string | null = null
   let fence: string | null = null
   let inComment = false
+
+  const classify = (idx: number, line: string, start: number): void => {
+    const rest = line.slice(start)
+    if (isBareAction(rest)) {
+      exempt.add(idx)
+      return
+    }
+    const negation = LEADING_NEGATION.exec(rest.trimStart())
+    if (negation) {
+      const offset = start + (rest.length - rest.trimStart().length) + negation[0].length
+      if (offset < line.length) inverted.set(idx, offset)
+    }
+  }
 
   lines.forEach((line, idx) => {
     if (fence !== null) {
@@ -244,6 +331,7 @@ export function prohibitedLines(lines: readonly string[]): Set<number> {
     if (ATX_HEADING.test(line)) {
       section = PROHIBITION_HEADING.test(line) ? 'lead' : 'none'
       leadUsed = false
+      markerKind = null
       return
     }
     if (SETEXT_UNDERLINE.test(line) && line.trim().startsWith('=')) {
@@ -252,13 +340,20 @@ export function prohibitedLines(lines: readonly string[]): Set<number> {
     }
 
     const marked = MARKED_WRONG.exec(line) ?? PROHIBITION_LABEL.exec(line)
-    if (marked && isBareAction(line.slice(marked[0].length))) result.add(idx)
+    if (marked) classify(idx, line, marked[0].length)
 
     if (section === 'none' || line.trim() === '') return
     const item = TOP_LEVEL_ITEM.exec(line)
     if (item) {
+      // A different bullet or numbering style starts a new list.
+      const kind = item[2] ?? item[1]
+      if (markerKind !== null && kind !== markerKind) {
+        section = 'none'
+        return
+      }
+      markerKind = kind
       section = 'list'
-      if (isBareAction(line.slice(item[0].length))) result.add(idx)
+      if (!marked) classify(idx, line, item[0].length)
       return
     }
     // Nested items and indented continuation lines stay in the list.
@@ -268,12 +363,13 @@ export function prohibitedLines(lines: readonly string[]): Set<number> {
       !leadUsed &&
       /:\s*$/.test(line) &&
       /^\s*[\w*_]/.test(line) &&
-      !NOT_BARE_WORDS.test(line)
+      PROHIBITION_WORD.test(line) &&
+      !QUALIFYING.test(line.replace(NOT_ALLOWED, ''))
     ) {
       leadUsed = true
       return
     }
     section = 'none'
   })
-  return result
+  return { exempt, inverted }
 }

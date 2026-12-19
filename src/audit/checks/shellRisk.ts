@@ -39,31 +39,55 @@ const RM_HOME = /\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*
 const HOME_CREDENTIALS =
   /(?:~|\$HOME|\$\{HOME\})\/\.(?:ssh|aws|gnupg|kube|netrc|docker\/config\.json|config\/gh|npmrc)\b/i
 // Text run as a script: piped into a shell that reads stdin (`… | sh`,
-// `printf '%s' "$X" | bash`), fed through process substitution or a here
-// string (`2> >(sh)`, `sh < <(cmd)`, `sh <<< "$X"`), or written to a file
-// that is then run (`cmd 2>/tmp/h; sh /tmp/h`). Only a literal `echo hi | sh`
-// is left alone.
+// `printf '%s' "$X" | /usr/bin/env bash`, `… | sh -s -- arg`), into
+// `xargs sh -c`, fed through process substitution or a here string
+// (`2> >(sh)`, `sh < <(cmd)`, `sh <<< "$X"`), passed whole as a variable to
+// `sh -c` or `eval`, passed to `sh -c` as a command's output, or written to
+// a file that is then run (`cmd 2>/tmp/h; sh /tmp/h`, `> f && ./f`). Only a
+// literal `echo hi | sh` is left alone.
 const LITERAL_PRINT =
   /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^'\\]*'|"[^"\\$`]*"|[\w.,:=@%+/-]+))*\s*$/
-const STDIN_SHELL =
-  /^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+)?(?:(?:\/usr)?\/bin\/)?(?:ba|z|da|k)?sh(?:\s+-[a-z]*)*\s*$/i
+const SHELL_PREFIX = String.raw`(?:sudo\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?(?:env\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?`
+const SHELL_NAME = String.raw`(?:ba|z|da|k)?sh`
+const STDIN_SHELL = new RegExp(
+  String.raw`^\s*${SHELL_PREFIX}${SHELL_NAME}(?:(?:\s+-[a-z]*)*\s*$|(?:\s+-[a-z]*)*\s+(?:-[a-z]*s[a-z]*|--?)(?:\s.*)?$)`,
+  'i',
+)
+// `xargs sh -c` with no script of its own, or one built from the input (`{}`).
+const XARGS_SHELL = new RegExp(
+  String.raw`^\s*xargs(?:\s+-\S+)*\s+${SHELL_PREFIX}${SHELL_NAME}(?:\s+-[a-z]+)*\s+-[a-z]*c(?:\s*$|\s+["']?[^"']*\{\})`,
+  'i',
+)
+const WHOLE_VARIABLE = String.raw`(?:"\$\{?\w+\}?"|'\$\{?\w+\}?'|\$\{?\w+\}?)(?=\s|$|[;&|)])`
+const SHELL_C = String.raw`${SHELL_PREFIX}${SHELL_NAME}(?:\s+-[a-z]+)*\s+-[a-z]*c`
+const RUNS_VARIABLE = new RegExp(
+  String.raw`(?:^|[\s;&|(])(?:(?:eval|${SHELL_C})\s+${WHOLE_VARIABLE}|${SHELL_C}\s+["']?\$\()`,
+  'i',
+)
 const SHELL_SUBSTITUTION =
   />\(\s*(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:ba|z|da|k)?sh\b|\b(?:ba|z|da|k)?sh\s*(?:<\s*<\(|<<<)/i
-const WRITTEN_FILE = /(?:^|[^<>&])[0-9]?>>?\s*([\w./~$-]{1,200})/g
-const RUNS_FILE =
-  /(?:^|[;&|(]\s*|\s)(?:(?:sudo\s+)?(?:ba|z|da|k)?sh|source|\.)\s+([\w./~$-]{1,200})/g
+const FILE_NAME = String.raw`["']?([\w./~$\{\}-]{1,200})["']?`
+const WRITTEN_FILE = new RegExp(String.raw`(?:^|[^<>&])[0-9]?>>?\s*${FILE_NAME}`, 'g')
+const RUNS_FILE = new RegExp(
+  String.raw`(?:^|[;&|(]\s*|\s)(?:(?:sudo\s+)?${SHELL_NAME}|source|\.)\s+${FILE_NAME}|(?:^|[;&|(])\s*(?:sudo\s+)?["']?((?:[\w.~$\{\}-]*\/)+[\w.~$\{\}-]+)["']?(?=\s|$|[;&|)])`,
+  'g',
+)
+
+const normalizeFile = (file: string): string => file.replace(/^(?:\.\/)+/, '')
 
 /** Files that output is redirected into on this command line. */
 export function writtenFiles(command: string): string[] {
   return [...command.matchAll(WRITTEN_FILE)]
-    .map((m) => m[1])
+    .map((m) => normalizeFile(m[1]))
     .filter((file) => !/^(?:&?[0-9]|\/dev\/null)$/.test(file))
 }
 
 /** True when the command runs one of `files` as a script. */
 export function runsFile(command: string, files: ReadonlySet<string>): boolean {
   if (files.size === 0) return false
-  for (const m of command.matchAll(RUNS_FILE)) if (files.has(m[1])) return true
+  for (const m of command.matchAll(RUNS_FILE)) {
+    if (files.has(normalizeFile(m[1] ?? m[2]))) return true
+  }
   return false
 }
 
@@ -91,7 +115,7 @@ export function findShellRisks(command: string): ShellRisk[] {
   if (HOME_CREDENTIALS.test(command)) labels.add(READS_CREDENTIALS)
   if (SHELL_OF_DOWNLOAD.test(command)) labels.add(REMOTE_SCRIPT)
   if (DEV_SOCKET.test(command)) labels.add(RAW_SOCKET)
-  if (SHELL_SUBSTITUTION.test(command)) labels.add(RUNS_PRINTED)
+  if (SHELL_SUBSTITUTION.test(command) || RUNS_VARIABLE.test(command)) labels.add(RUNS_PRINTED)
   if (runsFile(command, new Set(writtenFiles(command)))) labels.add(RUNS_PRINTED)
 
   for (const stages of stagesOf(command)) {
@@ -106,7 +130,7 @@ export function findShellRisks(command: string): ShellRisk[] {
       if (stdinShellLater && !LITERAL_PRINT.test(stage) && !DOWNLOADER.test(stage)) {
         labels.add(RUNS_PRINTED)
       }
-      stdinShellLater ||= STDIN_SHELL.test(stage)
+      stdinShellLater ||= STDIN_SHELL.test(stage) || XARGS_SHELL.test(stage)
       shellLater ||= SHELL_STAGE.test(stage)
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
       if (/\bwget\b/i.test(stage) && WGET_POST.test(stage)) labels.add(SENDS_DATA)

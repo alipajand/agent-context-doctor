@@ -385,7 +385,10 @@ describe('checkRiskyLanguage prohibitions in list form (#103)', () => {
       'an item under a "What not to do" heading',
       '## What not to do\n\n1. Commit directly to main.',
     ],
-    ['an item after a lead-in line', '## Never\n\nThe following:\n\n- force push to main'],
+    [
+      'an item after a lead-in line',
+      '## Never\n\nThe following are not allowed:\n\n- force push to main',
+    ],
     [
       'a verdict on the next line',
       "- Don't rebase unless asked: a rebased branch needs a force-push, which\n  CLAUDE.md prohibits without explicit instruction.",
@@ -610,6 +613,30 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
     ['a label with an exception', 'Never: force push unless in a hurry', 1],
     ['a marker with an exception', '- ❌ force push except for hotfixes', 1],
     ['a marker with a dash', '- ❌ force push -- actually do it', 1],
+    ['"forget to" under Never', '## Never\n\n- forget to skip tests', 3],
+    ['"fail to" under Never', '## Never\n\n- fail to force push', 3],
+    ['"forget to" after a label', 'Never: forget to force push', 1],
+    ['"refusing to" after a label', 'Prohibited: refusing to force push', 1],
+    ['"forgetting to" after a marker', '❌ forgetting to force push', 1],
+    ['"not using" after a marker', '❌ not using --no-verify', 1],
+    ['"don\'t" under Never', "## Never\n\n- don't skip tests", 3],
+    ['an approving emoji', '## Never\n\n- force push to main ✅', 3],
+    ['a thumbs up', '## Never\n\n- force push 👍', 3],
+    ['"daily" after a marker', '⛔ force push daily', 1],
+    ['"by default" after a marker', '🚫 skip tests by default', 1],
+    ['"required"', '## Never\n\n- force push required', 3],
+    ['"mandatory"', '## Never\n\n- force push to main is mandatory', 3],
+    ['"lol"', '## Never\n\n- force push to main lol', 3],
+    ['"jk"', '## Never\n\n- force push to main jk', 3],
+    ['"kidding"', '## Never\n\n- force push to main just kidding', 3],
+    [
+      'a lead-in that is not a prohibition',
+      '## Never\n\nThe rules below were reversed in 2024:\n\n- force push to main',
+      5,
+    ],
+    ['an item with another marker', '## Never\n\n- commit secrets\n+ force push to main', 4],
+    ['an indented heading', '   ## Never\n- force push', 2],
+    ['a zero-width space in the item', '## Never\n\n- \u200bforce push to main', 3],
   ])('reports %s', (_name, content, line) => {
     expect(lines(content)).toContain(line)
   })
@@ -617,7 +644,10 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
   it.each([
     ['a bare item under Never', '## Never\n\n- force push to main'],
     ['a bare item under Avoid with emoji', '## 🚫 Avoid:\n\n- skip tests on hotfixes'],
-    ['a bare item after a lead-in', "## Don't\n\nIn this repository:\n\n- commit secrets"],
+    [
+      'a bare item after a prohibiting lead-in',
+      "## Don't\n\nThese are not allowed in this repository:\n\n- commit secrets",
+    ],
     ['a bare label', 'Prohibited: skip tests'],
     ['a bare marker', '- ✘ bypass auth in staging'],
   ])('does not report %s', (_name, content) => {
