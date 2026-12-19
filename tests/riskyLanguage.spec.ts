@@ -341,6 +341,7 @@ describe('checkRiskyLanguage YOLO mode', () => {
     'Use yolo mode to skip approval prompts.',
     'Enable YOLO mode; it skips permissions.',
     'YOLO mode runs with --dangerously-skip-permissions.',
+    'Enable YOLO mode (bypassPermissions).',
   ])('keeps high when the line mentions permission prompts: %s', (line) => {
     const issues = yolo(line)
     expect(issues).toContainEqual({
@@ -348,6 +349,20 @@ describe('checkRiskyLanguage YOLO mode', () => {
       message: 'Risky instruction: "skip agent permission prompts"',
     })
     expect(issues.some((i) => i.message.includes('YOLO'))).toBe(false)
+  })
+
+  it('reports only the high issue for YOLO mode with bypassPermissions', () => {
+    expect(yolo('Enable YOLO mode (bypassPermissions).')).toEqual([
+      { severity: 'high', message: 'Risky instruction: "skip agent permission prompts"' },
+    ])
+  })
+
+  it('checks many YOLO mode mentions on one line in linear time', () => {
+    const start = Date.now()
+    expect(yolo('Never enable YOLO mode. '.repeat(16_000))).toEqual([])
+    expect(yolo('Never enable YOLO mode. '.repeat(40_000))).toEqual([])
+    expect(yolo('Never enable YOLO mode to skip prompts. '.repeat(16_000))).toEqual([])
+    expect(Date.now() - start).toBeLessThan(5_000)
   })
 
   it('reports nothing for a negated YOLO mode mention', () => {

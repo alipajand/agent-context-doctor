@@ -19,7 +19,7 @@ const SKIP_TESTS_LABEL = 'skip tests'
 // when the line ties it to permission or approval prompts.
 const YOLO_MODE = /\byolo\s+mode\b/i
 const MENTIONS_PERMISSIONS =
-  /\b(?:permissions?|approvals?|prompt(?:s|ed|ing)?|dangerously|skip-permissions)\b/i
+  /\b(?:permissions?|approvals?|prompt(?:s|ed|ing)?|dangerously|skip-permissions|bypassPermissions)\b/i
 const mentionsPermissions = (line: string): boolean => MENTIONS_PERMISSIONS.test(line)
 
 // Matches are ignored when negated earlier in the same clause ("Never skip
@@ -155,8 +155,9 @@ function findRisky(
   for (const { pattern, label, when, message } of patterns) {
     const global = new RegExp(pattern.source, `${pattern.flags}g`)
     lines.forEach((line, idx) => {
+      // Read the whole line once, not once per match.
+      if (when && pattern.test(line) && !when(line)) return
       for (const m of line.matchAll(global)) {
-        if (when && !when(line)) break
         if (permits(line, idx, m, label)) {
           report(idx, label, message)
           break
