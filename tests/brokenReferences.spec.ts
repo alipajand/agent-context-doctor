@@ -666,4 +666,14 @@ describe('explicit links and case-only symlink matches (#114)', () => {
       'Instruction references a file that does not exist: "docs/CI_CD/setup.md"',
     ])
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves a case-only match through an in-repository symlink to the disk',
+    async () => {
+      await write('manual-src/intro.md')
+      await fs.symlink('manual-src', path.join(tmpDir, 'manual'))
+      const { createPathIndex } = await import('../src/audit/pathIndex.js')
+      expect(await createPathIndex(tmpDir).lookup('Manual/intro.md')).toBe('unknown')
+    },
+  )
 })

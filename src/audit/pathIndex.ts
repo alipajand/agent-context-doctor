@@ -29,8 +29,9 @@ export type PathIndex = {
    * Whether the repo-relative `/`-separated path exists, as far as the index
    * can tell without touching the disk. 'unknown' when the walk did not cover
    * it: past the depth limit or the entry cap, through a symlink (whose
-   * target must be checked on disk), inside node_modules or .git, or with
-   * only a different-case match (case-insensitive file systems would find it).
+   * target must be checked on disk), also one whose name differs only in
+   * case, inside node_modules or .git, or with only a different-case match
+   * (case-insensitive file systems would find it).
    */
   lookup(rel: string): Promise<'present' | 'absent' | 'unknown'>
 }
@@ -47,6 +48,8 @@ type Entries = {
   all: Set<string>
   lowerCase: Set<string>
   links: Set<string>
+  /** `links`, lower-cased: a case-insensitive file system follows `Manual/` through `manual`. */
+  lowerCaseLinks: Set<string>
   complete: boolean
 }
 
@@ -64,6 +67,7 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
   const all = new Set<string>()
   const lowerCase = new Set<string>()
   const links = new Set<string>()
+  const lowerCaseLinks = new Set<string>()
   let count = 0
   // A directory that cannot be listed may hold anything, so the index no
   // longer proves absence.
@@ -74,6 +78,7 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
     all,
     lowerCase,
     links,
+    lowerCaseLinks,
     complete: complete && !unlisted,
   })
   const add = (rel: string, isDirectory: boolean): void => {
@@ -103,7 +108,10 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
         const rel = dir === '' ? entry.name : `${dir}/${entry.name}`
         const isDirectory = entry.isDirectory()
         add(rel, isDirectory)
-        if (entry.isSymbolicLink()) links.add(rel)
+        if (entry.isSymbolicLink()) {
+          links.add(rel)
+          lowerCaseLinks.add(rel.toLowerCase())
+        }
         if (isDirectory) next.push(rel)
       }
     }
@@ -133,7 +141,9 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
       let prefix = ''
       for (const segment of segments) {
         prefix = prefix === '' ? segment : `${prefix}/${segment}`
-        if (entries.links.has(prefix)) return 'unknown'
+        if (entries.links.has(prefix) || entries.lowerCaseLinks.has(prefix.toLowerCase())) {
+          return 'unknown'
+        }
       }
       if (entries.all.has(prefix)) return 'present'
       if (!entries.complete || entries.lowerCase.has(prefix.toLowerCase())) return 'unknown'
