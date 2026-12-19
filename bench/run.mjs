@@ -174,16 +174,25 @@ function findingKey(f) {
   return `${f.file}\u0000${f.line ?? 0}\u0000${f.rule}\u0000${f.hash}`
 }
 
+// The bytes of a file that resolves inside `dir`, or null. A link is only
+// read when it resolves inside the tree; the file is read once, not checked
+// and then read.
+function readInside(dir, abs) {
+  try {
+    const real = fs.realpathSync(abs)
+    return real.startsWith(fs.realpathSync(dir) + path.sep) ? fs.readFileSync(real) : null
+  } catch {
+    return null
+  }
+}
+
 // The file a mirrored instruction file stands for: the sorted-first real file
 // in its directory with the same bytes, or the file itself.
 function canonicalFile(dir, file, cache) {
   if (cache.has(file)) return cache.get(file)
   let canonical = file
   const abs = path.join(dir, file)
-  // A link is only read when it resolves inside the tree.
-  const real = fs.existsSync(abs) ? fs.realpathSync(abs) : null
-  const inside = real !== null && real.startsWith(fs.realpathSync(dir) + path.sep)
-  const content = inside && fs.statSync(real).isFile() ? fs.readFileSync(real) : null
+  const content = readInside(dir, abs)
   if (content !== null && content.length > 0) {
     const folder = path.posix.dirname(file)
     const siblings = fs
@@ -195,8 +204,7 @@ function canonicalFile(dir, file, cache) {
       .sort()
     for (const name of siblings) {
       const candidate = folder === '.' ? name : `${folder}/${name}`
-      const other = path.join(path.dirname(abs), name)
-      if (fs.statSync(other).size === content.length && fs.readFileSync(other).equals(content)) {
+      if (readInside(dir, path.join(path.dirname(abs), name))?.equals(content)) {
         canonical = candidate
         break
       }
