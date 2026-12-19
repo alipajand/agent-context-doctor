@@ -7,6 +7,7 @@ import {
   claudeSettingsFindings,
   clip,
   referencedScripts,
+  settingsCommands,
   type ConfigFinding as Finding,
 } from './claudeSettings.js'
 import { findShellRisks } from './shellRisk.js'
@@ -376,6 +377,49 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   })
 
   return [...issues, ...secretIssues]
+}
+
+/**
+ * The hook commands of a plugin's `hooks/hooks.json` (`{ "hooks": { <Event>:
+ * [ { "hooks": [ { "command" } ] } ] } }`), or null when the file does not
+ * have that shape, so an unrelated `hooks.json` is left alone.
+ */
+export function pluginHookCommands(content: string): { event: string; command: string }[] | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(stripJsonComments(content))
+  } catch {
+    return null
+  }
+  const hooks = asRecord(asRecord(parsed)?.hooks)
+  if (!hooks) return null
+  return settingsCommands({ hooks }).map(({ source, command }) => ({
+    event: source.replace(/ hook$/, ''),
+    command,
+  }))
+}
+
+/** Risky commands in a plugin's `hooks/hooks.json`, which run like hooks in settings. */
+export function checkPluginHooks(filePath: string, content: string): ContextIssue[] {
+  const commands = pluginHookCommands(content) ?? []
+  const lineOf = createLineLookup(content.split('\n'))
+  const issues: ContextIssue[] = []
+  for (const { event, command } of commands) {
+    for (const risk of findShellRisks(command)) {
+      const line = lineOf(command)
+      issues.push({
+        id: `agent-config-${filePath}-${issues.length}`,
+        severity: risk.severity,
+        category: 'agent-config',
+        file: filePath,
+        ...(line ? { line, evidence: getLineEvidence(content, line) } : {}),
+        message: `Claude Code plugin ${event} hook ${risk.label}: "${clip(command)}"`,
+        recommendation:
+          'Plugin hooks run automatically for everyone who installs the plugin, and their output reaches the model. Keep them to local, reviewed scripts.',
+      })
+    }
+  }
+  return issues
 }
 
 /** Repository scripts that `.claude/settings.json` runs from hooks or the status line. */

@@ -3146,6 +3146,27 @@
     "issue111-hook-script-wrappers": [],
     "issue111-hook-script-backslash-after-pipe": [],
     "issue111-command-injection-wrapper": [],
-    "issue111-command-fenced-backslash-after-pipe": []
+    "issue111-command-fenced-backslash-after-pipe": [],
+    "issue110-agent-frontmatter-hook": [
+      {
+        "file": ".claude/agents/fixer.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue110-skill-frontmatter-hook": [
+      {
+        "file": ".claude/skills/sync/SKILL.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue110-agent-hook-script": [],
+    "issue110-plugin-hooks-json": [],
+    "issue110-plugin-skill-frontmatter-hook": []
   }
 }

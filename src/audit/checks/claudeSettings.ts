@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { Severity } from '../../types.js'
 import { findShellRisks } from './shellRisk.js'
 import { redactSecrets } from './secrets.js'
@@ -372,12 +373,28 @@ const SCRIPT_TOKEN =
  * checked too. Absolute and home paths are left out.
  */
 export function referencedScripts(settings: Record<string, unknown>): string[] {
+  return scriptsRunBy(settingsCommands(settings).map(({ command }) => command))
+}
+
+// `${CLAUDE_PLUGIN_ROOT}/` just before a script path: the plugin's directory.
+const PLUGIN_ROOT_BEFORE = /\$\{?CLAUDE_PLUGIN_ROOT\}?["']?\/$/
+
+/**
+ * Repository-relative scripts that `commands` run. With `pluginRoot`, the
+ * repo-relative directory of a plugin, a path after `${CLAUDE_PLUGIN_ROOT}/`
+ * is read from that directory.
+ */
+export function scriptsRunBy(commands: readonly string[], pluginRoot?: string): string[] {
   const scripts = new Set<string>()
-  for (const { command } of settingsCommands(settings)) {
+  for (const command of commands) {
     for (const match of command.matchAll(SCRIPT_TOKEN)) {
       const before = command.slice(0, match.index)
-      if (/(?:^|[\s"'=])(?:\/|~)$/.test(before) || /(?:~|\$HOME)\/?$/.test(before)) continue
-      const rel = match[1].replace(/^\.\//, '')
+      let rel = match[1].replace(/^\.\//, '')
+      if (pluginRoot !== undefined && PLUGIN_ROOT_BEFORE.test(before)) {
+        rel = path.posix.normalize(path.posix.join(pluginRoot, rel))
+      } else if (/(?:^|[\s"'=])(?:\/|~)$/.test(before) || /(?:~|\$HOME)\/?$/.test(before)) {
+        continue
+      }
       if (!rel.startsWith('..') && !rel.startsWith('/')) scripts.add(rel)
     }
   }

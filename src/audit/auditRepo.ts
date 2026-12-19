@@ -32,9 +32,19 @@ import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
   checkAgentConfig,
+  checkPluginHooks,
   claudeSettingsScripts,
+  pluginHookCommands,
 } from './checks/agentConfig.js'
-import { checkClaudeArtifact, checkClaudeScript } from './checks/claudeArtifacts.js'
+import {
+  checkClaudeArtifact,
+  checkClaudeScript,
+  checkFrontmatterHooks,
+  declaresFrontmatterHooks,
+  frontmatterHooks,
+} from './checks/claudeArtifacts.js'
+import { scriptsRunBy } from './checks/claudeSettings.js'
+import { IGNORE_DIRS } from '../fs/findFiles.js'
 import { checkFrontmatter } from './checks/frontmatter.js'
 import { createPackageManagerLookup } from './packageManager.js'
 import { isWithin } from '../fs/safePath.js'
@@ -480,6 +490,35 @@ async function nestedScriptIssues(
   return issues
 }
 
+type DeclaredHook = { event: string; command: string; declaredIn: string; pluginRoot?: string }
+
+// Plugin files that declare hooks are looked for this deep, and at most this many are read.
+const MAX_PLUGIN_HOOK_DEPTH = 8
+const MAX_PLUGIN_HOOK_FILES = 200
+
+/**
+ * A plugin's `hooks/hooks.json` and the SKILL.md files of plugin skills,
+ * anywhere in the repository. Symlinked directories are not entered, and
+ * `.claude/hooks/hooks.json`, which Claude Code does not read, is left out.
+ */
+async function findPluginHookFiles(repoPath: string, extraIgnore: string[]): Promise<string[]> {
+  const found = await glob(['**/hooks/hooks.json', '**/skills/*/SKILL.md'], {
+    cwd: repoPath,
+    ignore: [...IGNORE_DIRS, ...extraIgnore],
+    dot: true,
+    onlyFiles: true,
+    followSymbolicLinks: true,
+    fs: reportSymlinksWithoutFollowing,
+    expandDirectories: false,
+    deep: MAX_PLUGIN_HOOK_DEPTH,
+  })
+  return found
+    .map(toPosix)
+    .filter((rel) => rel !== '.claude/hooks/hooks.json')
+    .sort()
+    .slice(0, MAX_PLUGIN_HOOK_FILES)
+}
+
 // Guidance a file delegates to is read up to this many characters in total,
 // which keeps the joined text far below the engine's string length limit.
 const MAX_STRUCTURAL_CHARS = 4 * 1024 * 1024
@@ -726,15 +765,60 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   // Agent configuration (permissions, MCP servers) lives in JSON files that
   // are not instruction text, so it is read separately from context files.
   if (!disabled.has('agent-config')) {
+    const auditedScripts = new Set<string>()
     for (const rel of AGENT_CONFIG_FILES) {
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
       issues.push(...checkAgentConfig(rel, content))
       if (rel !== '.claude/settings.json') continue
       for (const script of claudeSettingsScripts(content)) {
+        auditedScripts.add(script)
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
           issues.push(...checkClaudeScript(script, scriptContent))
+        }
+      }
+    }
+
+    // Hooks declared in subagent, skill and command frontmatter (reported
+    // with the file) and in plugins run too, and so do the scripts they name.
+    const declared: DeclaredHook[] = []
+    for (const { path: filePath, content } of fileContents) {
+      if (!declaresFrontmatterHooks(toPosix(filePath))) continue
+      for (const hook of frontmatterHooks(content)) declared.push({ ...hook, declaredIn: filePath })
+    }
+    const contextPaths = new Set(fileContents.map((f) => toPosix(f.path)))
+    for (const rel of await findPluginHookFiles(absoluteRepo, opts.ignoreFiles ?? [])) {
+      if (contextPaths.has(rel)) continue
+      const content = await readRepoFile(absoluteRepo, rel)
+      if (content === '') continue
+      if (rel.endsWith('SKILL.md')) {
+        issues.push(...checkFrontmatterHooks(rel, content))
+        const pluginRoot = rel.slice(0, Math.max(0, rel.lastIndexOf('skills/') - 1)) || '.'
+        for (const hook of frontmatterHooks(content)) {
+          declared.push({ ...hook, declaredIn: rel, pluginRoot })
+        }
+      } else {
+        issues.push(...checkPluginHooks(rel, content))
+        const pluginRoot = path.posix.dirname(path.posix.dirname(rel))
+        for (const hook of pluginHookCommands(content) ?? []) {
+          declared.push({ ...hook, declaredIn: rel, pluginRoot })
+        }
+      }
+    }
+    for (const hook of declared) {
+      for (const script of scriptsRunBy([hook.command], hook.pluginRoot)) {
+        if (auditedScripts.has(script)) continue
+        auditedScripts.add(script)
+        const scriptContent = await readRepoFile(absoluteRepo, script)
+        if (scriptContent !== '') {
+          issues.push(
+            ...checkClaudeScript(
+              script,
+              scriptContent,
+              `a ${hook.event} hook in ${toPosix(hook.declaredIn)}`,
+            ),
+          )
         }
       }
     }

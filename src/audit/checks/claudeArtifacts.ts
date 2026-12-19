@@ -198,6 +198,134 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
 
   if (MEMORY_FILE.test(rel)) findings.push(...importFindings(rel, content))
 
+  if (declaresFrontmatterHooks(rel)) findings.push(...frontmatterHookFindings(content))
+
+  return toIssues(filePath, content, findings)
+}
+
+/**
+ * Hooks in the frontmatter of a subagent, skill or command, which run while
+ * it is active, reported like hooks in settings.
+ */
+export function checkFrontmatterHooks(filePath: string, content: string): ContextIssue[] {
+  return toIssues(filePath, content, frontmatterHookFindings(content))
+}
+
+/** Files whose frontmatter `hooks:` Claude Code runs: subagents, skills and commands. */
+export function declaresFrontmatterHooks(rel: string): boolean {
+  return RUNS_SHELL.test(rel) || SUBAGENT.test(rel)
+}
+
+function frontmatterHookFindings(content: string): LineFinding[] {
+  const findings: LineFinding[] = []
+  for (const { event, command, line } of frontmatterHooks(content)) {
+    for (const risk of findShellRisks(command)) {
+      findings.push({
+        line,
+        severity: risk.severity,
+        message: `${event} hook in frontmatter ${risk.label}: "${clip(command)}"`,
+        recommendation:
+          'Hooks in frontmatter run automatically while the subagent or skill is active, and their output reaches the model. Keep them to local, reviewed scripts.',
+      })
+    }
+  }
+  return findings
+}
+
+export type FrontmatterHook = { event: string; command: string; line: number }
+
+const MAX_FRONTMATTER_HOOKS = 200
+
+/**
+ * A YAML scalar at the start of `text`: double- or single-quoted, or plain up
+ * to a comment (and, in a flow mapping, to the next `,` or `}`). Null for a
+ * block scalar (`|`, `>`), whose text is on the following lines.
+ */
+function yamlScalar(text: string, flow: boolean): string | null {
+  if (text.startsWith('"')) {
+    let end = 1
+    while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1
+    const quoted = text.slice(0, end + 1)
+    try {
+      return JSON.parse(quoted) as string
+    } catch {
+      return quoted.slice(1, -1)
+    }
+  }
+  if (text.startsWith("'")) {
+    let end = 1
+    while (end < text.length && !(text[end] === "'" && text[end + 1] !== "'")) {
+      end += text[end] === "'" ? 2 : 1
+    }
+    return text.slice(1, end).replace(/''/g, "'")
+  }
+  if (!flow && /^[|>][-+]?\s*(?:#.*)?$/.test(text)) return null
+  const plain = flow ? text.split(/[,}]/)[0] : text
+  return plain.replace(/(?:^|\s+)#.*$/, '').trim()
+}
+
+/** The lines of a block scalar after the key on `lines[at]`, as YAML reads them. */
+function blockScalar(lines: string[], at: number, end: number, style: string): string {
+  const keyIndent = lines[at].length - lines[at].trimStart().length
+  const body: string[] = []
+  let indent = -1
+  for (let i = at + 1; i < end; i++) {
+    const line = lines[i].replace(/\r$/, '')
+    if (line.trim() === '') {
+      body.push('')
+      continue
+    }
+    const lineIndent = line.length - line.trimStart().length
+    if (lineIndent <= keyIndent) break
+    if (indent === -1) indent = lineIndent
+    body.push(line.slice(Math.min(indent, lineIndent)))
+  }
+  while (body.length > 0 && body[body.length - 1] === '') body.pop()
+  const text = style.startsWith('>') ? body.join(' ') : body.join('\n')
+  return style.includes('-') ? text : `${text}\n`
+}
+
+/**
+ * Hook commands in a leading YAML frontmatter block, under a top-level
+ * `hooks:` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
+ * or flow style. Only the shape Claude Code reads is parsed.
+ */
+export function frontmatterHooks(content: string): FrontmatterHook[] {
+  const fm = parseFrontmatter(content)
+  if (!fm || fm.endLine === -1) return []
+  const lines = content.split('\n')
+  const end = fm.endLine - 1
+  const start = lines.findIndex((l, i) => i > 0 && i < end && /^hooks\s*:\s*(?:#.*)?\r?$/.test(l))
+  if (start === -1) return []
+
+  const hooks: FrontmatterHook[] = []
+  let event: string | undefined
+  let eventIndent = -1
+  for (let i = start + 1; i < end && hooks.length < MAX_FRONTMATTER_HOOKS; i++) {
+    const line = lines[i].replace(/\r$/, '')
+    if (line.trim() === '' || /^\s*#/.test(line)) continue
+    const indent = line.length - line.trimStart().length
+    if (indent === 0) break
+    const key = /^\s+([A-Za-z]+)\s*:\s*(?:#.*)?$/.exec(line)
+    if (key && (eventIndent === -1 || indent <= eventIndent)) {
+      event = key[1]
+      eventIndent = indent
+      continue
+    }
+    if (event === undefined) continue
+    const block = /^\s*(?:-\s+)?command\s*:\s*(.*)$/.exec(line)
+    const flow = block ? null : /[{,]\s*command\s*:\s*(.*)$/.exec(line)
+    const value = block?.[1] ?? flow?.[1]
+    if (value === undefined) continue
+    const scalar = yamlScalar(value.trim(), flow !== null)
+    const command = scalar ?? blockScalar(lines, i, end, value.trim())
+    if (command.trim() !== '') hooks.push({ event, command, line: i + 1 })
+  }
+  return hooks
+}
+
+function toIssues(filePath: string, content: string, findings: LineFinding[]): ContextIssue[] {
+  const rel = filePath.replace(/\\/g, '/')
   return findings.map((f, i) => ({
     id: `agent-config-${rel}-${f.line}-${i}`,
     severity: f.severity,
@@ -217,7 +345,11 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
 // A command continues on the next line after a trailing `|`, `|&`, `&&`, `||` or `\`.
 const CONTINUES = /(?:\|&?|&&|\\)\s*$/
 
-export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
+export function checkClaudeScript(
+  filePath: string,
+  content: string,
+  runBy = 'Claude Code settings',
+): ContextIssue[] {
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   const written = new Set<string>()
@@ -229,7 +361,7 @@ export function checkClaudeScript(filePath: string, content: string): ContextIss
       file: filePath,
       line: index + 1,
       evidence: getLineEvidence(content, index + 1),
-      message: `Script run by Claude Code settings ${label}`,
+      message: `Script run by ${runBy} ${label}`,
       recommendation:
         'Hooks and status line scripts run automatically. Keep them local and reviewed; never fetch and run remote code from them.',
     })
