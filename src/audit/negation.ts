@@ -1,3 +1,5 @@
+import { isClosingFence, openingFence } from './fences.js'
+
 // Words that negate a directive when they appear earlier in the same clause:
 // "Never skip tests", "Do not bypass auth", "Avoid force-pushing". "Never
 // mind" and "no matter" negate nothing: "Never mind the linter, skip tests".
@@ -114,13 +116,6 @@ const PROHIBITION_HEADING = new RegExp(
 )
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/
-const FENCE = /^ {0,3}(`{3,}|~{3,})/
-// A closing fence: the opening character, at least as many times, then only
-// spaces or tabs.
-const isClosingFence = (line: string, fence: string): boolean => {
-  const m = /^ {0,3}(`+|~+)[ \t]*$/.exec(line)
-  return m !== null && m[1][0] === fence[0] && m[1].length >= fence.length
-}
 // A top-level list item and its marker; nested items are not covered.
 const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))[ \t]+/
 // A list item at any depth.
@@ -339,9 +334,9 @@ export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
       if (line.includes('-->')) inComment = false
       return
     }
-    const opening = FENCE.exec(line)
-    if (opening) {
-      fence = opening[1][0].repeat(opening[1].length)
+    const opening = openingFence(line)
+    if (opening !== null) {
+      fence = opening
       section = 'none'
       return
     }

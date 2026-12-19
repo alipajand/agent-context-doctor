@@ -2,6 +2,7 @@ import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { afterNegationBefore, isProhibitedAfter } from '../negation.js'
 import { createCodeSpanTest } from '../lineContext.js'
+import { fencedLines } from '../fences.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
 
@@ -87,16 +88,7 @@ export function checkPlaceholderContent(filePath: string, content: string): Cont
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   // Fenced blocks hold example code, whose TODO comments are part of the example.
-  const fenced = new Set<number>()
-  let inFence = false
-  lines.forEach((line, idx) => {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence
-      fenced.add(idx)
-    } else if (inFence) {
-      fenced.add(idx)
-    }
-  })
+  const fenced = fencedLines(lines)
 
   for (const pattern of TEMPLATE_MARKERS) {
     lines.forEach((line, idx) => {

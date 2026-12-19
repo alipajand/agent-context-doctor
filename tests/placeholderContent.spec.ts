@@ -167,3 +167,19 @@ describe('checkPlaceholderContent negation scope (#106)', () => {
     expect(Date.now() - start).toBeLessThan(5_000)
   })
 })
+
+describe('checkPlaceholderContent fences (#109 review)', () => {
+  const lines = (content: string) => checkPlaceholderContent('AGENTS.md', content).map((i) => i.line)
+
+  it.each([
+    ['a shorter fence inside a longer one', '````text\n```\n````\nTODO: write deployment steps.'],
+    ['a fence of the other character', '```text\n~~~\n```\nTODO: write deployment steps.'],
+    ['a marker with text after it', '~~~markdown\n~~~not-a-close\n~~~\nTODO: write deployment steps.'],
+  ])('reports a TODO after %s', (_name, content) => {
+    expect(lines(content)).toContain(4)
+  })
+
+  it('does not report a TODO inside a fence that a longer marker closes', () => {
+    expect(lines('```sh\n# TODO: example\n````\n')).toEqual([])
+  })
+})
