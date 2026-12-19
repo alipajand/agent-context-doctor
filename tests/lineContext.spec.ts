@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { createLineContext } from '../src/audit/lineContext.js'
+import { createCodeSpanTest, createLineContext } from '../src/audit/lineContext.js'
 import { isNegated } from '../src/audit/negation.js'
+import { checkPlaceholderContent } from '../src/audit/checks/placeholderContent.js'
 
 describe('createLineContext', () => {
   it.each([
@@ -62,5 +63,26 @@ describe('createLineContext', () => {
     ]) {
       expect(createLineContext(line).quotedAt(line.indexOf('the tests'))).toBe(false)
     }
+  })
+})
+
+describe('createCodeSpanTest (#109 review)', () => {
+  const inCode = (line: string, needle: string) => createCodeSpanTest(line)(line.indexOf(needle))
+
+  it.each([
+    ['a single-backtick span', 'Run `make ship` now.', 'make', true],
+    ['a double-backtick span', 'Run ``make ship`` now.', 'make', true],
+    ['a span holding a backtick', 'Use ``a ` b`` here.', 'b', true],
+    ['text after a balanced span', 'Run `npm test`. TODO: write steps.', 'TODO', false],
+    ['text after an unmatched backtick', 'Run `npm test. TODO: write steps.', 'TODO', false],
+    ['text after runs of different length', 'Run ``npm test` TODO: write steps.', 'TODO', false],
+  ])('%s', (_name, line, needle, expected) => {
+    expect(inCode(line, needle)).toBe(expected)
+  })
+
+  it('reports a TODO after an unmatched backtick', () => {
+    expect(
+      checkPlaceholderContent('AGENTS.md', 'Run `npm test. TODO: write deployment steps.'),
+    ).toHaveLength(1)
   })
 })

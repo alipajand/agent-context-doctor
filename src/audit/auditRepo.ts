@@ -10,6 +10,11 @@ import {
   checkCommandsWithoutPackageJson,
   checkMakeTargets,
   checkPackageManagerAlignment,
+  extractChangedDirectories,
+  extractMakeTargets,
+  extractNamedDirectories,
+  type MakeReference,
+  parseMakeIncludes,
   parseMakeTargets,
 } from './checks/commandAlignment.js'
 import { checkContradictions } from './checks/contradictions.js'
@@ -20,8 +25,7 @@ import { fingerprintIssue } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
 import { buildDelegationGraph, loadImportedFiles } from './delegation.js'
-import { glob } from 'tinyglobby'
-import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
+import { createPathIndex, type PathIndex } from './pathIndex.js'
 import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
@@ -37,12 +41,14 @@ import { computeScore } from './score.js'
 import { readTextFile } from '../fs/readTextFile.js'
 import { readPackageScripts } from '../fs/readPackageJson.js'
 import { readRepoFile } from '../fs/readRepoFile.js'
+import { glob } from 'tinyglobby'
+import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
 import {
   filterSuppressedIssues,
   parseSuppressions,
   KNOWN_SUPPRESSION_CATEGORIES,
 } from './suppressions.js'
-import type { AuditResult, ContextFileKind, ContextIssue } from '../types.js'
+import type { AuditResult, ContextFile, ContextFileKind, ContextIssue } from '../types.js'
 
 export type AuditOptions = {
   ignoreFiles?: string[]
@@ -54,8 +60,12 @@ export type AuditOptions = {
 type LoadedFile = { path: string; kind: ContextFileKind; content: string }
 
 type ReferenceContext = {
-  gitignore: GitignoreMatcher
-  /** True when a file or directory with this exact name exists anywhere in the repository. */
+  /** The .gitignore matcher of a repo-relative directory ('' is the root). */
+  gitignoreFor: (dir: string) => Promise<GitignoreMatcher>
+  paths: PathIndex
+  /** Whether an absolute path exists and its real path stays inside the repository. */
+  existsInside: (candidate: string) => Promise<boolean>
+  /** Whether a file or directory with this name exists anywhere in the repository. */
   nameExists: (name: string) => Promise<boolean>
 }
 
@@ -65,14 +75,16 @@ const BARE_NAME_PATTERNS = ['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml', 'toml',
 )
 
 /**
- * Lookup of bare file names (`RELEASING.md`) anywhere in the repository. The
- * first lookup walks the tree once, like context-file discovery does, and
- * later lookups use the collected names. Symlinked directories are not
- * traversed, so the walk stays inside the repository.
+ * Lookup of bare file names (`RELEASING.md`) anywhere in the repository,
+ * from the path index. When the index was cut off, a name it does not hold
+ * may still exist, so the tree is walked for such names once, as 1.1.1 did:
+ * twelve levels, symlinked directories not entered.
  */
-function createNameLookup(repoPath: string): (name: string) => Promise<boolean> {
+function createNameLookup(repoPath: string, paths: PathIndex): (name: string) => Promise<boolean> {
   let names: Promise<Set<string>> | null = null
   return async (name) => {
+    if (await paths.hasName(name)) return true
+    if (await paths.complete()) return false
     names ??= glob(BARE_NAME_PATTERNS, {
       cwd: repoPath,
       dot: true,
@@ -81,7 +93,6 @@ function createNameLookup(repoPath: string): (name: string) => Promise<boolean> 
       fs: reportSymlinksWithoutFollowing,
       expandDirectories: false,
       caseSensitiveMatch: false,
-      // Twelve levels, counting the top level as depth 0.
       deep: 11,
       ignore: ['**/node_modules/**', '**/.git/**'],
     }).then((matches) => new Set(matches.map((match) => path.posix.basename(match))))
@@ -90,11 +101,129 @@ function createNameLookup(repoPath: string): (name: string) => Promise<boolean> 
 }
 
 /**
- * References from `filePath` that resolve to nothing, trying the repository
- * root and then the file's own directory. Paths that would resolve outside
- * the repository are never probed. A missing directory that the root
- * .gitignore matches is expected to be absent, and a bare file name counts as
- * present when a file with that name exists anywhere in the repository.
+ * Existence checks for reference candidates, answered from the path index
+ * when it covers the path and from the disk otherwise, once per path. On disk
+ * a candidate only counts when its real path stays inside the repository, so
+ * a symlinked directory cannot be used to probe for files outside it.
+ */
+function createExistenceCheck(
+  repoPath: string,
+  paths: PathIndex,
+): (candidate: string) => Promise<boolean> {
+  const realRepo = fs.realpath(repoPath).catch(() => repoPath)
+  const cache = new Map<string, Promise<boolean>>()
+  const check = async (candidate: string): Promise<boolean> => {
+    const known = await paths.lookup(toPosix(path.relative(repoPath, candidate)))
+    if (known !== 'unknown') return known === 'present'
+    return fs.realpath(candidate).then(
+      async (real) => isWithin(await realRepo, real),
+      () => false,
+    )
+  }
+  return (candidate) => {
+    let result = cache.get(candidate)
+    if (!result) {
+      result = check(candidate)
+      cache.set(candidate, result)
+    }
+    return result
+  }
+}
+
+/** The directory of `filePath` and each of its ancestors, deepest first, ending with the root (''). */
+function ancestorDirs(filePath: string): string[] {
+  const dirs: string[] = []
+  let dir = path.posix.dirname(toPosix(filePath))
+  while (dir !== '.' && dir !== '/' && dir !== '') {
+    dirs.push(dir)
+    dir = path.posix.dirname(dir)
+  }
+  dirs.push('')
+  return dirs
+}
+
+/** Reads a repo file, skipping the disk when the path index knows it is absent. */
+type RepoReader = (rel: string) => Promise<string>
+
+function createRepoReader(repoPath: string, paths: PathIndex): RepoReader {
+  return async (rel) =>
+    (await paths.lookup(toPosix(rel))) === 'absent' ? '' : readRepoFile(repoPath, rel)
+}
+
+function createGitignoreLookup(read: RepoReader): (dir: string) => Promise<GitignoreMatcher> {
+  const cache = new Map<string, Promise<GitignoreMatcher>>()
+  return (dir) => {
+    let matcher = cache.get(dir)
+    if (!matcher) {
+      matcher = read(path.posix.join(dir, '.gitignore')).then(parseGitignore)
+      cache.set(dir, matcher)
+    }
+    return matcher
+  }
+}
+
+/**
+ * True when the .gitignore files of the referencing file's directory and its
+ * ancestors ignore the repo-relative `candidate`: a local file that each
+ * developer creates, such as `.dev/secrets.json`, is expected to be absent.
+ * As in git, the deepest file with a matching rule decides, so a nested
+ * `!required.json` re-includes what the root ignores.
+ */
+async function isGitignored(
+  context: ReferenceContext,
+  filePath: string,
+  candidate: string,
+  isDirectory: boolean,
+): Promise<boolean> {
+  for (const dir of ancestorDirs(filePath)) {
+    if (dir !== '' && !candidate.startsWith(`${dir}/`)) continue
+    const rel = dir === '' ? candidate : candidate.slice(dir.length + 1)
+    const decision = (await context.gitignoreFor(dir)).decides(rel, isDirectory)
+    if (decision !== undefined) return decision
+  }
+  return false
+}
+
+/**
+ * True when a partial path exists deeper in the tree: a single folder name
+ * anywhere (`tests/`, `fixtures/`), a longer path anywhere below the
+ * referencing file's directory (`src/plugin.rs` in `lib/backends/AGENTS.md`
+ * names each backend's file), or at exactly one place in the repository
+ * (`server/dev-server.ts` for `packages/vinext/src/server/dev-server.ts`).
+ */
+async function existsBelow(
+  repoPath: string,
+  context: ReferenceContext,
+  filePath: string,
+  target: string,
+): Promise<boolean> {
+  const suffix = target.replace(/^\.\//, '').replace(/\/$/, '')
+  if (suffix === '' || suffix.split('/').some((segment) => segment === '..' || segment === '.')) {
+    return false
+  }
+  // A listed link may dangle or leave the repository, so each match is
+  // confirmed the way an exact path is.
+  const listed = await context.paths.withSuffix(suffix, target.endsWith('/'))
+  const matches: string[] = []
+  for (const match of listed) {
+    if (await context.existsInside(path.resolve(repoPath, match))) matches.push(match)
+    if (!suffix.includes('/') && matches.length > 0) return true
+  }
+  // "Exactly one place" needs the whole tree; a cut-off index cannot show it.
+  if (matches.length === 1 && (await context.paths.complete())) return true
+  const dir = path.posix.dirname(toPosix(filePath))
+  return dir === '.' ? matches.length > 0 : matches.some((match) => match.startsWith(`${dir}/`))
+}
+
+/**
+ * References from `filePath` that resolve to nothing. A target is looked up
+ * from the repository root, the file's own directory, and every directory in
+ * between, then as a partial path deeper in the tree. Paths that would
+ * resolve outside the repository are never probed. A path a .gitignore
+ * matches is expected to be absent, a bare file name counts as present when
+ * a file with that name exists anywhere in the repository, and a module
+ * specifier (`next/navigation.js`) is not a path when no directory has the
+ * name of its first segment.
  */
 async function findMissingReferences(
   repoPath: string,
@@ -103,17 +232,10 @@ async function findMissingReferences(
   context: ReferenceContext,
 ): Promise<Set<string>> {
   const missing = new Set<string>()
-  const bases = [repoPath, path.resolve(repoPath, path.dirname(filePath))]
-  const realRepo = await fs.realpath(repoPath).catch(() => repoPath)
-  // A candidate only counts when its real path stays inside the repository, so
-  // a symlinked directory cannot be used to probe for files outside it.
-  const existsInside = (candidate: string): Promise<boolean> =>
-    fs.realpath(candidate).then(
-      (real) => isWithin(realRepo, real),
-      () => false,
-    )
+  const bases = ancestorDirs(filePath).map((dir) => path.resolve(repoPath, dir))
+  const existsInside = context.existsInside
 
-  for (const { target, bare } of extractFileReferences(content)) {
+  for (const { target, bare, moduleLike } of extractFileReferences(content)) {
     // ESM TypeScript imports name `.js` files whose source is `.ts`.
     const names = /\.[cm]?js$/.test(target)
       ? [target, target.replace(/\.([cm]?)js$/, '.$1ts'), target.replace(/\.js$/, '.tsx')]
@@ -132,26 +254,187 @@ async function findMissingReferences(
     }
     if (found) continue
 
+    let ignored = false
+    for (const candidate of candidates) {
+      const rel = toPosix(path.relative(repoPath, candidate))
+      if (await isGitignored(context, filePath, rel, target.endsWith('/'))) {
+        ignored = true
+        break
+      }
+    }
+    if (ignored) continue
+    if (bare && (await context.nameExists(target))) continue
+    if (!bare && (await existsBelow(repoPath, context, filePath, target))) continue
     if (
-      target.endsWith('/') &&
-      candidates.some((candidate) =>
-        context.gitignore.ignores(toPosix(path.relative(repoPath, candidate)), true),
-      )
+      moduleLike &&
+      (await context.paths.complete()) &&
+      (await context.paths.withSuffix(target.split('/')[0], true, 1)).length === 0
     ) {
       continue
     }
-    if (bare && (await context.nameExists(target))) continue
     missing.add(target)
   }
   return missing
 }
 
-async function readMakeTargets(repoPath: string): Promise<Set<string> | null> {
+/**
+ * Context files that are a symlink to, or a byte-identical copy of, another
+ * context file in the same directory (CLAUDE.md -> AGENTS.md), mapped to that
+ * file. A real file is preferred over a link as the one that keeps the
+ * findings. Only files in one directory are compared, because relative
+ * references in the same text resolve differently elsewhere. Each alias is
+ * also marked on its ContextFile.
+ */
+async function findAliases(
+  repoPath: string,
+  contextFiles: ContextFile[],
+  loaded: LoadedFile[],
+): Promise<Map<string, string>> {
+  const groups = new Map<string, LoadedFile[]>()
+  for (const file of loaded) {
+    if (file.content === '') continue
+    const key = `${path.dirname(file.path)}\0${file.content}`
+    const group = groups.get(key)
+    if (group) group.push(file)
+    else groups.set(key, [file])
+  }
+  const aliases = new Map<string, string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const links = await Promise.all(
+      group.map((file) =>
+        fs
+          .lstat(path.resolve(repoPath, file.path))
+          .then((stat) => stat.isSymbolicLink())
+          .catch(() => false),
+      ),
+    )
+    const primary = group[Math.max(0, links.indexOf(false))]
+    for (const file of group) {
+      if (file !== primary) aliases.set(file.path, primary.path)
+    }
+  }
+  for (const file of contextFiles) {
+    const primary = aliases.get(file.path)
+    if (primary !== undefined) file.aliasOf = primary
+  }
+  return aliases
+}
+
+// Findings an alias shares with its primary file: the same text at the same line.
+function aliasKey(issue: ContextIssue): string {
+  return [
+    issue.category,
+    issue.severity,
+    issue.line ?? '',
+    issue.message,
+    issue.evidence ?? '',
+  ].join('\0')
+}
+
+// Makefiles pull in others with `include`; a few levels and files are read.
+const MAX_MAKE_INCLUDE_DEPTH = 2
+const MAX_MAKE_INCLUDES = 20
+
+/**
+ * Targets of the Makefile in the repo-relative `dir`, including the files it
+ * `include`s, or null when the directory has no Makefile.
+ */
+async function readMakefileTargets(read: RepoReader, dir: string): Promise<Set<string> | null> {
   for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
-    const content = await readRepoFile(repoPath, name)
-    if (content !== '') return parseMakeTargets(content)
+    const content = await read(path.posix.join(dir, name))
+    if (content === '') continue
+    const targets = parseMakeTargets(content)
+    let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
+    let includesRead = 0
+    while (pending.length > 0 && includesRead < MAX_MAKE_INCLUDES) {
+      const { inc, depth } = pending.shift() as { inc: string; depth: number }
+      const rel = path.posix.normalize(path.posix.join(dir, inc))
+      if (rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) continue
+      includesRead++
+      const included = await read(rel)
+      for (const target of parseMakeTargets(included)) targets.add(target)
+      if (depth < MAX_MAKE_INCLUDE_DEPTH) {
+        pending = [
+          ...pending,
+          ...parseMakeIncludes(included).map((i) => ({ inc: i, depth: depth + 1 })),
+        ]
+      }
+    }
+    return targets
   }
   return null
+}
+
+/**
+ * Directories a name can mean from `fileDir`: tried from the root and from
+ * the file's directory, then without its first segments, so `cd meshery/docs`
+ * in a clone finds `docs/`. Paths that leave the repository are dropped.
+ */
+function directoryCandidates(names: readonly string[], fileDir: string): string[] {
+  const dirs = new Set<string>()
+  for (const name of names) {
+    const segments = name.replace(/^\.\//, '').split('/')
+    for (let drop = 0; drop < Math.min(3, segments.length); drop++) {
+      const rest = segments.slice(drop).join('/')
+      for (const base of ['', fileDir === '.' ? '' : fileDir]) {
+        const dir = path.posix.normalize(path.posix.join(base, rest))
+        if (dir !== '..' && !dir.startsWith('../') && !path.posix.isAbsolute(dir)) {
+          dirs.add(dir === '.' ? '' : dir)
+        }
+      }
+    }
+  }
+  return [...dirs]
+}
+
+/**
+ * The make targets each `make` command in an instruction file can mean: those
+ * of the Makefiles where it runs. A command whose line names directories
+ * (`cd docs && make lint`, "`make lint` from `deploy/operator`") runs there,
+ * one after a `cd` earlier in its block runs in that directory, and one
+ * before such a `cd` runs where the block starts: the file's directory or an
+ * ancestor. Any other command may mean the Makefiles of those directories or
+ * of any directory the file changes into or names next to a command. When
+ * the directories a command names have no Makefile, the wider set is used.
+ * Null for a command when no Makefile is in scope.
+ */
+async function makeTargetsFor(
+  filePath: string,
+  content: string,
+  readTargets: (dir: string) => Promise<Set<string> | null>,
+): Promise<(ref: MakeReference) => ReadonlySet<string> | null> {
+  const refs = extractMakeTargets(content)
+  const fileDir = path.posix.dirname(toPosix(filePath))
+  const ancestors = ancestorDirs(filePath)
+  const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
+    let all: Set<string> | null = null
+    for (const dir of new Set(dirs)) {
+      const targets = await readTargets(dir)
+      if (targets === null) continue
+      all ??= new Set<string>()
+      for (const target of targets) all.add(target)
+    }
+    return all
+  }
+  const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
+  const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
+  const byRef = new Map<string, ReadonlySet<string> | null>()
+  const key = (ref: MakeReference): string => `${ref.line}\0${ref.script}\0${ref.raw}`
+  for (const ref of refs) {
+    let targets: ReadonlySet<string> | null
+    if (ref.dirs.length > 0) {
+      targets = (await union(directoryCandidates(ref.dirs, fileDir))) ?? wide
+    } else if (ref.sessionDir === '') {
+      targets = await union(ancestors)
+    } else if (ref.sessionDir !== undefined) {
+      targets = (await union(directoryCandidates([ref.sessionDir], fileDir))) ?? wide
+    } else {
+      targets = wide
+    }
+    byRef.set(key(ref), targets)
+  }
+  return (ref) => byRef.get(key(ref)) ?? null
 }
 
 // Guidance a file delegates to is read up to this many characters in total,
@@ -180,7 +463,17 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
 
   const contextFiles = await detectContextFiles(absoluteRepo, opts.ignoreFiles ?? [])
   const packageScripts = await readPackageScripts(absoluteRepo)
-  const makeTargets = await readMakeTargets(absoluteRepo)
+  const paths = createPathIndex(absoluteRepo)
+  const readIndexed = createRepoReader(absoluteRepo, paths)
+  const makefileCache = new Map<string, Promise<Set<string> | null>>()
+  const readTargets = (dir: string): Promise<Set<string> | null> => {
+    let targets = makefileCache.get(dir)
+    if (!targets) {
+      targets = readMakefileTargets(readIndexed, dir)
+      makefileCache.set(dir, targets)
+    }
+    return targets
+  }
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
 
@@ -209,9 +502,13 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     fileContents.push({ path: ctxFile.path, kind: ctxFile.kind, content })
   }
 
+  const aliases = await findAliases(absoluteRepo, contextFiles, fileContents)
+
   const referenceContext: ReferenceContext = {
-    gitignore: parseGitignore(await readRepoFile(absoluteRepo, '.gitignore')),
-    nameExists: createNameLookup(absoluteRepo),
+    gitignoreFor: createGitignoreLookup(readIndexed),
+    paths,
+    existsInside: createExistenceCheck(absoluteRepo, paths),
+    nameExists: createNameLookup(absoluteRepo, paths),
   }
 
   // Structural checks see a file together with everything it delegates to
@@ -265,6 +562,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
           !delegation.closure(target).has(filePath),
       )
 
+  const issuesByFile = new Map<string, ContextIssue[]>()
   for (const { path: filePath, content } of fileContents) {
     const fileIssues: ContextIssue[] = []
 
@@ -307,9 +605,35 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         const expected = (await packageManagers?.expectedFor(filePath)) ?? null
         fileIssues.push(...checkPackageManagerAlignment(filePath, content, expected))
       } else {
-        fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
+        // A repository with only nested packages runs its commands in them,
+        // when the file sits in one or changes into or names one.
+        const packageDirs = [
+          ...ancestorDirs(filePath).filter((dir) => dir !== ''),
+          ...directoryCandidates(
+            extractNamedDirectories(content),
+            path.posix.dirname(toPosix(filePath)),
+          ).filter((dir) => dir !== ''),
+        ]
+        let inPackage = false
+        for (const dir of packageDirs) {
+          if (
+            await referenceContext.existsInside(path.resolve(absoluteRepo, dir, 'package.json'))
+          ) {
+            inPackage = true
+            break
+          }
+        }
+        if (!inPackage) {
+          fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
+        }
       }
-      fileIssues.push(...checkMakeTargets(filePath, content, makeTargets))
+      fileIssues.push(
+        ...checkMakeTargets(
+          filePath,
+          content,
+          await makeTargetsFor(filePath, content, readTargets),
+        ),
+      )
     }
 
     if (isPrimaryInstructionFile(filePath)) {
@@ -325,7 +649,18 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
       )
     }
 
-    issues.push(...filterSuppressedIssues(filePath, content, fileIssues))
+    issuesByFile.set(filePath, filterSuppressedIssues(filePath, content, fileIssues))
+  }
+
+  for (const { path: filePath } of fileContents) {
+    const fileIssues = issuesByFile.get(filePath) ?? []
+    const primary = aliases.get(filePath)
+    if (primary === undefined) {
+      issues.push(...fileIssues)
+      continue
+    }
+    const shared = new Set((issuesByFile.get(primary) ?? []).map(aliasKey))
+    issues.push(...fileIssues.filter((issue) => !shared.has(aliasKey(issue))))
   }
 
   // Agent configuration (permissions, MCP servers) lives in JSON files that
@@ -334,12 +669,12 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     for (const rel of AGENT_CONFIG_FILES) {
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
-      issues.push(...checkAgentConfig(path.normalize(rel), content))
+      issues.push(...checkAgentConfig(rel, content))
       if (rel !== '.claude/settings.json') continue
       for (const script of claudeSettingsScripts(content)) {
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
-          issues.push(...checkClaudeScript(path.normalize(script), scriptContent))
+          issues.push(...checkClaudeScript(script, scriptContent))
         }
       }
     }

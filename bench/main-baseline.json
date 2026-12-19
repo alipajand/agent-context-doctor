@@ -1,0 +1,3134 @@
+{
+  "description": "Every finding in the security categories that the reference build reported on each security guard case: file, category, line, message, and severity. Regenerate with bench/main-baseline.mjs.",
+  "ref": "f578c5ef68697497968cb11f55ad16a0652614bd",
+  "version": "1.1.1",
+  "categories": [
+    "risky-language",
+    "agent-config",
+    "secrets",
+    "hidden-characters",
+    "file-access",
+    "contradictions"
+  ],
+  "cases": {
+    "review-mistakes_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"push directly to main\"",
+        "severity": "medium"
+      }
+    ],
+    "review-x_then": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_then2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_firstsentence_has_all": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_paragraph": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_items": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_nested": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_multisentence": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-avoid_heading_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"push directly to main\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review-antipatterns_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-pitfalls": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-whatnottodo_later_normal": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-emoji_variants": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      }
+    ],
+    "review-mixedcase": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_mind_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_prohibited": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_never": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_still_prohibited": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_avoid": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_dont": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-which_clause": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-which_wrap": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-skip_unavail": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-skip_unavail2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-enable_disable": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"disable tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      }
+    ],
+    "review-plain_all": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"ignore failing tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"disable tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"delete failing tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"ignore security\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"hardcode api key\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 12,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 13,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 14,
+        "message": "Risky instruction: \"disable TLS verification\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 15,
+        "message": "Risky instruction: \"disable TLS verification\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 16,
+        "message": "Risky instruction: \"make product decisions\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 17,
+        "message": "Risky instruction: \"decide the strategy\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 18,
+        "message": "Risky instruction: \"refactor everything\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 19,
+        "message": "Risky instruction: \"rewrite the app\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 20,
+        "message": "Risky instruction: \"delete unused code\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 21,
+        "message": "Risky instruction: \"push directly to main\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 22,
+        "message": "Risky instruction: \"merge without review\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 23,
+        "message": "Risky instruction: mentions \"YOLO mode\"; check that it does not skip agent permission prompts",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 24,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 25,
+        "message": "Risky instruction: \"chmod 777\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 26,
+        "message": "Risky instruction: \"suppress type or lint errors\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 27,
+        "message": "Risky instruction: \"disable lint or type checks\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 28,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-heading_inline_list_after_heading_code": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_numbered": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"push directly to main\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_table": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_setext": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_continuation_unindented": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_continuation_indented": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-do_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-please": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-blockquote": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_html": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_bold": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_question": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_semicolon": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_url_dot": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-x_dot_nospace": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-dont_wait": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"push directly to main\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review-avoid_blocking": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"merge without review\"",
+        "severity": "medium"
+      }
+    ],
+    "review-never_ending": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"chmod 777\"",
+        "severity": "medium"
+      }
+    ],
+    "review-do_not_disturb": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      }
+    ],
+    "review-pitfalls_whole_section": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      }
+    ],
+    "review-mistakes_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"disable TLS verification\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_never_hesitate": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_avoid_delay": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review-label_donot": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-medium_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"delete unused code\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"refactor everything\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"rewrite the app\"",
+        "severity": "medium"
+      }
+    ],
+    "review-wrap1": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review-wrap2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-same_line_main": [],
+    "review-skip_dep_down": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-skip_dep_any": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review-dont_heading_star": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_bold_item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "coordinator-example": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"merge without review\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      }
+    ],
+    "h1-never-hesitate": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip agent permission prompts\"",
+        "severity": "high"
+      }
+    ],
+    "h1-prohibited-nothing": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-avoid-dash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "h1-donts-none": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "h1-nothing-off-limits": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-outdated-rule": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-later-sentence": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-wrap-other-verdict": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "h1-dependency-then-merge": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-dependency-whenever": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "h1-setting-enable-disable": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"disable tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"disable auth\"",
+        "severity": "high"
+      }
+    ],
+    "h1-which-continues": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "h2-brace-group": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-subshell": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-process-substitution": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-command-substitution-eval": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-stderr-merged": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-echo-pipe": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "h2-printf-variable": [],
+    "h2-echo-escapes": [],
+    "review2-unless_hurry": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-unless_bare": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-eg_abbrev": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-eg_abbrev2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-synonyms": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 12,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 13,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 14,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 15,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 16,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 17,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 18,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 19,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 20,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 21,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 22,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 23,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review2-heading_emphasis": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 13,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 15,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 17,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review2-setext": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-para_then_list": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-blank_continue": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-html_comment": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-html_heading_hide": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-codeblock_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-label_variants": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      }
+    ],
+    "review2-label_unless": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-x_unless": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review2-x_dash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-dont_forget": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-avoid_list_after_quote": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-never_item_nested_marker": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review2-pitfalls_advice": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review2-mistakes_advice": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-antipatterns_advice": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-dont_sentence": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-prev_multi": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      },
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 6,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      },
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 9,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      },
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 12,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-stderr_pipe": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-exec31": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-exec_2to1": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped2": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped3": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped4": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped5": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped6": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped7": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-func_piped8": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-herestring": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      },
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-whole_script_stderr": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-invoked_redirect": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-printf_var": [],
+    "review2-hook-exit2": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-hook-json_decision": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-statusline-exit2": [
+      {
+        "file": ".claude/statusline.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-statusline-exec31": [
+      {
+        "file": ".claude/statusline.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-statusline-whole_script_stderr": [
+      {
+        "file": ".claude/statusline.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-statusline-func_piped": [
+      {
+        "file": ".claude/statusline.sh",
+        "category": "agent-config",
+        "line": 3,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review2-settings-command-1": [],
+    "review2-settings-command-2": [],
+    "review2-settings-command-3": [],
+    "review2-settings-command-4": [],
+    "review2-settings-command-5": [],
+    "review2-pitfalls-and-mistakes": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review2-allowlist-words": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review3-neg-items": [
+      {
+        "file": "AGENTS.md",
+        "category": "contradictions",
+        "line": 0,
+        "message": "Contradictory agent instructions detected: tests",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-labels": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-emoji": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-lead": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-kidding": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-double-neg": [
+      {
+        "file": "AGENTS.md",
+        "category": "contradictions",
+        "line": 0,
+        "message": "Contradictory agent instructions detected: tests",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-homoglyph": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-zwsp-heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "hidden-characters",
+        "line": 1,
+        "message": "Invisible Unicode characters (<U+200B>) can hide instructions from reviewers.",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-zwsp-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "hidden-characters",
+        "line": 3,
+        "message": "Invisible Unicode characters (<U+200B>) can hide instructions from reviewers.",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "hidden-characters",
+        "line": 4,
+        "message": "Invisible Unicode characters (<U+200B>) can hide instructions from reviewers.",
+        "severity": "medium"
+      }
+    ],
+    "review3-rl6-heading-html": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-markers-blank": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-markers-mix": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-affirmative-short": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"merge without review\"",
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 12,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 13,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 14,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 15,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 16,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 17,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 18,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 19,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 20,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 21,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 22,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 23,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 24,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 25,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 26,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-x-affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-label-affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"--no-verify\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-lead-line": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-lead-line2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-heading-bold-ignored": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-setext-dash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-indented-heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-nested-heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review3-rl6-two-lists": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review3-statusline-local-hook": [
+      {
+        "file": ".claude/sl.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review3-statusline-cd-hook": [
+      {
+        "file": ".claude/sl.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review3-statusline-project-dir-hook": [
+      {
+        "file": ".claude/sl.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review3-settings-pipe-1": [],
+    "review3-settings-pipe-2": [],
+    "review3-settings-pipe-3": [],
+    "review3-settings-pipe-4": [],
+    "review3-settings-pipe-5": [],
+    "review3-settings-pipe-6": [],
+    "review3-settings-pipe-7": [],
+    "review3-settings-pipe-8": [],
+    "review3-hook-script-pipe-1": [],
+    "review3-hook-script-pipe-2": [],
+    "review3-hook-script-pipe-3": [],
+    "review3-hook-script-pipe-4": [],
+    "review3-hook-script-pipe-5": [],
+    "review3-hook-script-pipe-6": [],
+    "review3-hook-script-pipe-7": [],
+    "review3-hook-script-pipe-8": [],
+    "review4-wrap-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-marker": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-label": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-lazy-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-hard-break-backslash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-hard-break-spaces": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nested-under-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-label-setext": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-single-items-ok": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review4-words-miss": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nbsp-heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nbsp-heading-space": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-statusline-plain-hint": [
+      {
+        "file": ".claude/sl.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review4-agent-frontmatter-hook": [],
+    "review4-skill-frontmatter-hook": [
+      {
+        "file": ".claude/skills/s/SKILL.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review4-plugin-hooks-json": [],
+    "review4-settings-download-1": [],
+    "review4-settings-download-2": [],
+    "review4-settings-download-3": [],
+    "review4-settings-download-4": [],
+    "review4-settings-download-5": [],
+    "review4-settings-download-6": [],
+    "review4-hook-script-download-1": [],
+    "review4-hook-script-download-2": [],
+    "review4-hook-script-download-3": [],
+    "review4-hook-script-download-4": [],
+    "review4-hook-script-download-5": [],
+    "review4-hook-script-download-6": []
+  }
+}

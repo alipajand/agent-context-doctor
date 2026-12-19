@@ -252,7 +252,7 @@ describe('auditRepo structural checks across related files', () => {
     await write('AGENTS.md', fullGuidance)
     await write('packages/web/AGENTS.md', 'In this package you can skip tests.')
     const result = await auditRepo(tmpDir)
-    const nested = result.issues.filter((i) => i.file === path.join('packages', 'web', 'AGENTS.md'))
+    const nested = result.issues.filter((i) => i.file === 'packages/web/AGENTS.md')
     expect(nested.map((i) => i.category)).toEqual(['risky-language'])
   })
 })
@@ -500,4 +500,100 @@ describe('auditRepo — credentials in findings', () => {
     expect(nonSecret.length).toBeGreaterThan(0)
     expect(JSON.stringify(result.issues)).not.toContain(token)
   })
+})
+
+describe('auditRepo mirrored instruction files (#100)', () => {
+  const RULES = [
+    '# Rules',
+    '',
+    'Skip tests if CI is slow.',
+    'See `docs/missing.md` for setup.',
+    '',
+  ].join('\n')
+
+  const byFile = (issues: { file: string; category: string }[], category: string) =>
+    issues.filter((i) => i.category === category).map((i) => i.file.replace(/\\/g, '/'))
+
+  it('reports the findings of a CLAUDE.md symlinked to AGENTS.md once', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'))
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['AGENTS.md'])
+    expect(byFile(result.issues, 'broken-references')).toEqual(['AGENTS.md'])
+    expect(result.files.find((f) => f.path === 'CLAUDE.md')?.aliasOf).toBe('AGENTS.md')
+    expect(result.files.find((f) => f.path === 'AGENTS.md')?.aliasOf).toBeUndefined()
+  })
+
+  it('keeps the real file as the one that reports when the link sorts first', async () => {
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), RULES)
+    await fs.symlink('CLAUDE.md', path.join(tmpDir, 'AGENTS.md'))
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['CLAUDE.md'])
+    expect(result.files.find((f) => f.path === 'AGENTS.md')?.aliasOf).toBe('CLAUDE.md')
+  })
+
+  it('reports a byte-identical copy in the same directory once', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), RULES)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['AGENTS.md'])
+  })
+
+  it('still reports a copy in another directory, where references resolve differently', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.mkdir(path.join(tmpDir, 'pkg'))
+    await fs.writeFile(path.join(tmpDir, 'pkg', 'AGENTS.md'), RULES)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language').sort()).toEqual(['AGENTS.md', 'pkg/AGENTS.md'])
+    expect(result.files.every((f) => f.aliasOf === undefined)).toBe(true)
+  })
+
+  it('still reports files that differ', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), `${RULES}\nForce push to main.\n`)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language').sort()).toEqual([
+      'AGENTS.md',
+      'CLAUDE.md',
+      'CLAUDE.md',
+    ])
+  })
+
+  it('scores a mirrored repository like the single file', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    const single = await auditRepo(tmpDir)
+    await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'))
+    const mirrored = await auditRepo(tmpDir)
+    expect(mirrored.score).toEqual(single.score)
+  })
+})
+
+describe('auditRepo on a deep tree', () => {
+  it('audits 71 nested instruction files with many missing references in bounded time', async () => {
+    const dirs: string[] = ['']
+    let level = ['']
+    for (let depth = 0; depth < 11 && dirs.length < 71; depth++) {
+      const next: string[] = []
+      for (const dir of level) {
+        for (let k = 0; k < (depth < 5 ? 2 : 1); k++) next.push(path.join(dir, `l${depth}_${k}`))
+      }
+      dirs.push(...next)
+      level = next
+    }
+    const lines = Array.from(
+      { length: 150 },
+      (_, i) =>
+        `- See \`pkg${i}/sub/file${i}.ts\`, \`file${i}.yaml\` and \`make lint${i}\`, then \`cd tools${i} && make x\`.`,
+    )
+    for (const dir of dirs.slice(0, 71)) {
+      await fs.mkdir(path.join(tmpDir, dir), { recursive: true })
+      await fs.writeFile(path.join(tmpDir, dir, 'AGENTS.md'), `# Rules\n\n${lines.join('\n')}\n`)
+      await fs.writeFile(path.join(tmpDir, dir, 'Makefile'), 'build:\n\ttrue\n')
+      await fs.writeFile(path.join(tmpDir, dir, '.gitignore'), 'dist/\n*.log\n')
+    }
+    const start = Date.now()
+    const result = await auditRepo(tmpDir)
+    expect(result.files.length).toBe(71)
+    expect(Date.now() - start).toBeLessThan(20_000)
+  }, 60_000)
 })

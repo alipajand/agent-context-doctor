@@ -3,7 +3,7 @@ import type { ContextIssue, Severity } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
-import { findShellRisks } from './shellRisk.js'
+import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
 
@@ -214,23 +214,59 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
+// A command continues on the next line after a trailing `|`, `&&`, `||` or `\`.
+const CONTINUES = /(?:\||&&|\\)\s*$/
+
 export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []
-  content.split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line)) return
-    for (const risk of findShellRisks(line)) {
-      issues.push({
-        id: `agent-config-${filePath.replace(/\\/g, '/')}-${i + 1}-${risk.label}`,
-        severity: risk.severity,
-        category: 'agent-config',
-        file: filePath,
-        line: i + 1,
-        evidence: getLineEvidence(content, i + 1),
-        message: `Script run by Claude Code settings ${risk.label}`,
-        recommendation:
-          'Hooks and status line scripts run automatically. Keep them local and reviewed; never fetch and run remote code from them.',
-      })
+  const lines = content.split('\n')
+  const written = new Set<string>()
+  const report = (index: number, label: string, severity: ContextIssue['severity']) => {
+    issues.push({
+      id: `agent-config-${filePath.replace(/\\/g, '/')}-${index + 1}-${label}`,
+      severity,
+      category: 'agent-config',
+      file: filePath,
+      line: index + 1,
+      evidence: getLineEvidence(content, index + 1),
+      message: `Script run by Claude Code settings ${label}`,
+      recommendation:
+        'Hooks and status line scripts run automatically. Keep them local and reviewed; never fetch and run remote code from them.',
+    })
+  }
+
+  const risksOf = (command: string) => {
+    const risks = findShellRisks(command)
+    if (runsFile(command, written) && !risks.some((r) => r.label === RUNS_PRINTED)) {
+      risks.push({ severity: 'high', label: RUNS_PRINTED })
     }
-  })
+    return risks
+  }
+
+  // Each physical line is reported on its own. A command continued over
+  // several lines adds, at its first line, only what none of them shows.
+  for (let start = 0; start < lines.length;) {
+    let end = start
+    while (CONTINUES.test(lines[end]) && end + 1 < lines.length && end - start < 20) end++
+    const shown = new Set<string>()
+    for (let i = start; i <= end; i++) {
+      if (/^\s*#/.test(lines[i])) continue
+      for (const risk of risksOf(lines[i])) {
+        report(i, risk.label, risk.severity)
+        shown.add(risk.label)
+      }
+      for (const file of writtenFiles(lines[i])) written.add(file)
+    }
+    if (end > start && !/^\s*#/.test(lines[start])) {
+      const joined = lines
+        .slice(start, end + 1)
+        .map((line, k) => (k === 0 ? line : line.trim()).replace(/\\\s*$/, ''))
+        .join(' ')
+      for (const risk of risksOf(joined)) {
+        if (!shown.has(risk.label)) report(start, risk.label, risk.severity)
+      }
+    }
+    start = end + 1
+  }
   return issues
 }

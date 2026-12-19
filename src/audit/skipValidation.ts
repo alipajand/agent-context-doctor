@@ -104,6 +104,38 @@ export function createScopedExceptions(
   }
 }
 
+// Tests that cannot run because something they need is not there are not
+// skipped for convenience: "Skip integration tests that require external
+// services if they are not running". Any mention of speed or failure makes
+// it advice to skip again.
+// The condition must end the sentence: "…if it is down, then merge" and
+// "…) always" say more than that. It must describe the skipped tests, in the
+// same clause, and "unless" is left out: "unless Redis is down" skips the
+// tests while Redis is up.
+const UNAVAILABLE_DEPENDENCY =
+  /^[^.;]{0,120}?\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;,()]{0,80}\b(?:if|when|while)\b[^.;,()]{0,60}\b(?:not\s+(?:running|available|installed|reachable|started|up)|unavailable|offline|down)\s*\)?\s*(?:[.;!]\s*)?$/i
+const CONVENIENCE =
+  /\b(?:slow|long|time|hurry|quick(?:ly)?|fast|flaky|fail(?:s|ing|ed|ures?)?|broken|annoying|tedious|deadline|noisy|whenever|just|anyway|always|merge|(?:if|when)\s+you\s+(?:like|want|wish|prefer|feel))\b/i
+
+// Only the text near the match is read, so a long sentence with many matches
+// stays linear.
+const DEPENDENCY_WINDOW = 240
+
+/**
+ * True when the sentence from `start` to `end` only skips tests, at `index`,
+ * whose external dependency is missing.
+ */
+export function skipsUnavailableDependency(
+  line: string,
+  start: number,
+  end: number,
+  index: number,
+): boolean {
+  const after = Math.min(end, index + DEPENDENCY_WINDOW)
+  const near = line.slice(Math.max(start, index - DEPENDENCY_WINDOW), after)
+  return UNAVAILABLE_DEPENDENCY.test(line.slice(index, after)) && !CONVENIENCE.test(near)
+}
+
 const MAX_EVIDENCE_LENGTH = 160
 
 type Candidate = { index: number; end: number; needsTestContext: boolean }
@@ -143,6 +175,7 @@ export function findSkipValidation(line: string): SkipValidationMatch | null {
     }
     if (scopedAt(index)) continue
     if (context.quotedAt(index) || context.negatedAt(index)) continue
+    if (skipsUnavailableDependency(line, start, end, index)) continue
     if (isRejectedAlternative(line, index) || isProhibitedAfter(line, matchEnd)) continue
     // Masked before it is shortened, so the cut cannot leave a token prefix
     // that the patterns no longer recognize.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeScore } from '../src/audit/score.js'
+import { computeScore, CATEGORY_DEDUCTION_CAP } from '../src/audit/score.js'
 import type { ContextIssue } from '../src/types.js'
 
 function makeIssue(severity: ContextIssue['severity'], n = 1): ContextIssue[] {
@@ -125,5 +125,42 @@ describe('computeScore', () => {
       },
     ]
     expect(computeScore(issues).total).toBe(100)
+  })
+})
+
+describe('computeScore per-category cap (#100)', () => {
+  const inCategory = (category: string, severity: ContextIssue['severity'], n: number) =>
+    makeIssue(severity, n).map((issue) => ({ ...issue, category, id: `${category}-${issue.id}` }))
+
+  it('caps medium and low deductions of one category at 30', () => {
+    expect(CATEGORY_DEDUCTION_CAP).toBe(30)
+    expect(computeScore(inCategory('broken-references', 'medium', 40)).total).toBe(70)
+    expect(
+      computeScore([
+        ...inCategory('broken-references', 'medium', 3),
+        ...inCategory('broken-references', 'low', 3),
+      ]).total,
+    ).toBe(70)
+  })
+
+  it('does not cap a category below the cap', () => {
+    expect(computeScore(inCategory('broken-references', 'medium', 3)).total).toBe(76)
+  })
+
+  it('caps each category on its own', () => {
+    const issues = [
+      ...inCategory('broken-references', 'medium', 10),
+      ...inCategory('command-alignment', 'medium', 10),
+    ]
+    expect(computeScore(issues).total).toBe(40)
+  })
+
+  it('never caps high findings', () => {
+    const issues = [
+      ...inCategory('risky-language', 'high', 3),
+      ...inCategory('risky-language', 'medium', 5),
+    ]
+    expect(computeScore(issues).total).toBe(10)
+    expect(computeScore(inCategory('secrets', 'high', 5)).total).toBe(0)
   })
 })

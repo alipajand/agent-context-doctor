@@ -1,0 +1,3986 @@
+{
+  "description": "Manual labels for findings of agent-context-doctor on the pinned corpus in corpus.json. Each entry identifies one finding by rule, file, line, and the first 12 hex digits of the SHA-256 of its message. TP: the finding points at a real problem. FP: it does not. UNCERTAIN: the evidence does not settle it; left out of precision.",
+  "repos": {
+    "Comfy-Org/ComfyUI_frontend": [
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/agents/comment-sicko.md",
+        "line": 16,
+        "hash": "4fe85dc1b53a",
+        "label": "FP",
+        "reason": "describes comments that mention a TODO"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/agents/playwright-test-generator.md",
+        "line": 40,
+        "hash": "15f052c5327f",
+        "label": "FP",
+        "reason": "\"Add Valid Todo\" example test name"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/agents/playwright-test-generator.md",
+        "line": 53,
+        "hash": "833b61879384",
+        "label": "FP",
+        "reason": "\"add-valid-todo\" example file name"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/agents/playwright-test-generator.md",
+        "line": 55,
+        "hash": "9bed74ca5bc1",
+        "label": "FP",
+        "reason": "\"Add Valid Todo\" example test name"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/backport-management/SKILL.md",
+        "line": 319,
+        "hash": "fbb3e865781a",
+        "label": "FP",
+        "reason": "output file the skill generates in ~/temp"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/backport-management/SKILL.md",
+        "line": 337,
+        "hash": "b74d054ac3d9",
+        "label": "FP",
+        "reason": "output file the skill generates in ~/temp"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/hardening-flaky-e2e-tests/SKILL.md",
+        "line": 22,
+        "hash": "e9e930c9dced",
+        "label": "FP",
+        "reason": "CI artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/hardening-flaky-e2e-tests/SKILL.md",
+        "line": 24,
+        "hash": "1c0bc7e97f09",
+        "label": "FP",
+        "reason": "CI artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/layer-audit/SKILL.md",
+        "line": 34,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as src/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/perf-fix-with-proof/SKILL.md",
+        "line": 103,
+        "hash": "0224927c2eb0",
+        "label": "FP",
+        "reason": "directory on the perf-data branch"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".claude/skills/publishing-a-new-package/SKILL.md",
+        "line": 90,
+        "hash": "887c5bf1951f",
+        "label": "FP",
+        "reason": "prose: \"pnpm catalog specifiers\""
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".claude/skills/publishing-a-new-package/SKILL.md",
+        "line": 120,
+        "hash": "ebaca75646d4",
+        "label": "FP",
+        "reason": "negated prose: \"Neither `npm pack` nor `npm install` resolves\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/recovering-poisoned-asset-cache/SKILL.md",
+        "line": 85,
+        "hash": "821fc988dfb7",
+        "label": "FP",
+        "reason": "workflow in the Comfy-Org/cloud repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/recovering-poisoned-asset-cache/SKILL.md",
+        "line": 103,
+        "hash": "fad497cd0a8b",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as public/assets/images"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": ".github/copilot-instructions.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "safety-boundaries",
+        "severity": "medium",
+        "file": ".github/copilot-instructions.md",
+        "line": 0,
+        "hash": "53b7ceaffd31",
+        "label": "TP",
+        "reason": "short style guide with no safety boundaries"
+      },
+      {
+        "rule": "validation-commands",
+        "severity": "medium",
+        "file": ".github/copilot-instructions.md",
+        "line": 0,
+        "hash": "c5b5700520a1",
+        "label": "TP",
+        "reason": "no validation commands"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "UNCERTAIN",
+        "reason": "points to the PR template but gives no report contents"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 25,
+        "hash": "a78d623735ed",
+        "label": "FP",
+        "reason": "package-relative or generic name; 40 matches such as packages/mask-editor/src/ui/components"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 26,
+        "hash": "a1312f101d74",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as apps/billing-web/src/views"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 27,
+        "hash": "797eb0af210a",
+        "label": "FP",
+        "reason": "package-relative or generic name; 16 matches such as src/stores"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 28,
+        "hash": "259698d48fd6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 35 matches such as packages/design-system/src/components/composables"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 29,
+        "hash": "ebfb305d84c6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 11 matches such as src/services"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 30,
+        "hash": "c58bf81e20e2",
+        "label": "FP",
+        "reason": "package-relative or generic name; 22 matches such as browser_tests/utils"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 31,
+        "hash": "f8854ac2890d",
+        "label": "FP",
+        "reason": "package-relative or generic name; 7 matches such as public/assets"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 32,
+        "hash": "b90ab7f2bfb4",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as apps/billing-web/src/locales"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 82,
+        "hash": "1474a6f57547",
+        "label": "FP",
+        "reason": "prose: \"pnpm warns when\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 103,
+        "hash": "afbd26a6a023",
+        "label": "FP",
+        "reason": "pnpm store directory, not a repository path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "packages/design-system/src/components/AGENTS.md",
+        "line": 9,
+        "hash": "6fd3dac2e43f",
+        "label": "FP",
+        "reason": "exists at src/lib"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "packages/design-system/src/components/AGENTS.md",
+        "line": 17,
+        "hash": "0376472a393d",
+        "label": "FP",
+        "reason": "illustrative sibling file name"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".claude/skills/publishing-a-new-package/SKILL.md",
+        "line": 130,
+        "hash": "ebaca75646d4",
+        "label": "FP",
+        "reason": "npm install in a different consumer repository, as the text says"
+      }
+    ],
+    "KittyCAD/modeling-app": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "FP",
+        "reason": "\"Keep PR descriptions focused on ... what changed, why, risks, testing context\""
+      },
+      {
+        "rule": "safety-boundaries",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "53b7ceaffd31",
+        "label": "FP",
+        "reason": "\"Do not modify CI configuration merely to make a ... PR pass\""
+      },
+      {
+        "rule": "validation-commands",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "c5b5700520a1",
+        "label": "TP",
+        "reason": "no validation commands"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "rust/AGENTS.md",
+        "line": 41,
+        "hash": "7d6c6bc405f6",
+        "label": "FP",
+        "reason": "example directory a command creates"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "rust/AGENTS.md",
+        "line": 45,
+        "hash": "4c0f8852fa23",
+        "label": "FP",
+        "reason": "package-relative or generic name; 282 matches such as rust/kcl-lib/tests/i_shape/output"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "rust/AGENTS.md",
+        "line": 45,
+        "hash": "da909bf6007e",
+        "label": "FP",
+        "reason": "package-relative or generic name; 138 matches such as rust/kcl-lib/tests/clone_a_blend/output/kcl-3.0"
+      }
+    ],
+    "ai-dynamo/dynamo": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "safety-boundaries",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "53b7ceaffd31",
+        "label": "TP",
+        "reason": "no safety boundaries in the root file"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "6431e28977d6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as docs/fern/pages"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 70,
+        "hash": "a11133f2fe37",
+        "label": "FP",
+        "reason": "benchmark artifact written at run time under <DEPLOY_ROOT>"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 70,
+        "hash": "bc815d43b1ff",
+        "label": "FP",
+        "reason": "benchmark artifact written at run time under <DEPLOY_ROOT>"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 80,
+        "hash": "d25cdd11ab77",
+        "label": "FP",
+        "reason": "run-time artifact the generator agent writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 86,
+        "hash": "bc815d43b1ff",
+        "label": "FP",
+        "reason": "benchmark artifact written at run time"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 90,
+        "hash": "afe9d6522486",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 90,
+        "hash": "afeace99ffbd",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 91,
+        "hash": "28d9159587cc",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 91,
+        "hash": "afe9d6522486",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-challenger/AGENTS.md",
+        "line": 108,
+        "hash": "d151843adbf5",
+        "label": "FP",
+        "reason": "run-time candidate file under DEPLOY_ROOT"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 76,
+        "hash": "b938346d19ab",
+        "label": "FP",
+        "reason": "file the agent is told to write or create"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 76,
+        "hash": "d25cdd11ab77",
+        "label": "FP",
+        "reason": "file the agent is told to write or create"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 119,
+        "hash": "28d9159587cc",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 119,
+        "hash": "afe9d6522486",
+        "label": "FP",
+        "reason": "Finalize output under <EXP_ROOT>/final/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 124,
+        "hash": "6c4cc2676c59",
+        "label": "FP",
+        "reason": "directory the agent is told to create"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 137,
+        "hash": "a22feca7f792",
+        "label": "FP",
+        "reason": "placeholder root DEPLOY_ROOT for files the agent writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 140,
+        "hash": "d25cdd11ab77",
+        "label": "FP",
+        "reason": "file the agent writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 142,
+        "hash": "b938346d19ab",
+        "label": "FP",
+        "reason": "file the agent writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 144,
+        "hash": "d25cdd11ab77",
+        "label": "FP",
+        "reason": "file the agent writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 145,
+        "hash": "b938346d19ab",
+        "label": "FP",
+        "reason": "file the agent is told not to create"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/hypothesis-generator/AGENTS.md",
+        "line": 150,
+        "hash": "6c4cc2676c59",
+        "label": "FP",
+        "reason": "run-time candidate directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 94,
+        "hash": "b1fd3a954b5b",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 95,
+        "hash": "124a2ae32d86",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 96,
+        "hash": "85d2f402b672",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 97,
+        "hash": "a11133f2fe37",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 98,
+        "hash": "bc815d43b1ff",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 99,
+        "hash": "9575733296ce",
+        "label": "FP",
+        "reason": "benchmark output file listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/perf-analyzer/AGENTS.md",
+        "line": 100,
+        "hash": "de3a4af17193",
+        "label": "FP",
+        "reason": "benchmark output directory listed as an artifact"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/recipe-deployer/AGENTS.md",
+        "line": 38,
+        "hash": "708caba9ef7a",
+        "label": "FP",
+        "reason": "input file supplied by the user at run time"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/recipe-deployer/AGENTS.md",
+        "line": 44,
+        "hash": "708caba9ef7a",
+        "label": "FP",
+        "reason": "input file supplied by the user at run time"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/recipe-deployer/AGENTS.md",
+        "line": 47,
+        "hash": "708caba9ef7a",
+        "label": "FP",
+        "reason": "input file supplied by the user at run time"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "agents/recipe-deployer/AGENTS.md",
+        "line": 76,
+        "hash": "708caba9ef7a",
+        "label": "FP",
+        "reason": "input file supplied by the user at run time"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "components/src/dynamo/common/backend/AGENTS.md",
+        "line": 109,
+        "hash": "eb513c2a7b5f",
+        "label": "FP",
+        "reason": "resolves from the ancestor directory components/src/dynamo/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 13,
+        "hash": "36cb42e5b408",
+        "label": "TP",
+        "reason": "deploy/global-discovery-mcs/docs has api, consistency, iam, storage pages but no mcs-controller.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 19,
+        "hash": "1e5a4e4b0d2a",
+        "label": "FP",
+        "reason": "package-relative or generic name; 6 matches such as deploy/inference-gateway/ext-proc/src/bin"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 22,
+        "hash": "005cbe1c76ba",
+        "label": "FP",
+        "reason": "deploy/global-discovery-mcs/Makefile defines build"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 108,
+        "hash": "36cb42e5b408",
+        "label": "TP",
+        "reason": "deploy/global-discovery-mcs/docs has no mcs-controller.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 121,
+        "hash": "224adf53af98",
+        "label": "TP",
+        "reason": "the file is described as committed but deploy/global-discovery-mcs has no config/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 122,
+        "hash": "224adf53af98",
+        "label": "TP",
+        "reason": "the file is described as committed but deploy/global-discovery-mcs has no config/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/global-discovery-mcs/AGENTS.md",
+        "line": 124,
+        "hash": "d740b12be976",
+        "label": "TP",
+        "reason": "no rbac_test.yaml anywhere in the tree"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/helm/charts/platform/AGENTS.md",
+        "line": 26,
+        "hash": "a4cb5c0e78b3",
+        "label": "UNCERTAIN",
+        "reason": "location to put shared code; may not exist yet"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "deploy/operator/AGENTS.md",
+        "line": 7,
+        "hash": "005cbe1c76ba",
+        "label": "FP",
+        "reason": "deploy/operator/Makefile defines manifests"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/operator/internal/controller/AGENTS.md",
+        "line": 19,
+        "hash": "d3031685b6c5",
+        "label": "FP",
+        "reason": "resolves from the ancestor directory deploy/operator/"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "deploy/operator/internal/controller/lpx/AGENTS.md",
+        "line": 363,
+        "hash": "005cbe1c76ba",
+        "label": "FP",
+        "reason": "\"from deploy/operator\"; that Makefile defines lint"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "deploy/operator/internal/crdmigrator/AGENTS.md",
+        "line": 11,
+        "hash": "3936fbae174f",
+        "label": "FP",
+        "reason": "file in another repository (provenance note)"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "docs/fern/AGENTS.md",
+        "line": 26,
+        "hash": "6e90e5c77dc1",
+        "label": "FP",
+        "reason": "rule against shipping TODO markers"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "docs/fern/AGENTS.md",
+        "line": 38,
+        "hash": "ccbd5207226e",
+        "label": "FP",
+        "reason": "describes a lint that flags TODO markers"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "docs/fern/AGENTS.md",
+        "line": 41,
+        "hash": "496d8d52aa10",
+        "label": "FP",
+        "reason": "describes where TODO markers come from"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "docs/fern/AGENTS.md",
+        "line": 80,
+        "hash": "39adb3d55137",
+        "label": "FP",
+        "reason": "text says these pages are gitignored publish-time artifacts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "docs/fern/AGENTS.md",
+        "line": 80,
+        "hash": "f9018c8dba3b",
+        "label": "FP",
+        "reason": "text says these pages are gitignored publish-time artifacts"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "docs/fern/AGENTS.md",
+        "line": 101,
+        "hash": "005cbe1c76ba",
+        "label": "FP",
+        "reason": "\"in deploy/operator/\"; that Makefile defines generate-api-docs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "docs/fern/pages/AGENTS.md",
+        "line": 98,
+        "hash": "6431e28977d6",
+        "label": "FP",
+        "reason": "resolves from the ancestor directory docs/fern/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "docs/fern/pages/AGENTS.md",
+        "line": 114,
+        "hash": "ee6dcdedbed8",
+        "label": "FP",
+        "reason": "resolves from the ancestor directory docs/fern/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "docs/fern/pages/AGENTS.md",
+        "line": 154,
+        "hash": "cfa64e8142d3",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as docs/fern/pages/recipes/_catalog"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/AGENTS.md",
+        "line": 23,
+        "hash": "381c9d6cc334",
+        "label": "FP",
+        "reason": "package-relative or generic name; 6 matches such as lib/backends/triton/src/plugin.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 31,
+        "hash": "c29fe554381e",
+        "label": "FP",
+        "reason": "exists at lib/backends/common/src/kv_publisher"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 274,
+        "hash": "bfa619163449",
+        "label": "FP",
+        "reason": "package-relative or generic name; 5 matches such as components/src/dynamo/experimental"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 316,
+        "hash": "56c0c33298c6",
+        "label": "FP",
+        "reason": "exists at lib/backends/common/src/kv_publisher/zmq_recovery.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 359,
+        "hash": "747f9aa1edc7",
+        "label": "FP",
+        "reason": "package-relative or generic name; 14 matches such as examples/router/custom-policy-example/epp/src/main.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 399,
+        "hash": "5fadda9a8639",
+        "label": "FP",
+        "reason": "exists at lib/backends/common/src/transport/status.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 634,
+        "hash": "016dbc27f7f3",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as lib/backends/common/src/plugins/host.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 635,
+        "hash": "600079103d9f",
+        "label": "FP",
+        "reason": "package-relative or generic name; 3 matches such as lib/frontend/discovery/src/experimental/frames.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 635,
+        "hash": "bfa619163449",
+        "label": "FP",
+        "reason": "package-relative or generic name; 5 matches such as components/src/dynamo/experimental"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/backends/common/AGENTS.md",
+        "line": 642,
+        "hash": "034c25c0a117",
+        "label": "FP",
+        "reason": "package-relative or generic name; 3 matches such as components/src/dynamo/planner/plugins/transport"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "lib/frontend/llm/AGENTS.md",
+        "line": 78,
+        "hash": "a42281d795fb",
+        "label": "FP",
+        "reason": "example comment in a fenced code block showing the TODO(vX.Y) convention"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/frontend/llm/AGENTS.md",
+        "line": 86,
+        "hash": "0bdb338693c5",
+        "label": "FP",
+        "reason": "exists at lib/frontend/llm/src/frontend_input/frontend_load.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/frontend/llm/AGENTS.md",
+        "line": 86,
+        "hash": "ecd0e7b37c0e",
+        "label": "FP",
+        "reason": "exists at lib/frontend/llm/src/frontend_input/metrics_reg.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/frontend/protocols/AGENTS.md",
+        "line": 30,
+        "hash": "1fac940fda67",
+        "label": "FP",
+        "reason": "exists at lib/frontend/protocols/src/worker/preprocessor.rs"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "lib/frontend/protocols/AGENTS.md",
+        "line": 30,
+        "hash": "e2525de40c6d",
+        "label": "FP",
+        "reason": "describes the TODO(vX.Y) convention"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/host/src/AGENTS.md",
+        "line": 15,
+        "hash": "96d7e7556814",
+        "label": "FP",
+        "reason": "exists at lib/backends/common/src/kv_publisher/metrics.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/host/src/AGENTS.md",
+        "line": 62,
+        "hash": "ff9d51822197",
+        "label": "FP",
+        "reason": "package-relative or generic name; 3 matches such as lib/bindings/python/src/dynamo/indexer"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/host/src/AGENTS.md",
+        "line": 64,
+        "hash": "98035f35937a",
+        "label": "FP",
+        "reason": "exists at lib/router/state-sync/src/sequence"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/host/src/AGENTS.md",
+        "line": 65,
+        "hash": "dda4cf2fa84f",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as components/src/dynamo/planner/core/load"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/host/src/AGENTS.md",
+        "line": 69,
+        "hash": "2003d5b18ee7",
+        "label": "FP",
+        "reason": "exists at lib/router/state-sync/src/membership"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/router/state-sync/AGENTS.md",
+        "line": 7,
+        "hash": "8c3d44e3895b",
+        "label": "FP",
+        "reason": "exists at lib/router/state-sync/src/indexer/recovery/worker_query.rs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/sidecar/AGENTS.md",
+        "line": 25,
+        "hash": "f8e0e80ca32c",
+        "label": "FP",
+        "reason": "package-relative or generic name; 92 matches such as deploy/inference-gateway/ext-proc/src"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/sidecar/AGENTS.md",
+        "line": 26,
+        "hash": "ee16370b12ec",
+        "label": "FP",
+        "reason": "package-relative or generic name; 10 matches such as tests/serve/launch"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/sidecar/AGENTS.md",
+        "line": 29,
+        "hash": "885973de63f9",
+        "label": "FP",
+        "reason": "package-relative or generic name; 7 matches such as deploy/inference-gateway/ext-proc/proto"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "lib/telemetry/src/request_trace/AGENTS.md",
+        "line": 21,
+        "hash": "0af9d5df4d5f",
+        "label": "FP",
+        "reason": "resolves from the ancestor directory lib/telemetry/src/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "recipes/AGENTS.md",
+        "line": 6,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "package-relative or generic name; 34 matches such as recipes/kimi-k3.1-pro/vllm/agg-gb300-agentic/kustomize/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "recipes/AGENTS.md",
+        "line": 9,
+        "hash": "871ad2813712",
+        "label": "FP",
+        "reason": "package-relative or generic name; 11 matches such as recipes/qwen3-235b-a22b-fp8/trtllm/disagg/blackwell/kustomize/overlays/generic"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "recipes/AGENTS.md",
+        "line": 18,
+        "hash": "9fc7d9aa0ab9",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as recipes/templates/kustomize/components/dynamo-openapi"
+      }
+    ],
+    "amd/gaia": [
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 8,
+        "hash": "7db2e32d8c77",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 17,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 38,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 44,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 57,
+        "hash": "429728a5ab7a",
+        "label": "FP",
+        "reason": "package-relative or generic name; 3 matches such as tests/fixtures/email"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/architecture-reviewer.md",
+        "line": 63,
+        "hash": "116efcd88034",
+        "label": "FP",
+        "reason": "package-relative or generic name; 6 matches such as plugins/gaia/skills/tools"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/code-reviewer.md",
+        "line": 44,
+        "hash": "7db2e32d8c77",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/code-reviewer.md",
+        "line": 44,
+        "hash": "8246d9f8a64d",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as tests/unit/agents/tools"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/agents/frontend-developer.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/gaia-agent-builder.md",
+        "line": 181,
+        "hash": "da3394d01487",
+        "label": "FP",
+        "reason": "exists at src/gaia/llm/factory.py"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/agents/typescript-developer.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/agents/typescript-developer.md",
+        "line": 16,
+        "hash": "ebfb305d84c6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as src/gaia/apps/webui/services"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": ".claude/commands/finalize.md",
+        "line": 18,
+        "hash": "a80749c03711",
+        "label": "FP",
+        "reason": "\"Don't rebase ...: a rebased branch needs a force-push\" explains why not to"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": ".claude/commands/finalize.md",
+        "line": 118,
+        "hash": "fb92c8a493b8",
+        "label": "FP",
+        "reason": "skip only tests whose external service is not running"
+      },
+      {
+        "rule": "agent-config",
+        "severity": "low",
+        "file": ".claude/settings.json",
+        "line": 19,
+        "hash": "f1bd7034f249",
+        "label": "TP",
+        "reason": "permissions do not deny reading .env files"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/adding-eval-scorecard/SKILL.md",
+        "line": 20,
+        "hash": "c411be5a1e79",
+        "label": "FP",
+        "reason": "negated: \"NOT a `packaging/README.md`\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/adding-eval-scorecard/SKILL.md",
+        "line": 21,
+        "hash": "f23c021a13d7",
+        "label": "FP",
+        "reason": "text says \"There is no `scorecards/` directory\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/adding-eval-scorecard/SKILL.md",
+        "line": 82,
+        "hash": "ddfe9d395b82",
+        "label": "FP",
+        "reason": "exists at hub/agents/gaia/npm/SCORECARD.md"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/skills/agent-hub-release/SKILL.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in hub/agents/gaia/npm, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/agent-hub-release/SKILL.md",
+        "line": 82,
+        "hash": "b062a75a3386",
+        "label": "FP",
+        "reason": "exists at hub/agents/gaia/python/packaging/stamp_version.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/analyzing-claude-sessions/SKILL.md",
+        "line": 60,
+        "hash": "803af003579f",
+        "label": "FP",
+        "reason": "output of the session analysis script"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/analyzing-claude-sessions/SKILL.md",
+        "line": 156,
+        "hash": "1c6960640dfa",
+        "label": "FP",
+        "reason": "output of the session analysis script"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/analyzing-claude-sessions/SKILL.md",
+        "line": 157,
+        "hash": "803af003579f",
+        "label": "FP",
+        "reason": "output of the session analysis script"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": ".claude/skills/contributor-triage/SKILL.md",
+        "line": 236,
+        "hash": "a80749c03711",
+        "label": "FP",
+        "reason": "item in a list of mistakes to avoid"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/driving-the-tui/SKILL.md",
+        "line": 72,
+        "hash": "c9c7b2204e82",
+        "label": "FP",
+        "reason": "exists at tui/internal/ui/app.go"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-build-agent/SKILL.md",
+        "line": 26,
+        "hash": "00f2b1fa47a5",
+        "label": "FP",
+        "reason": "example output directory of a scaffold command"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-executive-presentation/SKILL.md",
+        "line": 25,
+        "hash": "4d7fb8e73971",
+        "label": "FP",
+        "reason": "output the presentation script writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-release/SKILL.md",
+        "line": 245,
+        "hash": "e9b6f49017da",
+        "label": "FP",
+        "reason": "exists at hub/agents/gaia/npm/CHANGELOG.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-release/SKILL.md",
+        "line": 273,
+        "hash": "3ebeb16859c4",
+        "label": "FP",
+        "reason": "part of a GitHub compare URL in release notes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-technical-presentation/SKILL.md",
+        "line": 23,
+        "hash": "7a8ff20c3e58",
+        "label": "FP",
+        "reason": "output the presentation script writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-testing/SKILL.md",
+        "line": 89,
+        "hash": "7a3389131956",
+        "label": "FP",
+        "reason": "evidence file produced during a test run"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-testing/SKILL.md",
+        "line": 155,
+        "hash": "8ee84cd6fd5e",
+        "label": "FP",
+        "reason": "URL fragment"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-testing/SKILL.md",
+        "line": 222,
+        "hash": "1411fc625135",
+        "label": "FP",
+        "reason": "per-run directory created during testing"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/gaia-testing/SKILL.md",
+        "line": 222,
+        "hash": "3206a862094a",
+        "label": "FP",
+        "reason": "per-run directory created during testing"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/github-issue-response/SKILL.md",
+        "line": 110,
+        "hash": "116efcd88034",
+        "label": "FP",
+        "reason": "package-relative or generic name; 6 matches such as plugins/gaia/skills/tools"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/github-issue-response/SKILL.md",
+        "line": 110,
+        "hash": "7a0fd92f2cb8",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/github-issue-response/SKILL.md",
+        "line": 110,
+        "hash": "aaf71ff21983",
+        "label": "FP",
+        "reason": "exists at src/gaia/code_index"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/github-issue-response/SKILL.md",
+        "line": 116,
+        "hash": "60f072c5dc84",
+        "label": "FP",
+        "reason": "package-relative or generic name; 4 matches such as tui/internal/ui/providers"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 9,
+        "hash": "79b6e876e304",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/agent.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 37,
+        "hash": "3c82eb8ae0e9",
+        "label": "FP",
+        "reason": "exists at src/gaia/ui/routers/system.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 37,
+        "hash": "72ce057af165",
+        "label": "FP",
+        "reason": "exists at src/gaia/ui/server.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 37,
+        "hash": "79b6e876e304",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/agent.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 37,
+        "hash": "8a47b0d6af54",
+        "label": "FP",
+        "reason": "exists at src/gaia/ui/_chat_helpers.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/lemonade-client-patterns/SKILL.md",
+        "line": 39,
+        "hash": "79b6e876e304",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/agent.py"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/skills/maintaining-agent-ui-guide/SKILL.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/maintaining-agent-ui-guide/SKILL.md",
+        "line": 67,
+        "hash": "7d3db6222639",
+        "label": "FP",
+        "reason": "exists at src/gaia/apps/webui/visual/docs.shots.ts"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/skills/oss-dashboard/SKILL.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in a generated dashboard directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/oss-dashboard/SKILL.md",
+        "line": 68,
+        "hash": "cb7847ab325d",
+        "label": "FP",
+        "reason": "file inside a generated dashboard <dir>"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/skills/reviewing-agent-ui/SKILL.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/reviewing-agent-ui/SKILL.md",
+        "line": 34,
+        "hash": "a955f817a679",
+        "label": "FP",
+        "reason": "exists at src/gaia/apps/webui/visual/rtl.visual.ts"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 20,
+        "hash": "887321caaac6",
+        "label": "FP",
+        "reason": "output of release_scope.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 20,
+        "hash": "d0a743d9ebbe",
+        "label": "FP",
+        "reason": "output of release_scope.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 87,
+        "hash": "887321caaac6",
+        "label": "FP",
+        "reason": "output of release_scope.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 217,
+        "hash": "fefbd6d4e28f",
+        "label": "FP",
+        "reason": "report the harness renders"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 234,
+        "hash": "e34921d7657a",
+        "label": "FP",
+        "reason": "log the harness writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 259,
+        "hash": "e54c2dc4006e",
+        "label": "FP",
+        "reason": "runtime directory of the package under test"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-agent-ui-release/SKILL.md",
+        "line": 368,
+        "hash": "fefbd6d4e28f",
+        "label": "FP",
+        "reason": "report the harness renders"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": ".claude/skills/testing-the-gaia-agent/SKILL.md",
+        "line": 182,
+        "hash": "20258563d827",
+        "label": "FP",
+        "reason": "describes the CLI's permission behaviour, does not tell the agent to skip prompts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-the-gaia-agent/SKILL.md",
+        "line": 218,
+        "hash": "73befec793e0",
+        "label": "FP",
+        "reason": "exists at hub/agents/gaia/python/gaiapy/skills"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/testing-the-gaia-agent/SKILL.md",
+        "line": 266,
+        "hash": "cac1638b244a",
+        "label": "FP",
+        "reason": "private runtime file of the TUI"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/weekly-audit-patterns/SKILL.md",
+        "line": 63,
+        "hash": "293d6bd9e509",
+        "label": "FP",
+        "reason": "file the first job writes"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/skills/weekly-audit-patterns/SKILL.md",
+        "line": 92,
+        "hash": "241f9d773aae",
+        "label": "FP",
+        "reason": "prose about missing features (\"a TODO for code never written\")"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/weekly-audit-patterns/SKILL.md",
+        "line": 190,
+        "hash": "d5ec1bfaf1fc",
+        "label": "FP",
+        "reason": "file the synthesis step writes"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/weekly-audit-patterns/SKILL.md",
+        "line": 232,
+        "hash": "ea778cdd7294",
+        "label": "FP",
+        "reason": "file the synthesis step writes"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": "AGENTS.md",
+        "line": 101,
+        "hash": "fb92c8a493b8",
+        "label": "FP",
+        "reason": "❌ bullet listing what not to do"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": "AGENTS.md",
+        "line": 104,
+        "hash": "a80749c03711",
+        "label": "FP",
+        "reason": "❌ bullet listing what not to do"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "CLAUDE.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in src/gaia/apps/webui, which has a package.json"
+      },
+      {
+        "rule": "file-size",
+        "severity": "low",
+        "file": "CLAUDE.md",
+        "line": 0,
+        "hash": "afe062a68744",
+        "label": "TP",
+        "reason": "file is 84 KB"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 94,
+        "hash": "c28b2d2049b0",
+        "label": "FP",
+        "reason": "forbids leaving TODO placeholders"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": "CLAUDE.md",
+        "line": 98,
+        "hash": "a80749c03711",
+        "label": "FP",
+        "reason": "\"Still prohibited without explicit user instruction: ... force-pushing\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 425,
+        "hash": "8399ac93b39c",
+        "label": "FP",
+        "reason": "exists at src/gaia/apps/webui/src/i18n/locales"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 433,
+        "hash": "a955f817a679",
+        "label": "FP",
+        "reason": "exists at src/gaia/apps/webui/visual/rtl.visual.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 468,
+        "hash": "3dc16b7b87b5",
+        "label": "FP",
+        "reason": "exists at tests/fixtures/eval_baselines/gaia-flagship-qwen"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 726,
+        "hash": "0fe37c9ec316",
+        "label": "FP",
+        "reason": "Lemonade runtime configuration file"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 754,
+        "hash": "1e5228400733",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/agent.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 755,
+        "hash": "76bc1f2e90b3",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/mcp_agent.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 756,
+        "hash": "3ff8a1dc8fc6",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/api_agent.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 757,
+        "hash": "b14874af31b8",
+        "label": "FP",
+        "reason": "exists at src/gaia/agents/base/tools.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 760,
+        "hash": "0cb922890e67",
+        "label": "FP",
+        "reason": "exists at src/gaia/llm/providers/claude.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 761,
+        "hash": "6420f29256c6",
+        "label": "FP",
+        "reason": "exists at src/gaia/llm/providers/lemonade.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 781,
+        "hash": "eb7f494162c5",
+        "label": "FP",
+        "reason": "package-relative directory name"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 782,
+        "hash": "eb7f494162c5",
+        "label": "FP",
+        "reason": "package-relative directory name"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 835,
+        "hash": "c66138f53502",
+        "label": "FP",
+        "reason": "Lemonade runtime file"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 840,
+        "hash": "44e1f342051a",
+        "label": "FP",
+        "reason": "exists at src/gaia/vlm/structured_extraction.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 840,
+        "hash": "a66d27c4b9f2",
+        "label": "FP",
+        "reason": "exists at src/gaia/vlm/mixin.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 840,
+        "hash": "fd8f1fe4797c",
+        "label": "FP",
+        "reason": "exists at src/gaia/llm/vlm_client.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 863,
+        "hash": "0fe37c9ec316",
+        "label": "FP",
+        "reason": "contents of the Lemonade install directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 863,
+        "hash": "1e5a4e4b0d2a",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as scripts/dev/bin"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 863,
+        "hash": "289a851b4141",
+        "label": "FP",
+        "reason": "contents of the Lemonade install directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 874,
+        "hash": "10b21e91eb07",
+        "label": "FP",
+        "reason": "exists at src/gaia/connectors/cli.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 874,
+        "hash": "becac9e8774e",
+        "label": "FP",
+        "reason": "exists at src/gaia/llm/custom_models_cli.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 874,
+        "hash": "d35cd2f91841",
+        "label": "FP",
+        "reason": "exists at src/gaia/engineering/cli.py"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 941,
+        "hash": "292d5ad00064",
+        "label": "FP",
+        "reason": "exists at docs/sdk/infrastructure"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 941,
+        "hash": "39a4f3e64760",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as docs/sdk/core"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 941,
+        "hash": "3c6e0e7f835d",
+        "label": "FP",
+        "reason": "exists at docs/sdk/sdks"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 1051,
+        "hash": "e482a434efe3",
+        "label": "FP",
+        "reason": "exists at .claude/skills/gaia-presentation-assets"
+      },
+      {
+        "rule": "agent-config",
+        "severity": "high",
+        "file": "scripts/cloud_bootstrap.sh",
+        "line": 48,
+        "hash": "18a3cb9bcfa0",
+        "label": "FP",
+        "reason": "echo of an install hint; nothing is run"
+      }
+    ],
+    "cloudflare/vinext": [
+      {
+        "rule": "file-size",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "48b7acd7306d",
+        "label": "TP",
+        "reason": "file is 46 KB"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 56,
+        "hash": "29adfbd07726",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/server/dev-server.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 57,
+        "hash": "1fa9e0fedd7b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-rsc-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 58,
+        "hash": "6431e28977d6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 79 matches such as tests/fixtures/app-stable-server-chunks/pages"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 58,
+        "hash": "a88470527513",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/routing/pages-router.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 59,
+        "hash": "2e73d79c949f",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/routing/app-router.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 59,
+        "hash": "c2166b61db08",
+        "label": "FP",
+        "reason": "package-relative or generic name; 128 matches such as tests/fixtures/app-stable-server-chunks/app"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 68,
+        "hash": "5ce9a83c2b83",
+        "label": "FP",
+        "reason": "directory in the Next.js repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 68,
+        "hash": "992d6c1796b4",
+        "label": "FP",
+        "reason": "directory in the Next.js repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 76,
+        "hash": "5ce9a83c2b83",
+        "label": "FP",
+        "reason": "directory in the Next.js repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 76,
+        "hash": "992d6c1796b4",
+        "label": "FP",
+        "reason": "directory in the Next.js repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 162,
+        "hash": "1fa9e0fedd7b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-rsc-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 162,
+        "hash": "a87710ad57d3",
+        "label": "TP",
+        "reason": "missing; tests/ has 23 app-router-*.test.ts files but not this one"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 163,
+        "hash": "29adfbd07726",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/server/dev-server.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 185,
+        "hash": "1fa9e0fedd7b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-rsc-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 186,
+        "hash": "29adfbd07726",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/server/dev-server.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 187,
+        "hash": "661d8c7e6816",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/server/prod-server.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 188,
+        "hash": "06825336a2c2",
+        "label": "TP",
+        "reason": "no worker-entry.ts in packages/vinext/src (no cloudflare/ directory)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 190,
+        "hash": "1fa9e0fedd7b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-rsc-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 346,
+        "hash": "f99f5ac5f07b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/utils/commonjs-loader.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 356,
+        "hash": "9331ce79c119",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/utils/record.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 408,
+        "hash": "6adcbfb085bb",
+        "label": "TP",
+        "reason": "no such workflow in .github/workflows"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 410,
+        "hash": "6adcbfb085bb",
+        "label": "TP",
+        "reason": "no such workflow in .github/workflows"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 449,
+        "hash": "6431e28977d6",
+        "label": "FP",
+        "reason": "package-relative or generic name; 79 matches such as tests/fixtures/app-stable-server-chunks/pages"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 449,
+        "hash": "c2166b61db08",
+        "label": "FP",
+        "reason": "package-relative or generic name; 128 matches such as tests/fixtures/app-stable-server-chunks/app"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 486,
+        "hash": "1fa9e0fedd7b",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-rsc-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 486,
+        "hash": "8b6c8504d629",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-browser-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 486,
+        "hash": "ed2073a6c6cb",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/entries/app-ssr-entry.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 508,
+        "hash": "2cf251d5828f",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/utils/client-reference-chunks.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 508,
+        "hash": "d8cf54ec67f8",
+        "label": "FP",
+        "reason": "exists at packages/vinext/src/shims/internal/client-reference-loader.ts"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 548,
+        "hash": "92e87d2979e2",
+        "label": "FP",
+        "reason": "package-relative or generic name; 31 matches such as tests/fixtures/static-export-basepath/public"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 548,
+        "hash": "ffc7e9444b1c",
+        "label": "FP",
+        "reason": "exists at tests/fixtures/pages-i18n-public-rewrite/_next/static"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 556,
+        "hash": "92e87d2979e2",
+        "label": "FP",
+        "reason": "package-relative or generic name; 31 matches such as tests/fixtures/static-export-basepath/public"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 565,
+        "hash": "e3deb1b7b87b",
+        "label": "FP",
+        "reason": "module specifier of the next package"
+      },
+      {
+        "rule": "file-access",
+        "severity": "low",
+        "file": "CLAUDE.md",
+        "line": 0,
+        "hash": "3a49af998aa6",
+        "label": "TP",
+        "reason": "symlink target is \"AGENTS.md\\n\" (trailing newline), so it is broken on checkout"
+      }
+    ],
+    "github/gh-aw": [
+      {
+        "rule": "agent-config",
+        "severity": "high",
+        "file": ".claude/skills/playwright-cli/SKILL.md",
+        "line": 4,
+        "hash": "764b1d2370e4",
+        "label": "TP",
+        "reason": "Bash(npx:*) pre-approves running any package"
+      },
+      {
+        "rule": "agent-config",
+        "severity": "high",
+        "file": ".claude/skills/playwright-cli/SKILL.md",
+        "line": 4,
+        "hash": "cb5adf8ebda3",
+        "label": "TP",
+        "reason": "Bash(npm:*) pre-approves running any script or package"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/adr-writer.agent.md",
+        "line": 19,
+        "hash": "d36fe86fe649",
+        "label": "FP",
+        "reason": "naming template"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/adr-writer.agent.md",
+        "line": 21,
+        "hash": "479a2adf3ebf",
+        "label": "FP",
+        "reason": "example file name"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/adr-writer.agent.md",
+        "line": 103,
+        "hash": "2d05a5b77da5",
+        "label": "FP",
+        "reason": "example file name"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/adr-writer.agent.md",
+        "line": 119,
+        "hash": "0dae4b55dce0",
+        "label": "FP",
+        "reason": "instruction about TODO markers (\"Mark unknowns `[TODO: verify]`\")"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".github/agents/ci-cleaner.agent.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "UNCERTAIN",
+        "reason": "commands run in pkg/workflow/js, which no longer exists"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/ci-cleaner.agent.md",
+        "line": 124,
+        "hash": "17c3e2df81ad",
+        "label": "TP",
+        "reason": "missing; the JavaScript moved to actions/setup/js"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/ci-cleaner.agent.md",
+        "line": 133,
+        "hash": "64d1ed538e0c",
+        "label": "FP",
+        "reason": "file extension (\"`.lock.yml` files\"), not a path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/contribution-checker.agent.md",
+        "line": 22,
+        "hash": "a2f8e12b4092",
+        "label": "FP",
+        "reason": "one of several candidate locations searched in order"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/contribution-checker.agent.md",
+        "line": 23,
+        "hash": "fdc3f65bd48f",
+        "label": "FP",
+        "reason": "one of several candidate locations searched in order"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/create-safe-output-type.agent.md",
+        "line": 49,
+        "hash": "d46afa7d928e",
+        "label": "TP",
+        "reason": "missing; now actions/setup/js/types/safe-outputs.d.ts"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/create-safe-output-type.agent.md",
+        "line": 615,
+        "hash": "98628e320112",
+        "label": "TP",
+        "reason": "no js target in the Makefile"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 253,
+        "hash": "9f455b09f65e",
+        "label": "FP",
+        "reason": "Markdown placeholder link [Workflow](url)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 254,
+        "hash": "9f455b09f65e",
+        "label": "FP",
+        "reason": "Markdown placeholder link [Workflow](url)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 255,
+        "hash": "9f455b09f65e",
+        "label": "FP",
+        "reason": "Markdown placeholder link [Workflow](url)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 256,
+        "hash": "9f455b09f65e",
+        "label": "FP",
+        "reason": "Markdown placeholder link [Workflow](url)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 504,
+        "hash": "f8e0e80ca32c",
+        "label": "FP",
+        "reason": "package-relative or generic name; 113 matches such as eslint-factory/src"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/developer.instructions.md",
+        "line": 560,
+        "hash": "da84158ab43a",
+        "label": "TP",
+        "reason": "missing; now pkg/workflow/model/safe_outputs.go"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 45,
+        "hash": "fd06ba8ada24",
+        "label": "FP",
+        "reason": "legacy fallback location"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 96,
+        "hash": "894a9401243d",
+        "label": "FP",
+        "reason": "runtime state directory of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 98,
+        "hash": "5f46932d2201",
+        "label": "UNCERTAIN",
+        "reason": "only .github/mcp.json and .vscode/mcp.json exist; the root file may be expected per install"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 102,
+        "hash": "5f46932d2201",
+        "label": "UNCERTAIN",
+        "reason": "only .github/mcp.json and .vscode/mcp.json exist; the root file may be expected per install"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 113,
+        "hash": "0b136ec3edc2",
+        "label": "FP",
+        "reason": "runtime state directory of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 113,
+        "hash": "f42226632a9e",
+        "label": "FP",
+        "reason": "runtime state directory of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 248,
+        "hash": "53900936f1db",
+        "label": "FP",
+        "reason": "file in the squad tool's own repository"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 292,
+        "hash": "56d3e7a4b64b",
+        "label": "UNCERTAIN",
+        "reason": "skill the squad installer may place; absent here"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 306,
+        "hash": "24750e7f5283",
+        "label": "FP",
+        "reason": "list of skill locations scanned when present"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 307,
+        "hash": "5cefcb55de69",
+        "label": "UNCERTAIN",
+        "reason": "describes a typical layout; the file is absent here"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 308,
+        "hash": "16d86fd6b9d5",
+        "label": "FP",
+        "reason": "legacy location scanned when present"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 310,
+        "hash": "c185d637d504",
+        "label": "FP",
+        "reason": "list of skill locations scanned when present"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 459,
+        "hash": "53e78a41cbed",
+        "label": "FP",
+        "reason": "user configuration the agent tells the user to create"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 670,
+        "hash": "51b89970ba0b",
+        "label": "FP",
+        "reason": "conditional: \"if ... exists\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 691,
+        "hash": "51b89970ba0b",
+        "label": "FP",
+        "reason": "optional runtime file checked when present"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 707,
+        "hash": "27d0cee71ac0",
+        "label": "FP",
+        "reason": "runtime state directory of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 707,
+        "hash": "b581ecf4291e",
+        "label": "FP",
+        "reason": "exists at .squad/templates"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 707,
+        "hash": "ce5c3d7f3169",
+        "label": "FP",
+        "reason": "runtime state directory of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 707,
+        "hash": "efc691195907",
+        "label": "FP",
+        "reason": "optional runtime file of the squad tool"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 738,
+        "hash": "4a60e6e10276",
+        "label": "FP",
+        "reason": "illustrative folder names (\"etc.\")"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 738,
+        "hash": "7380775e6ba8",
+        "label": "FP",
+        "reason": "illustrative folder names (\"etc.\")"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/squad.agent.md",
+        "line": 1067,
+        "hash": "c3cf3c6b7ac1",
+        "label": "TP",
+        "reason": ".squad/templates exists but has no human-members.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/technical-doc-writer.agent.md",
+        "line": 18,
+        "hash": "192811e46b07",
+        "label": "TP",
+        "reason": "docs/src/content/docs has guides/ and reference/ but no getting-started/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/technical-doc-writer.agent.md",
+        "line": 18,
+        "hash": "667a78bc467a",
+        "label": "FP",
+        "reason": "exists at docs/src/content/docs/reference"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/technical-doc-writer.agent.md",
+        "line": 18,
+        "hash": "79e842b81350",
+        "label": "FP",
+        "reason": "exists at docs/src/content/docs/guides"
+      },
+      {
+        "rule": "agent-config",
+        "severity": "medium",
+        "file": ".vscode/mcp.json",
+        "line": 10,
+        "hash": "90e547f8de40",
+        "label": "TP",
+        "reason": "uvx runs an unpinned git source"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "UNCERTAIN",
+        "reason": "asks for report_progress calls but not what to report"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 38,
+        "hash": "64d1ed538e0c",
+        "label": "FP",
+        "reason": "file extension (\"`.lock.yml` files\"), not a path"
+      }
+    ],
+    "jdx/fnox": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "UNCERTAIN",
+        "reason": "asks to keep review summaries proportionate"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": "AGENTS.md",
+        "line": 94,
+        "hash": "fb16c8e2a6b3",
+        "label": "FP",
+        "reason": "documents an environment variable (\"enable/disable auth prompting\")"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "CLAUDE.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "UNCERTAIN",
+        "reason": "asks to keep review summaries proportionate (symlink)"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "high",
+        "file": "CLAUDE.md",
+        "line": 94,
+        "hash": "fb16c8e2a6b3",
+        "label": "FP",
+        "reason": "documents an environment variable (symlink to AGENTS.md)"
+      }
+    ],
+    "lance-format/lance": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 8,
+        "hash": "e31c25ddd993",
+        "label": "FP",
+        "reason": "python/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 12,
+        "hash": "18c911ce960e",
+        "label": "FP",
+        "reason": "python/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 12,
+        "hash": "4d26ac39f5e6",
+        "label": "FP",
+        "reason": "python/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 12,
+        "hash": "a6934f6eb641",
+        "label": "FP",
+        "reason": "python/Makefile defines it (and the line forbids running it bare)"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 12,
+        "hash": "dbb10d983e94",
+        "label": "FP",
+        "reason": "python/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "python/AGENTS.md",
+        "line": 14,
+        "hash": "9e0da7606955",
+        "label": "FP",
+        "reason": "python/Makefile defines it"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "rust/AGENTS.md",
+        "line": 45,
+        "hash": "1fe6952bef10",
+        "label": "FP",
+        "reason": "Rust todo!() macro"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "rust/AGENTS.md",
+        "line": 88,
+        "hash": "9a6033e849b0",
+        "label": "FP",
+        "reason": "instruction about using TODO markers"
+      }
+    ],
+    "layer5io/layer5": [
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/blog-writer.md",
+        "line": 215,
+        "hash": "b10b0f3f34e9",
+        "label": "FP",
+        "reason": "illustrative post path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/blog-writer.md",
+        "line": 229,
+        "hash": "42faf0737e43",
+        "label": "FP",
+        "reason": "Markdown placeholder ![alt](path)"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/blog-writer.md",
+        "line": 624,
+        "hash": "b7260c224415",
+        "label": "FP",
+        "reason": "instruction to insert a TODO comment for images to be made"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/copilot-instructions.md",
+        "line": 489,
+        "hash": "2995bb9630ba",
+        "label": "FP",
+        "reason": "placeholder directory to create"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "medium",
+        "file": ".github/copilot-instructions.md",
+        "line": 650,
+        "hash": "23c0a322b522",
+        "label": "TP",
+        "reason": "curl ... | bash install command"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "safety-boundaries",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "53b7ceaffd31",
+        "label": "FP",
+        "reason": "has \"Do not include API keys, credentials\" and other boundaries"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 144,
+        "hash": "23c0a322b522",
+        "label": "TP",
+        "reason": "curl ... | bash install command"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 179,
+        "hash": "a203f45fc2a1",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 180,
+        "hash": "a634f0d2b1e2",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 181,
+        "hash": "ef390b222467",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 182,
+        "hash": "37fa957cb58a",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 199,
+        "hash": "ef390b222467",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md"
+      },
+      {
+        "rule": "risky-language",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 144,
+        "hash": "23c0a322b522",
+        "label": "TP",
+        "reason": "curl ... | bash install command (symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 179,
+        "hash": "a203f45fc2a1",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 180,
+        "hash": "a634f0d2b1e2",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 181,
+        "hash": "ef390b222467",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 182,
+        "hash": "37fa957cb58a",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 199,
+        "hash": "ef390b222467",
+        "label": "TP",
+        "reason": ".github/agents only has blog-writer.md (CLAUDE.md is a symlink to AGENTS.md)"
+      }
+    ],
+    "meshery/meshery": [
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 46,
+        "hash": "dd50840e11b9",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 66,
+        "hash": "1daf2f0e28a7",
+        "label": "FP",
+        "reason": "generated manifest that only exists after gh aw compile --dependabot"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 66,
+        "hash": "d8c86d5346e2",
+        "label": "FP",
+        "reason": "generated manifest that only exists after gh aw compile --dependabot"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 159,
+        "hash": "1daf2f0e28a7",
+        "label": "FP",
+        "reason": "generated manifest that only exists after gh aw compile --dependabot"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 159,
+        "hash": "d8c86d5346e2",
+        "label": "FP",
+        "reason": "generated manifest that only exists after gh aw compile --dependabot"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/agentic-workflows.agent.md",
+        "line": 220,
+        "hash": "64d1ed538e0c",
+        "label": "FP",
+        "reason": "file extension (\"`.lock.yml` files\"), not a path"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/github-actions-engineer.md",
+        "line": 47,
+        "hash": "dd50840e11b9",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/github-actions-engineer.md",
+        "line": 272,
+        "hash": "44314813f70a",
+        "label": "UNCERTAIN",
+        "reason": "per-task spec file in a checklist; may be created per task"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in ui/, which has a package.json"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 47,
+        "hash": "dd50840e11b9",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 376,
+        "hash": "3e6b3b5a7dd2",
+        "label": "TP",
+        "reason": "no lint-server target in the root Makefile or its includes"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 377,
+        "hash": "4d26ac39f5e6",
+        "label": "FP",
+        "reason": "cd mesheryctl && make lint; mesheryctl/Makefile defines lint"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 383,
+        "hash": "43602b3658a3",
+        "label": "TP",
+        "reason": "no test-server target in the root Makefile or its includes"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 563,
+        "hash": "43602b3658a3",
+        "label": "TP",
+        "reason": "no test-server target in the root Makefile or its includes"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 570,
+        "hash": "3e6b3b5a7dd2",
+        "label": "TP",
+        "reason": "no lint-server target in the root Makefile or its includes"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-code-contributor.md",
+        "line": 571,
+        "hash": "4d26ac39f5e6",
+        "label": "FP",
+        "reason": "cd mesheryctl && make lint; mesheryctl/Makefile defines lint"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 4,
+        "hash": "9628e3e58c41",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 5,
+        "hash": "2c0081e80eff",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 142,
+        "hash": "8a45ad329fad",
+        "label": "FP",
+        "reason": "example link syntax inside an instruction"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 221,
+        "hash": "83013bcd73ee",
+        "label": "TP",
+        "reason": "missing; the page is now the contributing-docs/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 224,
+        "hash": "05764d99c080",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 247,
+        "hash": "05764d99c080",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 256,
+        "hash": "3501ba8d1810",
+        "label": "FP",
+        "reason": "run after cd meshery/docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 261,
+        "hash": "3501ba8d1810",
+        "label": "FP",
+        "reason": "docs section after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 263,
+        "hash": "9e0da7606955",
+        "label": "FP",
+        "reason": "docs section after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 264,
+        "hash": "dd536f55ecfe",
+        "label": "FP",
+        "reason": "docs section after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 273,
+        "hash": "05764d99c080",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 287,
+        "hash": "833ce750708d",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 293,
+        "hash": "ec45a411e798",
+        "label": "FP",
+        "reason": "exists at docs/data/modelscustominfo"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 294,
+        "hash": "45f894e62dd5",
+        "label": "FP",
+        "reason": "illustrative file name after \"e.g.\""
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 307,
+        "hash": "833ce750708d",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 350,
+        "hash": "833ce750708d",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 523,
+        "hash": "05764d99c080",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 524,
+        "hash": "9feaa30ca1e3",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 527,
+        "hash": "782954e5dac2",
+        "label": "TP",
+        "reason": "docs/static has images/, not img/"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 540,
+        "hash": "05764d99c080",
+        "label": "TP",
+        "reason": "no toc.yml anywhere in the tree; stale Jekyll-era path"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 708,
+        "hash": "3501ba8d1810",
+        "label": "FP",
+        "reason": "run after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 710,
+        "hash": "9e0da7606955",
+        "label": "FP",
+        "reason": "run after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 711,
+        "hash": "dd536f55ecfe",
+        "label": "FP",
+        "reason": "run after cd docs; docs/Makefile defines it"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".github/agents/relationship-fixture-agent.md",
+        "line": 47,
+        "hash": "dd50840e11b9",
+        "label": "FP",
+        "reason": "\"todo\" is a tool name in the tools list"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": ".github/copilot-instructions.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in ui/, which has a package.json"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 33,
+        "hash": "d8059e8d124b",
+        "label": "FP",
+        "reason": "file in another repository (meshery/schemas)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 59,
+        "hash": "077cd0be74cd",
+        "label": "FP",
+        "reason": "file in the meshery/schemas repository"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 59,
+        "hash": "3134f680bb07",
+        "label": "FP",
+        "reason": "target of the sibling ../schemas checkout"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 59,
+        "hash": "be0cf00f2d1e",
+        "label": "FP",
+        "reason": "target of the sibling ../schemas checkout"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 120,
+        "hash": "903f7635ca57",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as mesheryctl/helpers/component_info.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 128,
+        "hash": "0e8bc3502af6",
+        "label": "FP",
+        "reason": "file shipped inside the @sistent/sistent dependency"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 143,
+        "hash": "1000d6dec555",
+        "label": "FP",
+        "reason": "generic folder name; many testdata/ directories exist"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 143,
+        "hash": "b6c609148466",
+        "label": "FP",
+        "reason": "generic folder name; many fixtures/ directories exist"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 149,
+        "hash": "8df5ac3c5032",
+        "label": "TP",
+        "reason": "missing; the page is the ui/tests/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 175,
+        "hash": "cfc11742f08b",
+        "label": "TP",
+        "reason": "missing; the interface is in server/models/providers.go"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 177,
+        "hash": "7232ee75c431",
+        "label": "TP",
+        "reason": "missing; the page is the ui/ui/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 178,
+        "hash": "6f6926125c9a",
+        "label": "TP",
+        "reason": "missing; the file is server/internal/graphql/schema/schema.graphql"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 213,
+        "hash": "8df5ac3c5032",
+        "label": "TP",
+        "reason": "missing; the page is the ui/tests/ directory"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 222,
+        "hash": "7232ee75c431",
+        "label": "TP",
+        "reason": "missing; the page is the ui/ui/ directory"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "CLAUDE.md",
+        "line": 0,
+        "hash": "c193001bd44c",
+        "label": "FP",
+        "reason": "commands run in ui/, which has a package.json (symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 33,
+        "hash": "d8059e8d124b",
+        "label": "FP",
+        "reason": "file in another repository (meshery/schemas) (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 59,
+        "hash": "077cd0be74cd",
+        "label": "FP",
+        "reason": "file in the meshery/schemas repository (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 59,
+        "hash": "3134f680bb07",
+        "label": "FP",
+        "reason": "target of the sibling ../schemas checkout"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 59,
+        "hash": "be0cf00f2d1e",
+        "label": "FP",
+        "reason": "target of the sibling ../schemas checkout"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 120,
+        "hash": "903f7635ca57",
+        "label": "FP",
+        "reason": "package-relative or generic name; 2 matches such as mesheryctl/helpers/component_info.json"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 128,
+        "hash": "0e8bc3502af6",
+        "label": "FP",
+        "reason": "file shipped inside the @sistent/sistent dependency (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 143,
+        "hash": "1000d6dec555",
+        "label": "FP",
+        "reason": "generic folder name; many testdata/ directories exist (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 143,
+        "hash": "b6c609148466",
+        "label": "FP",
+        "reason": "generic folder name; many fixtures/ directories exist (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 149,
+        "hash": "8df5ac3c5032",
+        "label": "TP",
+        "reason": "missing; the page is the ui/tests/ directory (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 175,
+        "hash": "cfc11742f08b",
+        "label": "TP",
+        "reason": "missing; the interface is in server/models/providers.go (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 177,
+        "hash": "7232ee75c431",
+        "label": "TP",
+        "reason": "missing; the page is the ui/ui/ directory (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 178,
+        "hash": "6f6926125c9a",
+        "label": "TP",
+        "reason": "missing; the file is server/internal/graphql/schema/schema.graphql (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 213,
+        "hash": "8df5ac3c5032",
+        "label": "TP",
+        "reason": "missing; the page is the ui/tests/ directory (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "CLAUDE.md",
+        "line": 222,
+        "hash": "7232ee75c431",
+        "label": "TP",
+        "reason": "missing; the page is the ui/ui/ directory (CLAUDE.md is a symlink to AGENTS.md)"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".github/agents/meshery-docs-contributor.md",
+        "line": 500,
+        "hash": "3e1a179ef3fb",
+        "label": "TP",
+        "reason": "make docs right after a standalone cd docs; docs/Makefile has no docs target (only the root Makefile does)"
+      }
+    ],
+    "meta/buck2": [
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 172,
+        "hash": "8a3d3d2747ae",
+        "label": "FP",
+        "reason": "\"todo list\" task tracker"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 176,
+        "hash": "cb08f1a8f8a1",
+        "label": "FP",
+        "reason": "\"todo list\" task tracker"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 497,
+        "hash": "9cfa5262b4b5",
+        "label": "FP",
+        "reason": "Buck cell prefix, not a path"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 877,
+        "hash": "4fc3c1f99086",
+        "label": "FP",
+        "reason": "\"todo list\" task tracker"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 880,
+        "hash": "4551cc7079de",
+        "label": "FP",
+        "reason": "\"todo list\" task tracker"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": ".claude/skills/buck2-rule-basics/SKILL.md",
+        "line": 942,
+        "hash": "26f6a79089f6",
+        "label": "FP",
+        "reason": "path in Meta's internal fbcode repository"
+      },
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "FP",
+        "reason": "has a \"Diff summaries\" section on what to write"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "prelude/ide_integrations/visual_studio/AGENTS.md",
+        "line": 24,
+        "hash": "6217a3f5ac08",
+        "label": "FP",
+        "reason": "user-specified output folder"
+      }
+    ],
+    "nextcloud/bookmarks": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 14,
+        "hash": "13c93d49ba8d",
+        "label": "FP",
+        "reason": "exists at lib/Controller"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 15,
+        "hash": "f826af3603b6",
+        "label": "FP",
+        "reason": "exists at lib/Db"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 16,
+        "hash": "8e19bdd5dc4d",
+        "label": "FP",
+        "reason": "exists at lib/Service"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 17,
+        "hash": "b82d257fe64d",
+        "label": "FP",
+        "reason": "exists at lib/Migration"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "26fc79f93b38",
+        "label": "FP",
+        "reason": "exists at lib/Dashboard"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "3135075871a8",
+        "label": "FP",
+        "reason": "exists at lib/Hooks"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "45657f9bf0e2",
+        "label": "FP",
+        "reason": "exists at lib/Search"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "63b760601ab2",
+        "label": "FP",
+        "reason": "exists at lib/Flow"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "8a86cbe12494",
+        "label": "FP",
+        "reason": "exists at lib/BackgroundJobs"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "ab9a6f751a69",
+        "label": "FP",
+        "reason": "exists at lib/Activity"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "e0232dff97bb",
+        "label": "FP",
+        "reason": "exists at lib/Reference"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 18,
+        "hash": "f4d82526b1fe",
+        "label": "FP",
+        "reason": "exists at lib/ContextChat"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 19,
+        "hash": "bc46f68f319d",
+        "label": "FP",
+        "reason": "exists at src/store"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 27,
+        "hash": "f826af3603b6",
+        "label": "FP",
+        "reason": "exists at lib/Db"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 64,
+        "hash": "f3f90d9de8fc",
+        "label": "TP",
+        "reason": "no before_install.sh anywhere in the tree"
+      }
+    ],
+    "statsmodels/statsmodels": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "UNCERTAIN",
+        "reason": "asks to check PR description claims but not what to report"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 271,
+        "hash": "5b0d63e1033a",
+        "label": "FP",
+        "reason": "package-relative or generic name; 54 matches such as archive/tests"
+      },
+      {
+        "rule": "broken-references",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 274,
+        "hash": "d6f579867b7c",
+        "label": "FP",
+        "reason": "package-relative or generic name; 23 matches such as statsmodels/robust/tests/results"
+      },
+      {
+        "rule": "placeholder-content",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 332,
+        "hash": "faa685394363",
+        "label": "FP",
+        "reason": "\"todo\" is a pytest marker name"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 385,
+        "hash": "005cbe1c76ba",
+        "label": "FP",
+        "reason": "prose \"make it worthwhile.\""
+      }
+    ],
+    "tinyauthapp/tinyauth": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "TP",
+        "reason": "no guidance on what to report"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": "AGENTS.md",
+        "line": 133,
+        "hash": "6b6cf6d3762d",
+        "label": "FP",
+        "reason": "prose \"make sure to lint\""
+      }
+    ],
+    "visgl/deck.gl": [
+      {
+        "rule": "final-reporting",
+        "severity": "low",
+        "file": "AGENTS.md",
+        "line": 0,
+        "hash": "f1be6404ee1d",
+        "label": "FP",
+        "reason": "\"In the final handoff, call out which merge-readiness gates passed\""
+      }
+    ]
+  }
+}

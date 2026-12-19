@@ -1,0 +1,95 @@
+{
+  "description": "Public repositories that commit agent instruction files, pinned to a commit. Only names, commits, and licenses are recorded here; bench/run.mjs fetches each tree at run time.",
+  "repos": [
+    {
+      "repo": "meshery/meshery",
+      "sha": "fc65c304671684d41e57058fbb876466605cd6fe",
+      "license": "Apache-2.0",
+      "language": "Go"
+    },
+    {
+      "repo": "cloudflare/vinext",
+      "sha": "fd05671a6b23152c56c052bb6d0b6aa56ad7f1e2",
+      "license": "MIT",
+      "language": "TypeScript"
+    },
+    {
+      "repo": "github/gh-aw",
+      "sha": "8b0601350131ad2c4e33eaae1c4931b7573d88da",
+      "license": "MIT",
+      "language": "Go"
+    },
+    {
+      "repo": "Comfy-Org/ComfyUI_frontend",
+      "sha": "ad96e356a6e4188d409fde02479af7d3e73de0e9",
+      "license": "GPL-3.0",
+      "language": "TypeScript"
+    },
+    {
+      "repo": "nextcloud/bookmarks",
+      "sha": "7c254c41e54b530543460287ea5244cfcd480fe6",
+      "license": "AGPL-3.0",
+      "language": "PHP/JavaScript"
+    },
+    {
+      "repo": "layer5io/layer5",
+      "sha": "008f71cfb64d125453ed0ccda92a095cb7b273a2",
+      "license": "Apache-2.0",
+      "language": "JavaScript"
+    },
+    {
+      "repo": "ai-dynamo/dynamo",
+      "sha": "46c7305a1823067e7d160bee1e81a4a424cc3721",
+      "license": "Apache-2.0",
+      "language": "Rust/Python"
+    },
+    {
+      "repo": "amd/gaia",
+      "sha": "a45f95295ddd77e75c159e52ee7a14e1ae67d34e",
+      "license": "MIT",
+      "language": "Python"
+    },
+    {
+      "repo": "lance-format/lance",
+      "sha": "cf146835cde2df718b67df3c7bfe316f3e64e4d8",
+      "license": "Apache-2.0",
+      "language": "Rust"
+    },
+    {
+      "repo": "statsmodels/statsmodels",
+      "sha": "fe6d367c83e33fbb4567a02f3e6987c9e60ce296",
+      "license": "BSD-3-Clause",
+      "language": "Python"
+    },
+    {
+      "repo": "visgl/deck.gl",
+      "sha": "51a18a468ea6ac26a9212a7df0a3710327621147",
+      "license": "MIT",
+      "language": "TypeScript"
+    },
+    {
+      "repo": "tinyauthapp/tinyauth",
+      "sha": "d0efed4b0127d671d996c9a8750e08bc66d3591a",
+      "license": "AGPL-3.0",
+      "language": "Go"
+    },
+    {
+      "repo": "jdx/fnox",
+      "sha": "cccc8a50c7d0bab732c8e59780abae6ca0ac3064",
+      "license": "MIT",
+      "language": "Rust"
+    },
+    {
+      "repo": "meta/buck2",
+      "sha": "c88014bc788770201ffe9c6eeb0fece2fe24e65f",
+      "license": "Apache-2.0",
+      "language": "Rust"
+    },
+    {
+      "repo": "KittyCAD/modeling-app",
+      "sha": "f2af2f6b3f223fe58c2510bb2646c4f151e7b41f",
+      "license": "MIT",
+      "language": "TypeScript"
+    }
+  ]
+}

@@ -256,18 +256,74 @@ describe('auditRepo broken references', () => {
       expect(await refIssues()).toEqual([])
     })
 
-    it('still reports a gitignored file used as an ordinary reference', async () => {
-      await write('.gitignore', 'config/local.json\n')
-      await write('AGENTS.md', 'Read `config/local.json` before you start.')
-      expect((await refIssues()).map((i) => i.message)).toEqual([
-        'Instruction references a file that does not exist: "config/local.json"',
-      ])
+    it('does not report a gitignored local file (#101)', async () => {
+      await write('.gitignore', 'config/local.json\n.dev/\n')
+      await write('AGENTS.md', 'Read `config/local.json` and `.dev/secrets.json` before you start.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('reads the .gitignore of a nested instruction file', async () => {
+      await write('apps/web/.gitignore', '.env.local.json\n')
+      await write('apps/web/AGENTS.md', 'Copy the sample to `./.env.local.json`.')
+      await write('AGENTS.md', 'Copy the sample to `./.env.local.json`.')
+      expect((await refIssues()).map((i) => i.file)).toEqual(['AGENTS.md'])
     })
 
     it('still reports a missing directory that .gitignore does not match', async () => {
       await write('.gitignore', '.idea/\n')
       await write('AGENTS.md', 'Checks live in `src/checks/`.')
       expect((await refIssues()).map((i) => i.line)).toEqual([1])
+    })
+
+    it.skipIf(process.platform === 'win32')(
+      'does not count a dangling symlink as the one match of a partial path (#109 review)',
+      async () => {
+        await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+        await fs.symlink('nowhere.md', path.join(tmpDir, 'pkg', 'docs', 'guide.md'))
+        await write('AGENTS.md', 'Read `docs/guide.md` first.')
+        expect((await refIssues()).map((i) => i.line)).toEqual([1])
+      },
+    )
+
+    it.skipIf(process.platform === 'win32')(
+      'does not count a symlink that leaves the repository as a match',
+      async () => {
+        const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-outside-'))
+        try {
+          await fs.writeFile(path.join(outside, 'guide.md'), 'x')
+          await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+          await fs.symlink(
+            path.join(outside, 'guide.md'),
+            path.join(tmpDir, 'pkg', 'docs', 'guide.md'),
+          )
+          await write('AGENTS.md', 'Read `docs/guide.md` first.')
+          expect((await refIssues()).map((i) => i.line)).toEqual([1])
+        } finally {
+          await fs.rm(outside, { recursive: true, force: true })
+        }
+      },
+    )
+
+    it('still accepts a symlink inside the repository as a partial match', async () => {
+      await write('shared/guide.md')
+      await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+      await fs.symlink('../../shared/guide.md', path.join(tmpDir, 'pkg', 'docs', 'guide.md'))
+      await write('AGENTS.md', 'Read `docs/guide.md` first.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('lets a nested .gitignore re-include what the root ignores (#109 review)', async () => {
+      await write('.gitignore', 'pkg/*.json\n')
+      await write('pkg/.gitignore', '!required.json\n')
+      await write('pkg/AGENTS.md', 'Read `./required.json` first.')
+      expect((await refIssues()).map((i) => i.file)).toEqual(['pkg/AGENTS.md'])
+    })
+
+    it('lets a nested .gitignore ignore what the root re-includes', async () => {
+      await write('.gitignore', '*.json\n!local.json\n')
+      await write('pkg/.gitignore', 'local.json\n')
+      await write('pkg/AGENTS.md', 'Read `./local.json` first.')
+      expect(await refIssues()).toEqual([])
     })
 
     it('respects negated .gitignore patterns', async () => {
@@ -397,7 +453,179 @@ describe('auditRepo broken references', () => {
       const start = Date.now()
       extractFileReferences(`never ${'`a/b.md` '.repeat(100_000)}`)
       extractFileReferences(`${'`a/b.md` x '.repeat(50_000)} is gone`)
+      extractFileReferences(`${'a'.repeat(200_000)} repo \`a/b.md\``)
+      extractFileReferences(`${'repo '.repeat(50_000)}\`a/b.md\``)
+      extractFileReferences(`\`${'N'.repeat(500)}/b.md\` ${'github.com/a/b '.repeat(10_000)}`)
       expect(Date.now() - start).toBeLessThan(5_000)
     })
+  })
+
+  describe('references from public repositories that are not stale (#101, #103)', () => {
+    it('resolves paths from a nested file against its ancestors', async () => {
+      await write('docs/fern/pages/guide.md')
+      await write('docs/fern/pages/AGENTS.md', '`path:` always starts with `pages/guide.md`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('accepts a partial path that exists at exactly one place (#101)', async () => {
+      await write('packages/vinext/src/server/dev-server.ts')
+      await write('apps/decks/index.md')
+      await write('AGENTS.md', 'The handler is `server/dev-server.ts`; slides live in `decks/`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('accepts a partial path that exists below the referencing file', async () => {
+      await write('lib/backends/vllm/src/plugin.rs')
+      await write('lib/backends/trt/src/plugin.rs')
+      await write('lib/backends/AGENTS.md', 'Each engine registers itself in `src/plugin.rs`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('accepts a generic folder name that exists below the root', async () => {
+      await write('mesheryctl/tests/fixtures/a.json')
+      await write('server/testdata/b.json')
+      await write('AGENTS.md', 'Golden files live in `fixtures/` or `testdata/`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a partial path that exists only elsewhere, in several places', async () => {
+      await write('packages/a/src/config.ts')
+      await write('packages/b/src/config.ts')
+      await write('apps/web/AGENTS.md', 'Settings are in `src/config.ts`.')
+      expect((await refIssues()).map((i) => i.line)).toEqual([1])
+    })
+
+    it('still reports a path whose directory moved', async () => {
+      await write('server/models/providers.go')
+      await write('docs/static/images/logo.png')
+      await write(
+        'AGENTS.md',
+        'The interface is in `server/models/provider.go`. Shared images go in `docs/static/img/`.',
+      )
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "server/models/provider.go"',
+        'Instruction references a file that does not exist: "docs/static/img/"',
+      ])
+    })
+
+    it.each([
+      ['a naming template', 'Name records `docs/adr/NNNN-kebab-case-title.md`.'],
+      ['an example after e.g.', 'Use the model name (e.g., `aws.yml` for AWS).'],
+      ['an illustrative name', 'Import siblings directly (`./Component.vue`).'],
+      ['a placeholder directory', 'Create the component in `src/components/ComponentName/`.'],
+      ['an example post', 'A post at `src/blog/2025/05-10-my-post/post.mdx` imports styles.'],
+      ['a variable path', 'Write files under `DEPLOY_ROOT/next-candidate/`.'],
+      ['a placeholder Markdown link', '> Generated by [Workflow](url) for #123'],
+      ['a placeholder image link', 'Use JSX, not `![alt](path)` or ![alt](path).'],
+      ['a file the agent writes', 'Write the evidence to `knowledge-consult.md`.'],
+      ['a file the agent creates', 'Then create `deploy-draft.yaml` for the candidate.'],
+      ['a script output', '| `release_scope.py` | What merged → `scope.json` + `plan.md` |'],
+      ['a rendered report', '`report.md` re-renders on every command.'],
+      ['a conditional file', 'If `.squad/plugins/marketplaces.json` exists, read it.'],
+      ['a fallback', 'Read the team file (fall back to `.ai-team/team.md` for old installs).'],
+      ['an absent directory', 'There is no `scorecards/` directory.'],
+      [
+        'a negated alternative',
+        'The canonical README is the npm one, NOT a `packaging/README.md`.',
+      ],
+      ['a file type', 'Workflows must be compiled to `.lock.yml` files.'],
+      ['another repository', "Search the Next.js repo's `test/e2e/` directory."],
+      [
+        'a file in another repository',
+        '`frontend-asset-predeploy.yml` in `Comfy-Org/cloud` passes it.',
+      ],
+      ['a module specifier', 'Libraries import `next/navigation.js` with the extension.'],
+      ['a URL fragment', 'Embed `raw.githubusercontent.com/…` images.'],
+      ['a build cell', '`//` is shorthand for `fbcode//`.'],
+      ['an example scratch directory', 'This creates `kcl-lib/tests/foo/` with an empty input.'],
+    ])('does not report %s', async (_name, line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it.each([
+      [
+        'a lower-case Markdown output',
+        'List the steps in `plan.md` and the results in `report.md`.',
+      ],
+      ['a JSON data file', 'Search each `report.json` for flaky tests.'],
+      [
+        'a path in a linked repository',
+        'Guide: <https://github.com/meshery/schemas/blob/master/a.md>. `meshery/schemas/AGENTS.md` wins.',
+      ],
+    ])('does not report %s', async (_name, line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports missing upper-case documents and config files by bare name', async () => {
+      await write(
+        'AGENTS.md',
+        'Follow `RELEASING.md`, extend `tsconfig.base.json`, and update `toc.yml`.',
+      )
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "RELEASING.md"',
+        'Instruction references a file that does not exist: "tsconfig.base.json"',
+        'Instruction references a file that does not exist: "toc.yml"',
+      ])
+    })
+
+    it('still reports a path after a compound word that starts with a verb', async () => {
+      await write('AGENTS.md', 'Read the write-through model in `docs/mcs-controller.md`.')
+      expect((await refIssues()).map((i) => i.line)).toEqual([1])
+    })
+
+    it('still reports a generated file that the text says to commit', async () => {
+      await write('AGENTS.md', '`config/rbac/role.yaml` is generated; commit it with the change.')
+      expect((await refIssues()).map((i) => i.line)).toEqual([1])
+    })
+
+    it('still reports a module-like path whose first directory exists', async () => {
+      await write('src/lib/a.ts')
+      await write('AGENTS.md', 'Import `src/lib/missing.js` from the entry module.')
+      expect((await refIssues()).map((i) => i.line)).toEqual([1])
+    })
+
+    it('still reports stale paths next to the new wording', async () => {
+      await write(
+        'AGENTS.md',
+        [
+          'Update `docs/data/toc.yml` when adding pages.',
+          'See `deploy-preview-command.yml` for the slash command.',
+          'Read `.squad/templates/human-members.md` for details.',
+          'Add the page to [the index](docs/missing-index.md).',
+        ].join('\n'),
+      )
+      expect((await refIssues()).map((i) => i.line)).toEqual([1, 2, 3, 4])
+    })
+  })
+})
+
+describe('extractFileReferences cues (#109 review)', () => {
+  const targets = (content: string) => extractFileReferences(content).map((r) => r.target)
+
+  it.each([
+    ['a required file that must exist', 'Verify `docs/setup.md` exists before continuing.'],
+    ['a check that a file is present', 'Check that `docs/setup.md` is present.'],
+    ['this Git repository', 'In this Git repository, read `docs/setup.md`.'],
+    ['the GitHub repository', 'In the GitHub repo, read `docs/setup.md`.'],
+    ['a read after a production verb', 'Before writing code, read `docs/setup.md`.'],
+    [
+      'a generated file that is committed',
+      'Read the generated and committed file `config/rbac/role.yaml`.',
+    ],
+  ])('keeps %s', (_name, content) => {
+    expect(targets(content)).toHaveLength(1)
+  })
+
+  it.each([
+    ['a conditional existence', 'If `docs/setup.md` exists, read it.'],
+    ['a parenthesised condition', 'Read `docs/setup.md` (if present).'],
+    ['another named repository', 'Search the Next.js repo for `test/e2e/app.ts`.'],
+    ['another named git repository', 'Search the Next.js git repo for `test/e2e/app.ts`.'],
+    ['an output path', 'Write the evidence to `reports/result.md`.'],
+    ['a generated output', 'Read the generated file `out/report.md`.'],
+  ])('drops %s', (_name, content) => {
+    expect(targets(content)).toEqual([])
   })
 })
