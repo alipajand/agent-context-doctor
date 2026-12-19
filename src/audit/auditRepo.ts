@@ -157,6 +157,7 @@ async function isGitignored(
  * (`server/dev-server.ts` for `packages/vinext/src/server/dev-server.ts`).
  */
 async function existsBelow(
+  repoPath: string,
   context: ReferenceContext,
   filePath: string,
   target: string,
@@ -165,8 +166,14 @@ async function existsBelow(
   if (suffix === '' || suffix.split('/').some((segment) => segment === '..' || segment === '.')) {
     return false
   }
-  const matches = await context.paths.withSuffix(suffix, target.endsWith('/'))
-  if (matches.length > 0 && !suffix.includes('/')) return true
+  // A listed link may dangle or leave the repository, so each match is
+  // confirmed the way an exact path is.
+  const listed = await context.paths.withSuffix(suffix, target.endsWith('/'))
+  const matches: string[] = []
+  for (const match of listed) {
+    if (await context.existsInside(path.resolve(repoPath, match))) matches.push(match)
+    if (!suffix.includes('/') && matches.length > 0) return true
+  }
   // "Exactly one place" needs the whole tree; a cut-off index cannot show it.
   if (matches.length === 1 && (await context.paths.complete())) return true
   const dir = path.posix.dirname(toPosix(filePath))
@@ -222,7 +229,7 @@ async function findMissingReferences(
     }
     if (ignored) continue
     if (bare && (await context.paths.hasName(target))) continue
-    if (!bare && (await existsBelow(context, filePath, target))) continue
+    if (!bare && (await existsBelow(repoPath, context, filePath, target))) continue
     if (
       moduleLike &&
       (await context.paths.complete()) &&

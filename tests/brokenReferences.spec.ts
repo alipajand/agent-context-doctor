@@ -275,6 +275,43 @@ describe('auditRepo broken references', () => {
       expect((await refIssues()).map((i) => i.line)).toEqual([1])
     })
 
+    it.skipIf(process.platform === 'win32')(
+      'does not count a dangling symlink as the one match of a partial path (#109 review)',
+      async () => {
+        await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+        await fs.symlink('nowhere.md', path.join(tmpDir, 'pkg', 'docs', 'guide.md'))
+        await write('AGENTS.md', 'Read `docs/guide.md` first.')
+        expect((await refIssues()).map((i) => i.line)).toEqual([1])
+      },
+    )
+
+    it.skipIf(process.platform === 'win32')(
+      'does not count a symlink that leaves the repository as a match',
+      async () => {
+        const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-outside-'))
+        try {
+          await fs.writeFile(path.join(outside, 'guide.md'), 'x')
+          await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+          await fs.symlink(
+            path.join(outside, 'guide.md'),
+            path.join(tmpDir, 'pkg', 'docs', 'guide.md'),
+          )
+          await write('AGENTS.md', 'Read `docs/guide.md` first.')
+          expect((await refIssues()).map((i) => i.line)).toEqual([1])
+        } finally {
+          await fs.rm(outside, { recursive: true, force: true })
+        }
+      },
+    )
+
+    it('still accepts a symlink inside the repository as a partial match', async () => {
+      await write('shared/guide.md')
+      await fs.mkdir(path.join(tmpDir, 'pkg', 'docs'), { recursive: true })
+      await fs.symlink('../../shared/guide.md', path.join(tmpDir, 'pkg', 'docs', 'guide.md'))
+      await write('AGENTS.md', 'Read `docs/guide.md` first.')
+      expect(await refIssues()).toEqual([])
+    })
+
     it('lets a nested .gitignore re-include what the root ignores (#109 review)', async () => {
       await write('.gitignore', 'pkg/*.json\n')
       await write('pkg/.gitignore', '!required.json\n')
