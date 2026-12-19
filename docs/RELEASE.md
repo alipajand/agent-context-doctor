@@ -1,143 +1,76 @@
-# Release Checklist
+# Releasing
 
-Use this document every time you publish a new version of `agent-context-doctor` to npm.
+The npm package is `@alipajand/agent-context-doctor`. The unscoped `agent-context-doctor` on npm is
+an unrelated project: never publish to it or tell users to install it.
 
-> **Package name.** The unscoped npm name `agent-context-doctor` is owned by an unrelated publisher, so it cannot be used for this project. Before the first publish, set `name` in `package.json` to a scope you control (for example `@alipajand/agent-context-doctor`) and update the install instructions in `README.md`. The commands below use `<package>` for that name.
+## Steps
 
----
+1. Open a release pull request that sets `version` in `package.json` and `VERSION` in
+   `src/version.ts`, and moves the `[Unreleased]` changelog entries under the new version. Merge it
+   after CI passes. CI packs the package and runs `scripts/smoke-pack.mjs` on Linux, macOS, and
+   Windows with Node 22 and 24.
+2. Tag the merge commit with the full version and push only that tag. Never move or re-create a
+   version tag.
 
-## Prerequisites
+   ```bash
+   git tag -s v1.1.0 -m "agent-context-doctor 1.1.0" <merge-commit>
+   git push origin v1.1.0
+   ```
 
-- npm account with 2FA enabled and publish rights to `<package>`
-- `pnpm` installed globally
-- Clean `main` branch with all CI checks green
-- No uncommitted local changes
+3. Publish a GitHub release for the tag, with the changelog section as its notes.
+   `.github/workflows/publish.yml` then checks that the tag is on `main`, runs every check, packs
+   and smoke-tests the package, and uploads the tarball. After the `npm` environment's approval,
+   the `publish` job, which runs no project code, checks the tarball's hash, publishes it with
+   provenance, and checks that the registry's integrity hash matches it.
+4. Check the published package from a clean directory:
 
----
+   ```bash
+   npx --yes @alipajand/agent-context-doctor@1.1.0 --version
+   npm audit signatures
+   ```
 
-## Step-by-step
+5. Update the install instructions in `README.md` (pinned commit SHA and versions) in a follow-up
+   pull request, only after step 4 passes.
 
-### 1. Verify clean git status
+## One-time setup (repository owner)
 
-```bash
-git status
-```
+These are repository and npm settings, so they are not in this repository's files. Do them before
+the first release.
 
-Expected: `nothing to commit, working tree clean`.  
-If not clean, commit or stash all changes before proceeding.
+1. **`npm` environment.** Under **Settings → Environments**, create `npm`. Under **Deployment
+   branches and tags**, choose "Selected branches and tags" and add the tag rule `v*`. Add yourself
+   as a required reviewer, so each publish waits for an approval. The `publish` job is the only job
+   that uses this environment and the only one that can get an OIDC token.
+2. **Tag ruleset.** Under **Settings → Rules → Rulesets**, add a tag ruleset for `v*` that
+   restricts creation, update, and deletion to the owner. The workflow also refuses a tag whose
+   commit is not on `main`.
+3. **First publish.** npm only allows trusted publishing for a package that already exists, so the
+   first version needs either:
+   - An `NPM_TOKEN` secret on the `npm` environment (a granular token that can publish
+     `@alipajand/agent-context-doctor`). Publish the release, approve the deployment, then delete
+     the secret and revoke the token.
+   - Or a publish by the owner from a clean checkout of the tag: `pnpm install --frozen-lockfile`,
+     `pnpm build`, `node scripts/smoke-pack.mjs`, then `npm publish --access public`.
+4. **Trusted publishing.** On npmjs.com, open the package's **Settings → Trusted publishing**,
+   choose GitHub Actions, and enter owner `alipajand`, repository `agent-context-doctor`, workflow
+   `publish.yml`, and environment `npm`. Then, under **Publishing access**, choose "Require
+   two-factor authentication and disallow tokens". Later releases need no token.
 
-### 2. Pull the latest main
-
-```bash
-git checkout main
-git pull origin main
-```
-
-### 3. Run full quality checks
-
-```bash
-pnpm format:check
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm build
-```
-
-All five must exit 0. Fix any failures before continuing.
-
-### 4. Smoke-test the built binary
-
-```bash
-node dist/cli.js --version
-node dist/cli.js audit --help
-node dist/cli.js audit examples/good-context
-```
-
-Confirm:
-- `--version` prints the expected semver string.
-- `audit --help` shows the help text without errors.
-- `audit examples/good-context` exits 0 with a clean result.
-
-### 5. Inspect the pack contents
-
-```bash
-pnpm pack && tar -tzf *.tgz && rm *.tgz
-```
-
-Verify the tarball only includes:
-- `dist/` — compiled JavaScript and type declarations
-- `README.md`
-- `LICENSE`
-- `SECURITY.md`
-- `package.json`
-
-If unexpected files appear (source files, test fixtures, node_modules), update the `files` field in `package.json`.
-
-### 6. Bump the version
-
-Choose the appropriate semver bump:
-
-| Change type | Command |
-|-------------|---------|
-| Bug fix | `npm version patch` |
-| New feature (backward-compatible) | `npm version minor` |
-| Breaking change | `npm version major` |
-
-`npm version` automatically commits and tags. Do not bump manually.
-
-### 7. Push the version commit and tag
-
-```bash
-git push origin main
-git push origin --tags
-```
-
-Wait for CI to pass on the new commit before publishing.
-
-### 8. Publish to npm
-
-```bash
-npm publish --access public
-```
-
-npm will prompt for your 2FA code. Enter it to complete the publish.
-
-> **Do not use `--no-verify` or skip 2FA.** If publish fails, debug before retrying.
-
-### 9. Confirm the release
-
-```bash
-npm view <package> version
-npx --package=<package> acd --version
-```
-
-Both should show the version you just published.
-
-### 10. Create a GitHub release
-
-- Go to the [releases page](https://github.com/alipajand/agent-context-doctor/releases).
-- Draft a new release from the tag created in step 6.
-- Copy the relevant section from `CHANGELOG.md` into the release notes.
-- Publish the release.
-
----
+To retry a failed publish after fixing access, run the workflow by hand on the tag:
+`gh workflow run publish.yml --ref v1.1.0`.
 
 ## Rollback
 
-If the published version is broken:
+If a published version is broken, deprecate it rather than unpublishing (unpublish only for
+secrets or malware):
 
 ```bash
-npm deprecate <package>@<bad-version> "Broken release, use <previous-version> instead"
+npm deprecate @alipajand/agent-context-doctor@<bad-version> "Broken release, use <good-version>"
 ```
-
-Do **not** unpublish unless the release contains secrets or malware. Use deprecation instead.
-
----
 
 ## Version policy
 
-This project follows [Semantic Versioning](https://semver.org/).
-
 - **Patch**: bug fixes, documentation updates, new tests.
 - **Minor**: new checks, new CLI flags, new optional fields on `AuditResult`.
-- **Major**: breaking changes to `AuditResult` JSON shape, renaming commands (`audit`, `list`), removing existing fields, or changing `.acdrc` schema in a backward-incompatible way.
+- **Major**: breaking changes to the `AuditResult` JSON shape, renamed commands (`audit`, `list`),
+  removed fields, or a backward-incompatible `.acdrc` schema change.

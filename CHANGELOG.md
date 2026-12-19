@@ -8,6 +8,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Changed
+
+- The npm package name is `@alipajand/agent-context-doctor`. The unscoped `agent-context-doctor` on npm belongs to an unrelated project. The `acd` command and the library API are unchanged. `.github/workflows/publish.yml` publishes a GitHub release to npm with provenance, from the tarball it tested. CI also packs the package and installs it with npm and pnpm on Linux, macOS, and Windows.
+
 ### Added
 
 - `command-alignment` reports installs and script runs for a package manager the repository does not use, such as `yarn install` and `yarn test` when `package.json` declares `"packageManager": "pnpm@9.12.0"` and the only lockfile is `pnpm-lock.yaml`. The expected manager comes from `packageManager` and the root lockfiles; nothing is reported when they are missing or disagree, for nested projects with their own lockfile, for global installs, registry and one-off commands, or when the command is negated or offered as an alternative. One medium issue per file and manager ([#63](https://github.com/alipajand/agent-context-doctor/issues/63)).
