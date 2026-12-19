@@ -371,13 +371,9 @@ const SCRIPT_TOKEN =
  * `"$CLAUDE_PROJECT_DIR"/.claude/hooks/format.sh`, so their contents can be
  * checked too. Absolute and home paths are left out.
  */
-export function referencedScripts(
-  settings: Record<string, unknown>,
-  include: (source: string) => boolean = () => true,
-): string[] {
+export function referencedScripts(settings: Record<string, unknown>): string[] {
   const scripts = new Set<string>()
-  for (const { source, command } of settingsCommands(settings)) {
-    if (!include(source)) continue
+  for (const { command } of settingsCommands(settings)) {
     for (const match of command.matchAll(SCRIPT_TOKEN)) {
       const before = command.slice(0, match.index)
       if (/(?:^|[\s"'=])(?:\/|~)$/.test(before) || /(?:~|\$HOME)\/?$/.test(before)) continue

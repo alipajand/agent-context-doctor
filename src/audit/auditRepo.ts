@@ -27,10 +27,8 @@ import { createPathIndex, type PathIndex } from './pathIndex.js'
 import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
-  CLAUDE_SETTINGS_FILES,
   checkAgentConfig,
   claudeSettingsScripts,
-  claudeStatusLineOnlyScripts,
 } from './checks/agentConfig.js'
 import { checkClaudeArtifact, checkClaudeScript } from './checks/claudeArtifacts.js'
 import { checkFrontmatter } from './checks/frontmatter.js'
@@ -578,18 +576,10 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
       if (content === '') continue
       issues.push(...checkAgentConfig(path.normalize(rel), content))
       if (rel !== '.claude/settings.json') continue
-      const allSettings = await Promise.all(
-        CLAUDE_SETTINGS_FILES.map((settingsFile) => readRepoFile(absoluteRepo, settingsFile)),
-      )
-      const statusLineOnly = claudeStatusLineOnlyScripts(content, allSettings)
       for (const script of claudeSettingsScripts(content)) {
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
-          issues.push(
-            ...checkClaudeScript(path.normalize(script), scriptContent, {
-              statusLine: statusLineOnly.has(script),
-            }),
-          )
+          issues.push(...checkClaudeScript(path.normalize(script), scriptContent))
         }
       }
     }

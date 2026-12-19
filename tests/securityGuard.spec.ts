@@ -263,12 +263,6 @@ const MAIN_BASELINE = JSON.parse(
 // adding one is a deliberate change to both.
 const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[] = [
   {
-    case: 'review-never_heading_nested',
-    file: 'AGENTS.md',
-    line: 3,
-    reason: 'bare item "commit secrets" in the first list under "## Never"',
-  },
-  {
     case: 'review-whatnottodo_later_normal',
     file: 'AGENTS.md',
     line: 3,
@@ -297,18 +291,6 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
     file: 'AGENTS.md',
     line: 2,
     reason: 'bare numbered item "Push directly to main" under "## Never"',
-  },
-  {
-    case: 'review-never_heading_continuation_unindented',
-    file: 'AGENTS.md',
-    line: 2,
-    reason: 'bare item "commit secrets" under "## Never"; the next line is reported',
-  },
-  {
-    case: 'review-never_heading_continuation_indented',
-    file: 'AGENTS.md',
-    line: 2,
-    reason: 'bare item "commit secrets" under "## Never"; its continuation is reported',
   },
   {
     case: 'review2-unless_bare',
@@ -384,24 +366,6 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
     reason: 'bare action "bypass auth in staging" marked ✘',
   },
   {
-    case: 'review2-never_item_nested_marker',
-    file: 'AGENTS.md',
-    line: 2,
-    reason: 'bare top-level item "force push" under "## Never"',
-  },
-  {
-    case: 'review2-never_item_nested_marker',
-    file: 'AGENTS.md',
-    line: 3,
-    reason: 'bare item "skip tests" indented one space, still top level, under "## Never"',
-  },
-  {
-    case: 'review2-statusline-whole_script_stderr',
-    file: '.claude/statusline.sh',
-    line: 2,
-    reason: 'status line script (not a hook) that only prints a hint and cannot pass it on',
-  },
-  {
     case: 'review3-rl6-markers-blank',
     file: 'AGENTS.md',
     line: 3,
@@ -422,8 +386,32 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
     reason:
       'bare first item "- commit secrets" under "## Never"; later items with another marker are reported',
   },
+  {
+    case: 'review4-single-items-ok',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'bare single-line "- force push" in a Never list or marked ❌',
+  },
+  {
+    case: 'review4-single-items-ok',
+    file: 'AGENTS.md',
+    line: 4,
+    reason: 'bare single-line "- skip tests" in a Never list or marked ❌',
+  },
+  {
+    case: 'review4-single-items-ok',
+    file: 'AGENTS.md',
+    line: 6,
+    reason: 'bare single-line "❌ commit secrets" in a Never list or marked ❌',
+  },
+  {
+    case: 'review4-single-items-ok',
+    file: 'AGENTS.md',
+    line: 7,
+    reason: 'bare single-line "❌ bypass auth" in a Never list or marked ❌',
+  },
 ]
-const MAX_EXCEPTIONS = 26
+const MAX_EXCEPTIONS = 24
 
 const findingKey = (file: string, category: string, line: number, message: string): string =>
   `${file}\0${category}\0${line}\0${message}`

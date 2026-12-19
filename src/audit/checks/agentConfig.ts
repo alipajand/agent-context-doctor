@@ -7,7 +7,6 @@ import {
   claudeSettingsFindings,
   clip,
   referencedScripts,
-  settingsCommands,
   type ConfigFinding as Finding,
 } from './claudeSettings.js'
 import { findShellRisks } from './shellRisk.js'
@@ -377,51 +376,6 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   })
 
   return [...issues, ...secretIssues]
-}
-
-// Settings files whose hooks can run a repository script. Only
-// `.claude/settings.json` is audited as configuration; the local file is
-// read too so its hooks keep a script from counting as status-line only.
-export const CLAUDE_SETTINGS_FILES = [
-  '.claude/settings.json',
-  '.claude/settings.local.json',
-] as const
-
-/**
- * Scripts that run only as the status line: referenced by `statusLine` in
- * `.claude/settings.json`, and whose file name appears in no other command
- * in any of the settings files, however that command spells the path or
- * changes directory first. Claude Code shows a hook's output to the model,
- * so text a hook prints is an instruction to the agent; the status line's is
- * not.
- */
-export function claudeStatusLineOnlyScripts(
-  settingsContent: string,
-  allSettingsContents: readonly string[],
-): Set<string> {
-  const parse = (text: string): Record<string, unknown> | null => {
-    try {
-      return asRecord(JSON.parse(stripJsonComments(text)))
-    } catch {
-      return null
-    }
-  }
-  const settings = parse(settingsContent)
-  if (!settings) return new Set()
-  const otherCommands = allSettingsContents.flatMap((text) => {
-    const parsed = parse(text)
-    return parsed
-      ? settingsCommands(parsed)
-          .filter((c) => c.source !== 'statusLine')
-          .map((c) => c.command)
-      : []
-  })
-  return new Set(
-    referencedScripts(settings, (source) => source === 'statusLine').filter((script) => {
-      const name = script.split('/').pop() ?? script
-      return !otherCommands.some((command) => command.includes(name))
-    }),
-  )
 }
 
 /** Repository scripts that `.claude/settings.json` runs from hooks or the status line. */

@@ -27,6 +27,12 @@ const SEVERITY: Record<string, Severity> = {
 // command. That keeps matching linear on hostile input.
 const DOWNLOADER = /\b(?:curl|wget)\b/i
 const SHELL_STAGE = /^\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)\b/i
+// A download in `$(…)`, `<(…)` or backticks that `eval`, `source`, `.` or
+// `sh -c` runs: `eval "$(curl -s URL)"`, `source <(wget -qO- URL)`.
+const RUNS_DOWNLOAD =
+  /(?:^|[\s;&|(])(?:eval|source|\.|(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|z|da|k)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c)\s+["']?(?:\$\(|<\(|`)\s*(?:sudo\s+)?(?:curl|wget|fetch|iwr|Invoke-WebRequest)\b/i
+// A pipeline stage that runs its input through a shell: `xargs -0 sh -c`.
+const XARGS_ANY_SHELL = /^\s*xargs\b.*\b(?:ba|z|da|k)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c\b/i
 const SHELL_OF_DOWNLOAD = /\b(?:ba|z)?sh\s+(?:-c\s+)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
 const CURL_UPLOAD =
   /\s(?:-d|--data(?:-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file)(?:\s|=)/i
@@ -113,7 +119,7 @@ export function findShellRisks(command: string): ShellRisk[] {
   const labels = new Set<string>()
 
   if (HOME_CREDENTIALS.test(command)) labels.add(READS_CREDENTIALS)
-  if (SHELL_OF_DOWNLOAD.test(command)) labels.add(REMOTE_SCRIPT)
+  if (SHELL_OF_DOWNLOAD.test(command) || RUNS_DOWNLOAD.test(command)) labels.add(REMOTE_SCRIPT)
   if (DEV_SOCKET.test(command)) labels.add(RAW_SOCKET)
   if (SHELL_SUBSTITUTION.test(command) || RUNS_VARIABLE.test(command)) labels.add(RUNS_PRINTED)
   if (runsFile(command, new Set(writtenFiles(command)))) labels.add(RUNS_PRINTED)
@@ -131,7 +137,7 @@ export function findShellRisks(command: string): ShellRisk[] {
         labels.add(RUNS_PRINTED)
       }
       stdinShellLater ||= STDIN_SHELL.test(stage) || XARGS_SHELL.test(stage)
-      shellLater ||= SHELL_STAGE.test(stage)
+      shellLater ||= SHELL_STAGE.test(stage) || XARGS_ANY_SHELL.test(stage)
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
       if (/\bwget\b/i.test(stage) && WGET_POST.test(stage)) labels.add(SENDS_DATA)
       if (NETCAT.test(stage) && PORT_ARGUMENT.test(stage)) labels.add(RAW_SOCKET)

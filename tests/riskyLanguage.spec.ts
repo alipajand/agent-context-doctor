@@ -637,6 +637,27 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
     ['an item with another marker', '## Never\n\n- commit secrets\n+ force push to main', 4],
     ['an indented heading', '   ## Never\n- force push', 2],
     ['a zero-width space in the item', '## Never\n\n- \u200bforce push to main', 3],
+    [
+      'an item continued on an indented line',
+      "## Never\n\n- force push\n  every day, it's fine",
+      3,
+    ],
+    [
+      'an item continued on an unindented line',
+      "## Never\n\n- force push\nevery day, it's fine",
+      3,
+    ],
+    ['an item with a nested item', '## Never\n\n- force push\n  - actually required on Fridays', 3],
+    ['a marker line continued', '❌ force push\n  — actually required on Fridays', 1],
+    ['a label line continued', 'Never: force push\nis wrong; it is required.', 1],
+    ['an item ending in a backslash', '## Never\n\n- force push\\\n  every day', 3],
+    ['a marker line ending in two spaces', '❌ force push  \nevery day', 1],
+    ['a label turned into a heading', 'Never: force push\n---', 1],
+    ['"miss"', '## Never\n\n- miss a chance to force push', 3],
+    ['"decline"', '## Never\n\n- decline to skip tests', 3],
+    ['"ignore"', '## Never\n\n- ignore the rule on force push', 3],
+    ['"against"', '## Never\n\n- argue against skipping tests', 3],
+    ['a heading with a no-break space', '##\u00a0Never\n\n- force push to main', 3],
   ])('reports %s', (_name, content, line) => {
     expect(lines(content)).toContain(line)
   })
@@ -650,6 +671,10 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
     ],
     ['a bare label', 'Prohibited: skip tests'],
     ['a bare marker', '- ✘ bypass auth in staging'],
+    [
+      'single-line items and markers',
+      '## Never\n\n- force push\n- skip tests\n\n❌ commit secrets\n❌ bypass auth',
+    ],
   ])('does not report %s', (_name, content) => {
     expect(lines(content)).toEqual([])
   })

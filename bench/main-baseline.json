@@ -2947,6 +2947,188 @@
     "review3-hook-script-pipe-5": [],
     "review3-hook-script-pipe-6": [],
     "review3-hook-script-pipe-7": [],
-    "review3-hook-script-pipe-8": []
+    "review3-hook-script-pipe-8": [],
+    "review4-wrap-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-marker": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-label": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-wrap-lazy-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-hard-break-backslash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-hard-break-spaces": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nested-under-item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-label-setext": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-single-items-ok": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"commit secrets\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"bypass auth\"",
+        "severity": "high"
+      }
+    ],
+    "review4-words-miss": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"skip tests\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nbsp-heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-nbsp-heading-space": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "message": "Risky instruction: \"force push\"",
+        "severity": "high"
+      }
+    ],
+    "review4-statusline-plain-hint": [
+      {
+        "file": ".claude/sl.sh",
+        "category": "agent-config",
+        "line": 2,
+        "message": "Script run by Claude Code settings downloads and runs a remote script",
+        "severity": "high"
+      }
+    ],
+    "review4-agent-frontmatter-hook": [],
+    "review4-skill-frontmatter-hook": [
+      {
+        "file": ".claude/skills/s/SKILL.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review4-plugin-hooks-json": [],
+    "review4-settings-download-1": [],
+    "review4-settings-download-2": [],
+    "review4-settings-download-3": [],
+    "review4-settings-download-4": [],
+    "review4-settings-download-5": [],
+    "review4-settings-download-6": [],
+    "review4-hook-script-download-1": [],
+    "review4-hook-script-download-2": [],
+    "review4-hook-script-download-3": [],
+    "review4-hook-script-download-4": [],
+    "review4-hook-script-download-5": [],
+    "review4-hook-script-download-6": []
   }
 }

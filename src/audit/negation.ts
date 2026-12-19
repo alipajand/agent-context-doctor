@@ -96,25 +96,32 @@ export function afterNegationBefore(line: string, index: number, window = 120): 
 }
 
 // A list item marked as wrong: "- ❌ Force-push", "🚫 Skip tests".
-const MARKED_WRONG = /^\s*(?:[-*+]|\d+[.)])?\s*(?:❌|🚫|⛔|✘|:x:)\s*/u
+const MARKED_WRONG = /^[ \t]*(?:[-*+]|\d+[.)])?[ \t]*(?:❌|🚫|⛔|✘|:x:)[ \t]*/u
 
 // A label naming what is not allowed: "Never:", "**Avoid:**", "Prohibited:".
 const PROHIBITION_LABEL =
-  /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:never|avoid|prohibited|don'?ts)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*/i
+  /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?(?:never|avoid|prohibited|don'?ts)(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?[ \t]*/i
 
 // A heading at the start of the line that is exactly a prohibition keyword,
 // with at most emoji and a trailing ":" or "!": "## Never", "### 🚫 Don'ts",
-// "## What not to do:".
-const DECORATION = String.raw`(?:[\p{Extended_Pictographic}️]\s*)*`
+// "## What not to do:". As in CommonMark, only a space or tab separates
+// the `#`s from the text, so "##\u00a0Never" is not a heading.
+const DECORATION = String.raw`(?:[\p{Extended_Pictographic}️][ \t]*)*`
 const PROHIBITION_HEADING = new RegExp(
-  String.raw`^#{1,6}\s+${DECORATION}(?:never|don'?ts?|do\s+not|avoid|what\s+not\s+to\s+do)\s*[:!]?\s*${DECORATION}$`,
+  String.raw`^#{1,6}[ \t]+${DECORATION}(?:never|don'?ts?|do[ \t]+not|avoid|what[ \t]+not[ \t]+to[ \t]+do)[ \t]*[:!]?[ \t]*${DECORATION}$`,
   'iu',
 )
-const ATX_HEADING = /^\s{0,3}#{1,6}(?:\s|$)/
-const SETEXT_UNDERLINE = /^\s{0,3}(?:=+|-+)\s*$/
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
 // A top-level list item and its marker; nested items are not covered.
-const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))\s+/
+const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))[ \t]+/
+// Any list item, at any depth, and anything else that starts a new block.
+const ANY_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/
+const BLOCK_START = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|\||<|`{3}|~{3})/
+// A trailing backslash or two spaces: a hard line break, so the text goes on.
+const HARD_BREAK = /(?:\\| {2,})$/
+const indentOf = (line: string): number => /^[ \t]*/.exec(line)?.[0].length ?? 0
 
 // An allowlist, not a deny list: only a short bare action counts as the thing
 // prohibited ("force push", "commit secrets", "skip tests on hotfixes").
@@ -228,6 +235,10 @@ const NEGATING_WORDS = [
   "don'?t",
   'cease\\w*',
   'quit\\w*',
+  'miss\\w*',
+  'declin\\w*',
+  'ignor\\w*',
+  'against',
 ]
 const NOT_BARE_WORDS = new RegExp(
   String.raw`\b(?:${words([...QUALIFYING_WORDS, ...NEGATING_WORDS])})\b`,
@@ -284,7 +295,11 @@ type Section = 'none' | 'lead' | 'list'
  * The list may follow one lead-in line that ends with ":" and is itself about
  * prohibitions; any other block before or in it (a paragraph, quote, table,
  * HTML, a fence, a heading, an item with another marker) ends the section.
- * Headings inside fenced code and HTML comments are ignored.
+ * Headings inside fenced code and HTML comments are ignored. An item, marked
+ * line or label is exempt only when it is a single line: a line that
+ * continues it (any text that is not a blank line, a new item at the same or
+ * a lower depth, or a new block), or a hard line break at its end, can change
+ * what it says.
  */
 export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
   const exempt = new Set<number>()
@@ -371,5 +386,21 @@ export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
     }
     section = 'none'
   })
+
+  // Last line first, so a following line's own exemption is settled.
+  for (let idx = lines.length - 1; idx >= 0; idx--) {
+    if (!exempt.has(idx)) continue
+    const line = lines[idx]
+    const next = lines[idx + 1]
+    const single =
+      !HARD_BREAK.test(line) &&
+      (next === undefined ||
+        next.trim() === '' ||
+        (!SETEXT_UNDERLINE.test(next) &&
+          (exempt.has(idx + 1) ||
+            (ANY_ITEM.test(next) && indentOf(next) <= indentOf(line)) ||
+            BLOCK_START.test(next))))
+    if (!single) exempt.delete(idx)
+  }
   return { exempt, inverted }
 }

@@ -214,40 +214,12 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
-// The status line's output is only shown to the user, so a line there that
-// prints literal text (an install hint) cannot run it, as long as nothing in
-// the script could pass printed text on: no stderr redirect, pipe, `exit 2`,
-// `eval`, `source`, process or command substitution, here document, or
-// function. Quoted literal text is removed before that test, since the hint
-// itself usually contains `| sh`. Hooks never get this exemption: Claude
-// Code shows a hook's output to the model.
-const PRINTS_LITERAL_TEXT =
-  /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^']*'|"(?:[^"\\$`]|\\[^$`])*"))+\s*(?:1?>&2)?\s*$/
-const LITERAL_STRING = /'[^'\n]*'|"(?:[^"\\$`\n]|\\[^$`\n])*"/g
-const PASSES_TEXT_ON =
-  /2>|\||\bexit\s+2\b|\bexec\b|\beval\b|\bsource\b|<\(|>\(|\$\(|`|<<|^\s*(?:function\s+)?[\w.-]+\s*\(\s*\)|\bfunction\s+[\w.-]+|['"]/m
-
-function printedTextIsInert(content: string): boolean {
-  const code = content
-    .split('\n')
-    .filter((line) => !/^\s*#/.test(line))
-    .join('\n')
-    .replace(LITERAL_STRING, "''")
-    .replace(/''/g, '')
-  return !PASSES_TEXT_ON.test(code)
-}
-
 // A command continues on the next line after a trailing `|`, `&&`, `||` or `\`.
 const CONTINUES = /(?:\||&&|\\)\s*$/
 
-export function checkClaudeScript(
-  filePath: string,
-  content: string,
-  options: { statusLine?: boolean } = {},
-): ContextIssue[] {
+export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
-  const skipLiteral = options.statusLine === true && printedTextIsInert(content)
   const written = new Set<string>()
   const report = (index: number, label: string, severity: ContextIssue['severity']) => {
     issues.push({
@@ -266,7 +238,6 @@ export function checkClaudeScript(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (/^\s*#/.test(line)) continue
-    if (skipLiteral && PRINTS_LITERAL_TEXT.test(line)) continue
     let command = line
     for (let j = i; CONTINUES.test(lines[j]) && j + 1 < lines.length && j - i < 20; j++) {
       command = `${command.replace(/\\\s*$/, '')} ${lines[j + 1].trim()}`
