@@ -96,7 +96,8 @@ export function afterNegationBefore(line: string, index: number, window = 120): 
 }
 
 // A list item marked as wrong: "- ❌ Force-push", "🚫 Skip tests".
-const MARKED_WRONG = /^[ \t]*(?:[-*+]|\d+[.)])?[ \t]*(?:❌|🚫|⛔|✘|:x:)[ \t]*/u
+// Each run of spaces has one place to match, so a failed match is linear.
+const MARKED_WRONG = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]*)?(?:❌|🚫|⛔|✘|:x:)[ \t]*/u
 
 // A label naming what is not allowed: "Never:", "**Avoid:**", "Prohibited:".
 const PROHIBITION_LABEL =
@@ -108,22 +109,27 @@ const PROHIBITION_LABEL =
 // the `#`s from the text, so "##\u00a0Never" is not a heading.
 const DECORATION = String.raw`(?:[\p{Extended_Pictographic}️][ \t]*)*`
 const PROHIBITION_HEADING = new RegExp(
-  String.raw`^#{1,6}[ \t]+${DECORATION}(?:never|don'?ts?|do[ \t]+not|avoid|what[ \t]+not[ \t]+to[ \t]+do)[ \t]*[:!]?[ \t]*${DECORATION}$`,
+  String.raw`^#{1,6}[ \t]+${DECORATION}(?:never|don'?ts?|do[ \t]+not|avoid|what[ \t]+not[ \t]+to[ \t]+do)[ \t]*(?:[:!][ \t]*)?${DECORATION}$`,
   'iu',
 )
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
+// A closing fence: the opening character, at least as many times, then only
+// spaces or tabs.
+const isClosingFence = (line: string, fence: string): boolean => {
+  const m = /^ {0,3}(`+|~+)[ \t]*$/.exec(line)
+  return m !== null && m[1][0] === fence[0] && m[1].length >= fence.length
+}
 // A top-level list item and its marker; nested items are not covered.
 const TOP_LEVEL_ITEM = /^ ?([-*+]|\d+([.)]))[ \t]+/
-// Any list item, at any depth, and anything else that starts a new block.
+// A list item at any depth.
 const ANY_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/
-const BLOCK_START = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|\||<|`{3}|~{3})/
 // Blocks that can interrupt a list item's paragraph. A `|` or `<` line right after an
 // item is read as a continuation of it, so it never keeps the item's exemption.
 const INTERRUPTING_BLOCK = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3})/
 // A trailing backslash or two spaces: a hard line break, so the text goes on.
-const HARD_BREAK = /(?:\\| {2,})$/
+const hasHardBreak = (line: string): boolean => line.endsWith('\\') || line.endsWith('  ')
 const indentOf = (line: string): number => /^[ \t]*/.exec(line)?.[0].length ?? 0
 
 // An allowlist, not a deny list: only a short bare action counts as the thing
@@ -248,8 +254,6 @@ const NOT_BARE_WORDS = new RegExp(
   'i',
 )
 const QUALIFYING = new RegExp(String.raw`\b(?:${words(QUALIFYING_WORDS)})\b`, 'i')
-// "skipping --no-verify": skipping a flag that skips a check.
-const DOUBLE_SKIP = /\bskip\w*\b.*--no-|--no-.*\bskip\w*\b/i
 // A lead-in line must itself be about prohibitions: "These are not allowed:".
 const PROHIBITION_WORD = /\b(?:not|never|avoid|don'?t|do\s+not|prohibited|forbidden|must\s+not)\b/i
 // "are not allowed" says what the list is, so it does not count as approval.
@@ -271,9 +275,9 @@ function plainText(text: string): string {
 /** True when `text` is only a short action, such as "force push to main". */
 export function isBareAction(text: string): boolean {
   const plain = plainText(text)
-  if (plain === '' || NOT_BARE_PUNCTUATION.test(plain) || NOT_BARE_WORDS.test(plain)) return false
-  if (DOUBLE_SKIP.test(plain)) return false
-  return plain.split(/\s+/).length <= MAX_ACTION_WORDS
+  // "skipping --no-verify" is not bare: `--` is clause punctuation.
+  if (plain === '' || plain.split(/\s+/).length > MAX_ACTION_WORDS) return false
+  return !NOT_BARE_PUNCTUATION.test(plain) && !NOT_BARE_WORDS.test(plain)
 }
 
 export type ProhibitionLines = {
@@ -328,7 +332,7 @@ export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
 
   lines.forEach((line, idx) => {
     if (fence !== null) {
-      if (line.trim().startsWith(fence)) fence = null
+      if (isClosingFence(line, fence)) fence = null
       return
     }
     if (inComment) {
@@ -395,8 +399,14 @@ export function prohibitedLines(lines: readonly string[]): ProhibitionLines {
     if (!exempt.has(idx)) continue
     const line = lines[idx]
     const next = lines[idx + 1]
+    // A more indented line after blank lines still belongs to the item.
+    let after = idx + 1
+    while (lines[after]?.trim() === '') after++
+    const continuesAfterBlank =
+      after > idx + 1 && lines[after] !== undefined && indentOf(lines[after]) > indentOf(line)
     const single =
-      !HARD_BREAK.test(line) &&
+      !hasHardBreak(line) &&
+      !continuesAfterBlank &&
       (next === undefined ||
         next.trim() === '' ||
         (!SETEXT_UNDERLINE.test(next) &&

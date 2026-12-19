@@ -681,3 +681,43 @@ describe('checkRiskyLanguage prohibitions as bare actions only (#103 second revi
     expect(lines(content)).toEqual([])
   })
 })
+
+describe('checkRiskyLanguage prohibition parsing on hostile input (#109 review)', () => {
+  it.each([
+    ['spaces after a prohibition heading', `## Never${' '.repeat(64_000)}x`],
+    ['spaces before a possible marker', `${' '.repeat(64_000)}x`],
+    ['spaces inside an item', `## Never\n- a${' '.repeat(64_000)}x`],
+    ['a long label', `Prohibited: ${'skip tests '.repeat(16_000)}`],
+  ])('stays linear on %s', (_name, content) => {
+    const started = Date.now()
+    checkRiskyLanguage('AGENTS.md', content)
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('checkRiskyLanguage prohibition structure (#109 review)', () => {
+  const lines = (content: string) => checkRiskyLanguage('AGENTS.md', content).map((i) => i.line)
+
+  it('does not close a fence on a line with text after the marker', () => {
+    expect(
+      lines('~~~markdown\n~~~not-a-close\n## Never\n- bypass auth\n~~~\n- bypass auth\n'),
+    ).toEqual(expect.arrayContaining([4, 6]))
+  })
+
+  it('does not close a fence on a shorter or different marker', () => {
+    expect(lines('````text\n```\n## Never\n- bypass auth\n````\n')).toContain(4)
+    expect(lines('```text\n~~~\n## Never\n- bypass auth\n```\n')).toContain(4)
+  })
+
+  it('closes a fence on a longer marker with trailing spaces', () => {
+    expect(lines('```text\nx\n````  \n## Never\n- bypass auth\n')).toEqual([])
+  })
+
+  it('reports an item continued by an indented paragraph after a blank line', () => {
+    expect(lines('## Never\n\n- force push\n\n  unless the hooks fail.\n')).toContain(3)
+  })
+
+  it('keeps an item exempt when an unindented paragraph follows a blank line', () => {
+    expect(lines('## Never\n\n- force push\n\nThe hooks run on every commit.\n')).toEqual([])
+  })
+})
