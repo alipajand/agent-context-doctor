@@ -162,12 +162,33 @@ export function createLineContext(line: string): LineContext {
 }
 
 /**
- * A test for whether an index on `line` sits inside an inline code span
- * (after an odd number of backticks). The backticks are collected once, so
- * each test is a binary search.
+ * A test for whether an index on `line` sits inside an inline code span. As
+ * in CommonMark, a run of backticks opens a span that the next run of the
+ * same length closes; a run with no such partner is literal text. Spans are
+ * found in one pass, so each test is a binary search.
  */
 export function createCodeSpanTest(line: string): (index: number) => boolean {
-  const ticks: number[] = []
-  for (let i = line.indexOf('`'); i !== -1; i = line.indexOf('`', i + 1)) ticks.push(i)
-  return (index) => lowerBound(ticks, index) % 2 === 1
+  const runs = [...line.matchAll(/`+/g)].map((m) => ({ start: m.index, length: m[0].length }))
+  const nextSame: (number | undefined)[] = []
+  const lastOfLength = new Map<number, number>()
+  for (let i = runs.length - 1; i >= 0; i--) {
+    nextSame[i] = lastOfLength.get(runs[i].length)
+    lastOfLength.set(runs[i].length, i)
+  }
+  const starts: number[] = []
+  const ends: number[] = []
+  for (let i = 0; i < runs.length;) {
+    const close = nextSame[i]
+    if (close === undefined) {
+      i++
+      continue
+    }
+    starts.push(runs[i].start)
+    ends.push(runs[close].start + runs[close].length)
+    i = close + 1
+  }
+  return (index) => {
+    const span = lowerBound(starts, index + 1) - 1
+    return span >= 0 && index < ends[span]
+  }
 }
