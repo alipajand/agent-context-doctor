@@ -1,6 +1,6 @@
 {
   "name": "@alipajand/agent-context-doctor",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "A deterministic CLI that audits repository agent context files for quality, safety, contradictions, stale commands, and generic placeholder content.",
   "type": "module",
   "main": "./dist/index.js",

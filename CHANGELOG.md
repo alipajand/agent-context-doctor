@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
 These changes come from a regression corpus of 15 pinned public repositories with manually labeled findings (`bench/`, not shipped in the package). On that corpus, precision rose from 17.9% to 52.0%, and every known true finding is still reported except one, whose path is still reported on the next line. A security guard set (`tests/securityGuard.spec.ts`) requires every security finding that origin/main (f578c5e, the 1.1.1 code) reports on 200 unsafe inputs, at the same or a higher severity, apart from 24 listed lines that only name a bare prohibited action. They change scores, so the next release is a minor release.
 
 ### Changed
