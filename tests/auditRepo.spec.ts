@@ -567,3 +567,33 @@ describe('auditRepo mirrored instruction files (#100)', () => {
     expect(mirrored.score).toEqual(single.score)
   })
 })
+
+describe('auditRepo on a deep tree', () => {
+  it('audits 71 nested instruction files with many missing references in bounded time', async () => {
+    const dirs: string[] = ['']
+    let level = ['']
+    for (let depth = 0; depth < 11 && dirs.length < 71; depth++) {
+      const next: string[] = []
+      for (const dir of level) {
+        for (let k = 0; k < (depth < 5 ? 2 : 1); k++) next.push(path.join(dir, `l${depth}_${k}`))
+      }
+      dirs.push(...next)
+      level = next
+    }
+    const lines = Array.from(
+      { length: 150 },
+      (_, i) =>
+        `- See \`pkg${i}/sub/file${i}.ts\`, \`file${i}.yaml\` and \`make lint${i}\`, then \`cd tools${i} && make x\`.`,
+    )
+    for (const dir of dirs.slice(0, 71)) {
+      await fs.mkdir(path.join(tmpDir, dir), { recursive: true })
+      await fs.writeFile(path.join(tmpDir, dir, 'AGENTS.md'), `# Rules\n\n${lines.join('\n')}\n`)
+      await fs.writeFile(path.join(tmpDir, dir, 'Makefile'), 'build:\n\ttrue\n')
+      await fs.writeFile(path.join(tmpDir, dir, '.gitignore'), 'dist/\n*.log\n')
+    }
+    const start = Date.now()
+    const result = await auditRepo(tmpDir)
+    expect(result.files.length).toBe(71)
+    expect(Date.now() - start).toBeLessThan(20_000)
+  }, 60_000)
+})

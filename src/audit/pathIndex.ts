@@ -1,6 +1,5 @@
 import path from 'node:path'
-import { glob } from 'tinyglobby'
-import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
+import fs from 'node:fs/promises'
 
 /**
  * Every file and directory in a repository, by name, for questions that a
@@ -17,6 +16,14 @@ export type PathIndex = {
    * directories match. At most `limit` paths are returned.
    */
   withSuffix(suffix: string, directory: boolean, limit?: number): Promise<string[]>
+  /**
+   * Whether the repo-relative `/`-separated path exists, as far as the index
+   * can tell without touching the disk. 'unknown' when the walk did not cover
+   * it: past the depth limit or the entry cap, through a symlink (whose
+   * target must be checked on disk), inside node_modules or .git, or with
+   * only a different-case match (case-insensitive file systems would find it).
+   */
+  lookup(rel: string): Promise<'present' | 'absent' | 'unknown'>
 }
 
 // The walk is bounded so a hostile or huge repository cannot exhaust memory:
@@ -24,43 +31,98 @@ export type PathIndex = {
 const MAX_DEPTH = 11
 export const MAX_INDEXED_PATHS = 400_000
 
-type Entries = { byName: Map<string, string[]>; directories: Set<string> }
+type Entries = {
+  byName: Map<string, string[]>
+  directories: Set<string>
+  all: Set<string>
+  lowerCase: Set<string>
+  links: Set<string>
+  complete: boolean
+}
+
+const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git'])
 
 /**
- * Builds the index on first use, walking the tree once. Symlinked directories
- * are listed but not entered, so the walk stays inside the repository.
+ * Walks the tree breadth first, stopping once `maxPaths` entries are
+ * held, so memory stays bounded however large the repository is. Symlinks,
+ * to files or directories, are recorded as files and never entered, so the
+ * walk stays inside the repository.
  */
-export function createPathIndex(repoPath: string): PathIndex {
+async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
+  const byName = new Map<string, string[]>()
+  const directories = new Set<string>()
+  const all = new Set<string>()
+  const lowerCase = new Set<string>()
+  const links = new Set<string>()
+  let count = 0
+  const done = (complete: boolean): Entries => ({
+    byName,
+    directories,
+    all,
+    lowerCase,
+    links,
+    complete,
+  })
+  const add = (rel: string, isDirectory: boolean): void => {
+    count++
+    all.add(rel)
+    lowerCase.add(rel.toLowerCase())
+    if (isDirectory) directories.add(rel)
+    const name = path.posix.basename(rel)
+    const list = byName.get(name)
+    if (list) list.push(rel)
+    else byName.set(name, [rel])
+  }
+
+  let level: string[] = ['']
+  for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
+    const next: string[] = []
+    for (const dir of level) {
+      if (count >= maxPaths) return done(false)
+      const handle = await fs.opendir(path.join(repoPath, dir)).catch(() => null)
+      if (!handle) continue
+      for await (const entry of handle) {
+        if (count >= maxPaths) break
+        if (entry.isDirectory() && SKIPPED_DIRECTORIES.has(entry.name)) continue
+        const rel = dir === '' ? entry.name : `${dir}/${entry.name}`
+        const isDirectory = entry.isDirectory()
+        add(rel, isDirectory)
+        if (entry.isSymbolicLink()) links.add(rel)
+        if (isDirectory) next.push(rel)
+      }
+    }
+    if (count >= maxPaths) return done(false)
+    level = next
+  }
+  return done(level.length === 0)
+}
+
+/** Builds the index on first use, walking the tree once. */
+export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS): PathIndex {
   let entries: Promise<Entries> | null = null
   const load = (): Promise<Entries> => {
-    entries ??= glob(['**'], {
-      cwd: repoPath,
-      dot: true,
-      onlyFiles: false,
-      followSymbolicLinks: true,
-      fs: reportSymlinksWithoutFollowing,
-      expandDirectories: false,
-      deep: MAX_DEPTH,
-      ignore: ['**/node_modules/**', '**/.git/**'],
-    }).then((matches) => {
-      const byName = new Map<string, string[]>()
-      const directories = new Set<string>()
-      for (const match of matches.slice(0, MAX_INDEXED_PATHS)) {
-        const isDirectory = match.endsWith('/')
-        const rel = isDirectory ? match.slice(0, -1) : match
-        if (rel === '') continue
-        if (isDirectory) directories.add(rel)
-        const name = path.posix.basename(rel)
-        const list = byName.get(name)
-        if (list) list.push(rel)
-        else byName.set(name, [rel])
-      }
-      return { byName, directories }
-    })
+    entries ??= walk(repoPath, maxPaths)
     return entries
   }
 
   return {
+    async lookup(rel) {
+      const entries = await load()
+      const segments = rel.split('/').filter((segment) => segment !== '' && segment !== '.')
+      if (!entries.complete && segments.length > MAX_DEPTH + 1) return 'unknown'
+      if (segments.some((segment) => segment === '..' || SKIPPED_DIRECTORIES.has(segment))) {
+        return 'unknown'
+      }
+      if (segments.length === 0) return 'present'
+      let prefix = ''
+      for (const segment of segments) {
+        prefix = prefix === '' ? segment : `${prefix}/${segment}`
+        if (entries.links.has(prefix)) return 'unknown'
+      }
+      if (entries.all.has(prefix)) return 'present'
+      if (!entries.complete || entries.lowerCase.has(prefix.toLowerCase())) return 'unknown'
+      return 'absent'
+    },
     async hasName(name) {
       return (await load()).byName.has(name)
     },

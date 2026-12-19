@@ -116,17 +116,32 @@ function materialize(repo, sha, dir) {
   for (let i = 0; i < unique.length; i += BLOB_BATCH) readBlobs(unique.slice(i, i + BLOB_BATCH))
 
   fs.mkdirSync(dir, { recursive: true })
+  const realDir = fs.realpathSync(dir)
+  // Every write goes to a directory whose real path is inside the checkout,
+  // and links are created only after all regular files, so a link in the tree
+  // can never redirect a later write outside it.
+  const parentInside = (target) => {
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    const realParent = fs.realpathSync(path.dirname(target))
+    if (realParent !== realDir && !realParent.startsWith(realDir + path.sep)) {
+      throw new Error(`Tree entry escapes the checkout: ${path.relative(dir, target)}`)
+    }
+  }
+  const links = []
   for (const entry of entries) {
     const target = safeJoin(dir, entry.file)
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    if (entry.type === 'commit') {
-      fs.mkdirSync(target, { recursive: true })
-    } else if (entry.mode === '120000') {
-      const link = contents.get(entry.oid)
-      if (link) fs.symlinkSync(link.toString('utf8'), target)
-    } else {
-      fs.writeFileSync(target, contents.get(entry.oid) ?? '')
+    if (entry.mode === '120000') {
+      links.push({ entry, target })
+      continue
     }
+    parentInside(target)
+    if (entry.type === 'commit') fs.mkdirSync(target, { recursive: true })
+    else fs.writeFileSync(target, contents.get(entry.oid) ?? '')
+  }
+  for (const { entry, target } of links) {
+    parentInside(target)
+    const link = contents.get(entry.oid)
+    if (link) fs.symlinkSync(link.toString('utf8'), target)
   }
   fs.rmSync(gitDir, { recursive: true, force: true })
   fs.writeFileSync(path.join(path.dirname(dir), `${path.basename(dir)}.ok`), sha)

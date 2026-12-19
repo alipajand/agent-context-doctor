@@ -55,6 +55,19 @@ async function inspectFile(
   return { bytes: stat.size }
 }
 
+/**
+ * The repo-relative path of a file, always `/`-separated, so paths in reports,
+ * `aliasOf`, and baselines read the same on every platform. `pathApi` is for
+ * tests.
+ */
+export function relativeToRepo(
+  repoPath: string,
+  absolutePath: string,
+  pathApi: typeof path = path,
+): string {
+  return pathApi.relative(repoPath, absolutePath).split(pathApi.sep).join('/')
+}
+
 export async function detectContextFiles(
   repoPath: string,
   ignoreFiles: string[] = [],
@@ -66,7 +79,7 @@ export async function detectContextFiles(
   for (const filePath of filePaths) {
     const { bytes, skipped } = await inspectFile(realRepo, filePath)
     results.push({
-      path: path.relative(repoPath, filePath),
+      path: relativeToRepo(repoPath, filePath),
       kind: classifyFile(filePath),
       bytes,
       ...(skipped ? { skipped } : {}),

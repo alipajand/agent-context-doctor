@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { detectContextFiles, isPrimaryInstructionFile } from '../src/audit/detectContextFiles.js'
+import {
+  detectContextFiles,
+  isPrimaryInstructionFile,
+  relativeToRepo,
+} from '../src/audit/detectContextFiles.js'
 
 let tmpDir: string
 
@@ -297,5 +301,26 @@ describe('detectContextFiles tool coverage', () => {
     await write('src/__fixtures__/CLAUDE.md')
     const files = await detectContextFiles(tmpDir)
     expect(files).toEqual([])
+  })
+})
+
+describe('relativeToRepo', () => {
+  it('returns a /-separated path on POSIX', () => {
+    expect(relativeToRepo('/repo', '/repo/.github/copilot-instructions.md', path.posix)).toBe(
+      '.github/copilot-instructions.md',
+    )
+  })
+
+  it('returns a /-separated path on Windows', () => {
+    expect(relativeToRepo('C:\\repo', 'C:\\repo\\packages\\app\\AGENTS.md', path.win32)).toBe(
+      'packages/app/AGENTS.md',
+    )
+  })
+
+  it('reports nested context files with / on this platform', async () => {
+    await fs.mkdir(path.join(tmpDir, 'packages', 'app'), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, 'packages', 'app', 'AGENTS.md'), '# App')
+    const files = await detectContextFiles(tmpDir)
+    expect(files.map((f) => f.path)).toContain('packages/app/AGENTS.md')
   })
 })

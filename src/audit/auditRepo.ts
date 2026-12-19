@@ -59,6 +59,38 @@ type ReferenceContext = {
   /** The .gitignore matcher of a repo-relative directory ('' is the root). */
   gitignoreFor: (dir: string) => Promise<GitignoreMatcher>
   paths: PathIndex
+  /** Whether an absolute path exists and its real path stays inside the repository. */
+  existsInside: (candidate: string) => Promise<boolean>
+}
+
+/**
+ * Existence checks for reference candidates, answered from the path index
+ * when it covers the path and from the disk otherwise, once per path. On disk
+ * a candidate only counts when its real path stays inside the repository, so
+ * a symlinked directory cannot be used to probe for files outside it.
+ */
+function createExistenceCheck(
+  repoPath: string,
+  paths: PathIndex,
+): (candidate: string) => Promise<boolean> {
+  const realRepo = fs.realpath(repoPath).catch(() => repoPath)
+  const cache = new Map<string, Promise<boolean>>()
+  const check = async (candidate: string): Promise<boolean> => {
+    const known = await paths.lookup(toPosix(path.relative(repoPath, candidate)))
+    if (known !== 'unknown') return known === 'present'
+    return fs.realpath(candidate).then(
+      async (real) => isWithin(await realRepo, real),
+      () => false,
+    )
+  }
+  return (candidate) => {
+    let result = cache.get(candidate)
+    if (!result) {
+      result = check(candidate)
+      cache.set(candidate, result)
+    }
+    return result
+  }
 }
 
 /** The directory of `filePath` and each of its ancestors, deepest first, ending with the root (''). */
@@ -73,12 +105,20 @@ function ancestorDirs(filePath: string): string[] {
   return dirs
 }
 
-function createGitignoreLookup(repoPath: string): (dir: string) => Promise<GitignoreMatcher> {
+/** Reads a repo file, skipping the disk when the path index knows it is absent. */
+type RepoReader = (rel: string) => Promise<string>
+
+function createRepoReader(repoPath: string, paths: PathIndex): RepoReader {
+  return async (rel) =>
+    (await paths.lookup(toPosix(rel))) === 'absent' ? '' : readRepoFile(repoPath, rel)
+}
+
+function createGitignoreLookup(read: RepoReader): (dir: string) => Promise<GitignoreMatcher> {
   const cache = new Map<string, Promise<GitignoreMatcher>>()
   return (dir) => {
     let matcher = cache.get(dir)
     if (!matcher) {
-      matcher = readRepoFile(repoPath, path.posix.join(dir, '.gitignore')).then(parseGitignore)
+      matcher = read(path.posix.join(dir, '.gitignore')).then(parseGitignore)
       cache.set(dir, matcher)
     }
     return matcher
@@ -144,14 +184,7 @@ async function findMissingReferences(
 ): Promise<Set<string>> {
   const missing = new Set<string>()
   const bases = ancestorDirs(filePath).map((dir) => path.resolve(repoPath, dir))
-  const realRepo = await fs.realpath(repoPath).catch(() => repoPath)
-  // A candidate only counts when its real path stays inside the repository, so
-  // a symlinked directory cannot be used to probe for files outside it.
-  const existsInside = (candidate: string): Promise<boolean> =>
-    fs.realpath(candidate).then(
-      (real) => isWithin(realRepo, real),
-      () => false,
-    )
+  const existsInside = context.existsInside
 
   for (const { target, bare, moduleLike } of extractFileReferences(content)) {
     // ESM TypeScript imports name `.js` files whose source is `.ts`.
@@ -257,19 +290,19 @@ const MAX_MAKE_INCLUDES = 20
  * Targets of the Makefile in the repo-relative `dir`, including the files it
  * `include`s, or null when the directory has no Makefile.
  */
-async function readMakefileTargets(repoPath: string, dir: string): Promise<Set<string> | null> {
+async function readMakefileTargets(read: RepoReader, dir: string): Promise<Set<string> | null> {
   for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
-    const content = await readRepoFile(repoPath, path.posix.join(dir, name))
+    const content = await read(path.posix.join(dir, name))
     if (content === '') continue
     const targets = parseMakeTargets(content)
     let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
-    let read = 0
-    while (pending.length > 0 && read < MAX_MAKE_INCLUDES) {
+    let includesRead = 0
+    while (pending.length > 0 && includesRead < MAX_MAKE_INCLUDES) {
       const { inc, depth } = pending.shift() as { inc: string; depth: number }
       const rel = path.posix.normalize(path.posix.join(dir, inc))
       if (rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) continue
-      read++
-      const included = await readRepoFile(repoPath, rel)
+      includesRead++
+      const included = await read(rel)
       for (const target of parseMakeTargets(included)) targets.add(target)
       if (depth < MAX_MAKE_INCLUDE_DEPTH) {
         pending = [
@@ -350,11 +383,13 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
 
   const contextFiles = await detectContextFiles(absoluteRepo, opts.ignoreFiles ?? [])
   const packageScripts = await readPackageScripts(absoluteRepo)
+  const paths = createPathIndex(absoluteRepo)
+  const readIndexed = createRepoReader(absoluteRepo, paths)
   const makefileCache = new Map<string, Promise<Set<string> | null>>()
   const readTargets = (dir: string): Promise<Set<string> | null> => {
     let targets = makefileCache.get(dir)
     if (!targets) {
-      targets = readMakefileTargets(absoluteRepo, dir)
+      targets = readMakefileTargets(readIndexed, dir)
       makefileCache.set(dir, targets)
     }
     return targets
@@ -389,10 +424,10 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
 
   const aliases = await findAliases(absoluteRepo, contextFiles, fileContents)
 
-  const paths = createPathIndex(absoluteRepo)
   const referenceContext: ReferenceContext = {
-    gitignoreFor: createGitignoreLookup(absoluteRepo),
+    gitignoreFor: createGitignoreLookup(readIndexed),
     paths,
+    existsInside: createExistenceCheck(absoluteRepo, paths),
   }
 
   // Structural checks see a file together with everything it delegates to
