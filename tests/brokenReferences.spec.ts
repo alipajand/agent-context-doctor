@@ -629,3 +629,41 @@ describe('extractFileReferences cues (#109 review)', () => {
     expect(targets(content)).toEqual([])
   })
 })
+
+describe('explicit links and case-only symlink matches (#114)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-114-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => i.message)
+
+  it('keeps an explicit link whose directory is an upper-case name with an underscore', () => {
+    expect(targets('See [Setup](docs/CI_CD/setup.md).')).toEqual(['docs/CI_CD/setup.md'])
+  })
+
+  it('still drops an explicit link to a real placeholder', () => {
+    expect(targets('See [ADR](docs/adr/NNNN-title.md) and [x](path/to/file.md).')).toEqual([])
+  })
+
+  it('reports a missing file behind an explicit link with an upper-case directory', async () => {
+    await write('AGENTS.md', 'See [Setup](docs/CI_CD/setup.md).')
+    expect(await refIssues()).toEqual([
+      'Instruction references a file that does not exist: "docs/CI_CD/setup.md"',
+    ])
+  })
+})

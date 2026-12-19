@@ -28,7 +28,10 @@ const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
 // (`NNNN-title.md`), illustrative names (`my-post/`, `ComponentName/`,
 // `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
 const TEMPLATE_SEGMENT =
-  /^(?:.*(?:N{3,}|X{3,}|YYYY).*|my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?|[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])$/
+  /^(?:.*(?:N{3,}|X{3,}|YYYY).*|my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?)$/
+// In an explicit link the author wrote a real target, so an upper-case name
+// such as `CI_CD/` is a directory there, not a variable.
+const VARIABLE_SEGMENT = /^[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]$/
 
 // A host name or an elision is part of a URL, and `//` is a build-target
 // cell (`fbcode//`), not a path.
@@ -217,7 +220,7 @@ function saysRemoved(sentence: string, end: number): boolean {
   return REMOVED_AFTER.test(clause)
 }
 
-function normalizeTarget(raw: string): string | null {
+function normalizeTarget(raw: string, explicitLink = false): string | null {
   if (raw.length > MAX_TARGET_LENGTH) return null
   // Cursor rules link files as `mdc:docs/guide.md`.
   const withoutFragment = raw.replace(/^mdc:/i, '').replace(/[#?].*$/, '')
@@ -226,7 +229,9 @@ function normalizeTarget(raw: string): string | null {
   const target = withoutFragment.slice(0, end)
   if (!target || target.includes('://') || /^(?:mailto:|#|\/|~|-)/.test(target)) return null
   if (IGNORED.test(target) || NOT_A_PATH.test(target)) return null
-  if (target.split('/').some((segment) => TEMPLATE_SEGMENT.test(segment))) return null
+  const placeholder = (segment: string): boolean =>
+    TEMPLATE_SEGMENT.test(segment) || (!explicitLink && VARIABLE_SEGMENT.test(segment))
+  if (target.split('/').some(placeholder)) return null
   return target
 }
 
@@ -251,9 +256,9 @@ export function extractFileReferences(content: string): FileReference[] {
   let inFence = false
   const repositories = linkedRepositories(content)
 
-  const add = (raw: string, line: number, bare = false, moduleLike = false) => {
+  const add = (raw: string, line: number, bare = false, moduleLike = false, link = false) => {
     if (refs.length >= MAX_REFERENCES_PER_FILE) return
-    const target = normalizeTarget(raw)
+    const target = normalizeTarget(raw, link)
     if (!target) return
     const key = `${line}:${target}`
     if (seen.has(key)) return
@@ -276,7 +281,7 @@ export function extractFileReferences(content: string): FileReference[] {
       /\[[^[\]]{0,500}\]\(\s*([^)\s]{1,512})(?:\s+"[^"]{0,500}")?\s*\)/g,
     )) {
       if (PLACEHOLDER_LINK.test(m[1])) continue
-      add(m[1], line)
+      add(m[1], line, false, false, true)
     }
     for (const sentence of text.split(SENTENCE_BREAK)) {
       if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
