@@ -16,7 +16,10 @@
 // Precision is TP / (TP + FP) over labeled findings, leaving UNCERTAIN out.
 // Recall is TP found / TP known, where the known TPs are every finding
 // labeled TP for any version of the tool, so it only measures recall over
-// problems some version has found.
+// problems some version has found. Recall counts problems, not reports: a
+// finding in a file that is a symlink to, or a byte-identical copy of, a
+// file in the same directory (CLAUDE.md -> AGENTS.md) is the same problem as
+// the one in that file, so it is known, and found, once.
 
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -156,6 +159,38 @@ function findingKey(f) {
   return `${f.file}\u0000${f.line ?? 0}\u0000${f.rule}\u0000${f.hash}`
 }
 
+// The file a mirrored instruction file stands for: the sorted-first real file
+// in its directory with the same bytes, or the file itself.
+function canonicalFile(dir, file, cache) {
+  if (cache.has(file)) return cache.get(file)
+  let canonical = file
+  const abs = path.join(dir, file)
+  // A link is only read when it resolves inside the tree.
+  const real = fs.existsSync(abs) ? fs.realpathSync(abs) : null
+  const inside = real !== null && real.startsWith(fs.realpathSync(dir) + path.sep)
+  const content = inside && fs.statSync(real).isFile() ? fs.readFileSync(real) : null
+  if (content !== null && content.length > 0) {
+    const folder = path.posix.dirname(file)
+    const siblings = fs
+      .readdirSync(path.dirname(abs), { withFileTypes: true })
+      .filter(
+        (e) => e.isFile() && !e.isSymbolicLink() && /\.(?:md|mdc|txt)$|^\.[\w-]+$/i.test(e.name),
+      )
+      .map((e) => e.name)
+      .sort()
+    for (const name of siblings) {
+      const candidate = folder === '.' ? name : `${folder}/${name}`
+      const other = path.join(path.dirname(abs), name)
+      if (fs.statSync(other).size === content.length && fs.readFileSync(other).equals(content)) {
+        canonical = candidate
+        break
+      }
+    }
+  }
+  cache.set(file, canonical)
+  return canonical
+}
+
 function pct(n, d) {
   return d === 0 ? '   -  ' : `${((100 * n) / d).toFixed(1).padStart(5)}%`
 }
@@ -171,7 +206,9 @@ function main() {
 
   const byRule = new Map()
   const tally = (rule) => {
-    if (!byRule.has(rule)) byRule.set(rule, { TP: 0, FP: 0, UNCERTAIN: 0, unlabeled: 0, known: 0 })
+    if (!byRule.has(rule)) {
+      byRule.set(rule, { TP: 0, FP: 0, UNCERTAIN: 0, unlabeled: 0, known: 0, found: 0 })
+    }
     return byRule.get(rule)
   }
   const results = []
@@ -183,7 +220,12 @@ function main() {
     const report = audit(args.cli, dir)
     const repoLabels = labels[entry.repo] ?? []
     const labelByKey = new Map(repoLabels.map((l) => [findingKey(l), l]))
-    for (const l of repoLabels) if (l.label === 'TP') tally(l.rule).known++
+    const canonicalCache = new Map()
+    const problemKey = (f) => findingKey({ ...f, file: canonicalFile(dir, f.file, canonicalCache) })
+    const knownTP = new Map()
+    for (const l of repoLabels) if (l.label === 'TP') knownTP.set(problemKey(l), l.rule)
+    for (const rule of knownTP.values()) tally(rule).known++
+    const foundTP = new Set()
 
     const findings = report.issues.map((issue) => ({
       rule: issue.category,
@@ -200,6 +242,11 @@ function main() {
       counts[label]++
       tally(f.rule)[label]++
       if (label === 'unlabeled') unlabeled.push({ repo: entry.repo, ...f })
+      const problem = problemKey(f)
+      if (knownTP.has(problem) && !foundTP.has(problem)) {
+        foundTP.add(problem)
+        tally(f.rule).found++
+      }
     }
     results.push({
       repo: entry.repo,
@@ -224,17 +271,17 @@ function main() {
   console.log(rows.join('\n'))
 
   console.log(`\n${'rule'.padEnd(22)}   TP   FP  UNC  unl  precision  recall (of known TPs)`)
-  const total = { TP: 0, FP: 0, UNCERTAIN: 0, unlabeled: 0, known: 0 }
+  const total = { TP: 0, FP: 0, UNCERTAIN: 0, unlabeled: 0, known: 0, found: 0 }
   for (const [rule, t] of [...byRule].sort()) {
     for (const k of Object.keys(total)) total[k] += t[k]
     console.log(
       `${rule.padEnd(22)} ${[t.TP, t.FP, t.UNCERTAIN, t.unlabeled].map((n) => String(n).padStart(4)).join(' ')}` +
-        `     ${pct(t.TP, t.TP + t.FP)}   ${pct(t.TP, t.known)} (${t.TP}/${t.known})`,
+        `     ${pct(t.TP, t.TP + t.FP)}   ${pct(t.found, t.known)} (${t.found}/${t.known})`,
     )
   }
   console.log(
     `${'overall'.padEnd(22)} ${[total.TP, total.FP, total.UNCERTAIN, total.unlabeled].map((n) => String(n).padStart(4)).join(' ')}` +
-      `     ${pct(total.TP, total.TP + total.FP)}   ${pct(total.TP, total.known)} (${total.TP}/${total.known})`,
+      `     ${pct(total.TP, total.TP + total.FP)}   ${pct(total.found, total.known)} (${total.found}/${total.known})`,
   )
 
   if (args.unlabeled) {

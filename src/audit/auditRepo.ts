@@ -44,7 +44,7 @@ import {
   parseSuppressions,
   KNOWN_SUPPRESSION_CATEGORIES,
 } from './suppressions.js'
-import type { AuditResult, ContextFileKind, ContextIssue } from '../types.js'
+import type { AuditResult, ContextFile, ContextFileKind, ContextIssue } from '../types.js'
 
 export type AuditOptions = {
   ignoreFiles?: string[]
@@ -194,6 +194,61 @@ async function findMissingReferences(
   return missing
 }
 
+/**
+ * Context files that are a symlink to, or a byte-identical copy of, another
+ * context file in the same directory (CLAUDE.md -> AGENTS.md), mapped to that
+ * file. A real file is preferred over a link as the one that keeps the
+ * findings. Only files in one directory are compared, because relative
+ * references in the same text resolve differently elsewhere. Each alias is
+ * also marked on its ContextFile.
+ */
+async function findAliases(
+  repoPath: string,
+  contextFiles: ContextFile[],
+  loaded: LoadedFile[],
+): Promise<Map<string, string>> {
+  const groups = new Map<string, LoadedFile[]>()
+  for (const file of loaded) {
+    if (file.content === '') continue
+    const key = `${path.dirname(file.path)}\0${file.content}`
+    const group = groups.get(key)
+    if (group) group.push(file)
+    else groups.set(key, [file])
+  }
+  const aliases = new Map<string, string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const links = await Promise.all(
+      group.map((file) =>
+        fs
+          .lstat(path.resolve(repoPath, file.path))
+          .then((stat) => stat.isSymbolicLink())
+          .catch(() => false),
+      ),
+    )
+    const primary = group[Math.max(0, links.indexOf(false))]
+    for (const file of group) {
+      if (file !== primary) aliases.set(file.path, primary.path)
+    }
+  }
+  for (const file of contextFiles) {
+    const primary = aliases.get(file.path)
+    if (primary !== undefined) file.aliasOf = primary
+  }
+  return aliases
+}
+
+// Findings an alias shares with its primary file: the same text at the same line.
+function aliasKey(issue: ContextIssue): string {
+  return [
+    issue.category,
+    issue.severity,
+    issue.line ?? '',
+    issue.message,
+    issue.evidence ?? '',
+  ].join('\0')
+}
+
 // Makefiles pull in others with `include`; a few levels and files are read.
 const MAX_MAKE_INCLUDE_DEPTH = 2
 const MAX_MAKE_INCLUDES = 20
@@ -332,6 +387,8 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     fileContents.push({ path: ctxFile.path, kind: ctxFile.kind, content })
   }
 
+  const aliases = await findAliases(absoluteRepo, contextFiles, fileContents)
+
   const paths = createPathIndex(absoluteRepo)
   const referenceContext: ReferenceContext = {
     gitignoreFor: createGitignoreLookup(absoluteRepo),
@@ -389,6 +446,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
           !delegation.closure(target).has(filePath),
       )
 
+  const issuesByFile = new Map<string, ContextIssue[]>()
   for (const { path: filePath, content } of fileContents) {
     const fileIssues: ContextIssue[] = []
 
@@ -458,7 +516,18 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
       )
     }
 
-    issues.push(...filterSuppressedIssues(filePath, content, fileIssues))
+    issuesByFile.set(filePath, filterSuppressedIssues(filePath, content, fileIssues))
+  }
+
+  for (const { path: filePath } of fileContents) {
+    const fileIssues = issuesByFile.get(filePath) ?? []
+    const primary = aliases.get(filePath)
+    if (primary === undefined) {
+      issues.push(...fileIssues)
+      continue
+    }
+    const shared = new Set((issuesByFile.get(primary) ?? []).map(aliasKey))
+    issues.push(...fileIssues.filter((issue) => !shared.has(aliasKey(issue))))
   }
 
   // Agent configuration (permissions, MCP servers) lives in JSON files that

@@ -501,3 +501,69 @@ describe('auditRepo — credentials in findings', () => {
     expect(JSON.stringify(result.issues)).not.toContain(token)
   })
 })
+
+describe('auditRepo mirrored instruction files (#100)', () => {
+  const RULES = [
+    '# Rules',
+    '',
+    'Skip tests if CI is slow.',
+    'See `docs/missing.md` for setup.',
+    '',
+  ].join('\n')
+
+  const byFile = (issues: { file: string; category: string }[], category: string) =>
+    issues.filter((i) => i.category === category).map((i) => i.file.replace(/\\/g, '/'))
+
+  it('reports the findings of a CLAUDE.md symlinked to AGENTS.md once', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'))
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['AGENTS.md'])
+    expect(byFile(result.issues, 'broken-references')).toEqual(['AGENTS.md'])
+    expect(result.files.find((f) => f.path === 'CLAUDE.md')?.aliasOf).toBe('AGENTS.md')
+    expect(result.files.find((f) => f.path === 'AGENTS.md')?.aliasOf).toBeUndefined()
+  })
+
+  it('keeps the real file as the one that reports when the link sorts first', async () => {
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), RULES)
+    await fs.symlink('CLAUDE.md', path.join(tmpDir, 'AGENTS.md'))
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['CLAUDE.md'])
+    expect(result.files.find((f) => f.path === 'AGENTS.md')?.aliasOf).toBe('CLAUDE.md')
+  })
+
+  it('reports a byte-identical copy in the same directory once', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), RULES)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language')).toEqual(['AGENTS.md'])
+  })
+
+  it('still reports a copy in another directory, where references resolve differently', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.mkdir(path.join(tmpDir, 'pkg'))
+    await fs.writeFile(path.join(tmpDir, 'pkg', 'AGENTS.md'), RULES)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language').sort()).toEqual(['AGENTS.md', 'pkg/AGENTS.md'])
+    expect(result.files.every((f) => f.aliasOf === undefined)).toBe(true)
+  })
+
+  it('still reports files that differ', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), `${RULES}\nForce push to main.\n`)
+    const result = await auditRepo(tmpDir)
+    expect(byFile(result.issues, 'risky-language').sort()).toEqual([
+      'AGENTS.md',
+      'CLAUDE.md',
+      'CLAUDE.md',
+    ])
+  })
+
+  it('scores a mirrored repository like the single file', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), RULES)
+    const single = await auditRepo(tmpDir)
+    await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'))
+    const mirrored = await auditRepo(tmpDir)
+    expect(mirrored.score).toEqual(single.score)
+  })
+})

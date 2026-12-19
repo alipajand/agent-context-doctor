@@ -271,6 +271,15 @@
         "hash": "0376472a393d",
         "label": "FP",
         "reason": "illustrative sibling file name"
+      },
+      {
+        "rule": "command-alignment",
+        "severity": "medium",
+        "file": ".claude/skills/publishing-a-new-package/SKILL.md",
+        "line": 130,
+        "hash": "ebaca75646d4",
+        "label": "FP",
+        "reason": "npm install in a different consumer repository, as the text says"
       }
     ],
     "KittyCAD/modeling-app": [
@@ -1680,7 +1689,7 @@
         "line": 101,
         "hash": "fb92c8a493b8",
         "label": "FP",
-        "reason": "\u274c bullet listing what not to do"
+        "reason": "❌ bullet listing what not to do"
       },
       {
         "rule": "risky-language",
@@ -1689,7 +1698,7 @@
         "line": 104,
         "hash": "a80749c03711",
         "label": "FP",
-        "reason": "\u274c bullet listing what not to do"
+        "reason": "❌ bullet listing what not to do"
       },
       {
         "rule": "command-alignment",

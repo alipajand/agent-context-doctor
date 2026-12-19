@@ -48,6 +48,12 @@ export type ContextFile = {
   kind: ContextFileKind
   bytes: number
   skipped?: ContextFileSkipReason
+  /**
+   * Set when this file is a symlink to, or a byte-identical copy of, another
+   * context file in the same directory (the path given). Findings it shares
+   * with that file are reported once, on that file.
+   */
+  aliasOf?: string
 }
 
 export type ScoreGrade = 'excellent' | 'good' | 'needs-work' | 'risky'
