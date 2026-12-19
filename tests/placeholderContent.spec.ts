@@ -91,6 +91,13 @@ describe('checkPlaceholderContent prohibitions', () => {
     expect(checkPlaceholderContent('AGENTS.md', line)).toEqual([])
   })
 
+  it.each(['No project description yet (TODO)', 'Not decided: TBD', 'Never mind, TODO later'])(
+    'still flags a marker after a negation that does not forbid it: %s',
+    (line) => {
+      expect(checkPlaceholderContent('AGENTS.md', line).map((i) => i.line)).toEqual([1])
+    },
+  )
+
   it('still flags a marker after the negated clause ends', () => {
     const issues = checkPlaceholderContent('AGENTS.md', 'Do not leave TODO comments; TODO: fill in')
     expect(issues.map((i) => i.line)).toEqual([1])

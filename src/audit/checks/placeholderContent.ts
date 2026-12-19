@@ -1,7 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { createLineContext, type LineContext } from '../lineContext.js'
-import { isProhibitedAfter } from '../negation.js'
+import { afterNegationBefore, isProhibitedAfter } from '../negation.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
 
@@ -21,15 +20,21 @@ const SCOPED_MARKERS = [
 ]
 
 // A marker the line forbids ("Do not leave TODO comments", "TBD sections are
-// not allowed") is a rule about placeholders, not one.
+// not allowed") is a rule about placeholders, not one. A negation alone does
+// not forbid it: "No project description yet (TODO)" is a placeholder.
+const PROHIBITED_VERB =
+  /\b(?:leav(?:e|es|ing)|add(?:s|ing)?|writ(?:e|es|ing)|commit(?:s|ting)?|us(?:e|es|ing)|introduc(?:e|es|ing)|keep(?:s|ing)?|includ(?:e|es|ing)|ship(?:s|ping)?|merg(?:e|es|ing)|push(?:es|ing)?|check(?:s|ing)?\s+in)\b/i
+
+function forbidsMarker(line: string, start: number, end: number): boolean {
+  const scope = afterNegationBefore(line, start)
+  if (scope !== null && PROHIBITED_VERB.test(scope)) return true
+  return isProhibitedAfter(line, end)
+}
+
 function hasPlaceholder(line: string, pattern: RegExp): boolean {
   const global = new RegExp(pattern.source, `${pattern.flags}g`)
-  let context: LineContext | null = null
   for (const m of line.matchAll(global)) {
-    context ??= createLineContext(line)
-    if (context.negatedAt(m.index)) continue
-    if (isProhibitedAfter(line, m.index + m[0].length)) continue
-    return true
+    if (!forbidsMarker(line, m.index, m.index + m[0].length)) return true
   }
   return false
 }
