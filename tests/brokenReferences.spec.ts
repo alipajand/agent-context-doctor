@@ -600,3 +600,32 @@ describe('auditRepo broken references', () => {
     })
   })
 })
+
+describe('extractFileReferences cues (#109 review)', () => {
+  const targets = (content: string) => extractFileReferences(content).map((r) => r.target)
+
+  it.each([
+    ['a required file that must exist', 'Verify `docs/setup.md` exists before continuing.'],
+    ['a check that a file is present', 'Check that `docs/setup.md` is present.'],
+    ['this Git repository', 'In this Git repository, read `docs/setup.md`.'],
+    ['the GitHub repository', 'In the GitHub repo, read `docs/setup.md`.'],
+    ['a read after a production verb', 'Before writing code, read `docs/setup.md`.'],
+    [
+      'a generated file that is committed',
+      'Read the generated and committed file `config/rbac/role.yaml`.',
+    ],
+  ])('keeps %s', (_name, content) => {
+    expect(targets(content)).toHaveLength(1)
+  })
+
+  it.each([
+    ['a conditional existence', 'If `docs/setup.md` exists, read it.'],
+    ['a parenthesised condition', 'Read `docs/setup.md` (if present).'],
+    ['another named repository', 'Search the Next.js repo for `test/e2e/app.ts`.'],
+    ['another named git repository', 'Search the Next.js git repo for `test/e2e/app.ts`.'],
+    ['an output path', 'Write the evidence to `reports/result.md`.'],
+    ['a generated output', 'Read the generated file `out/report.md`.'],
+  ])('drops %s', (_name, content) => {
+    expect(targets(content)).toEqual([])
+  })
+})

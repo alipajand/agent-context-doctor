@@ -132,12 +132,20 @@ const GENERATED_AFTER =
 // A generated file the text says to commit is expected to exist.
 const COMMITTED = /\bcommit(?:s|ted|ting)?\b|\bchecked\s+in\b/i
 const AFTER_CUE =
-  /^[`'"*)]*\s*(?:(?:re-?)?renders?\b|(?:exists?|is\s+present|is\s+missing)\b|\(if\s+(?:it\s+)?(?:exists|present)\)|(?:in|from)\s+`[\w.-]+\/[\w.-]+`(?!\/)|files\b)/i
+  /^[`'"*)]*\s*(?:(?:re-?)?renders?\b|\(if\s+(?:it\s+)?(?:exists|present)\)|(?:in|from)\s+`[\w.-]+\/[\w.-]+`(?!\/)|files\b)/i
+// "exists" only makes a path optional after a condition: "if `x` exists",
+// not "Verify `x` exists".
+const EXISTS_AFTER = /^[`'"*)]*\s*(?:exists?|is\s+present|is\s+missing)\b/i
+const CONDITION_BEFORE =
+  /\b(?:if|when|whether|unless|in\s+case)\s+(?:(?:a|an|the)\s+)?(?:file\s+)?[`'"*(]*$/i
 
 // A sentence about another repository: "search the Next.js repo's `test/e2e/`".
 // The name before "repo" is read from a bounded window so a long run of word
 // characters cannot make the match quadratic.
 const REPOSITORY_WORD = /\b(?:repo|repository)\b/gi
+// Words between a qualifier and "repository" that say nothing about which
+// one: "this Git repository", "the GitHub repo".
+const GENERIC_BEFORE = /(?:\b(?:git|github|gitlab|code|source|project)\s+){1,3}$/i
 const NAMED_BEFORE =
   /(?:^|[^\w.@-])(?!(?:this|our|the|same|your|current|main|local|its|their|each|every|a|an|that|which|whole|entire|monorepo)\b)[\w.@-]{1,60}(?:'s)?\s+$/i
 const MAX_REPOSITORY_WORDS = 8
@@ -146,7 +154,8 @@ function mentionsOtherRepository(sentence: string): boolean {
   let seen = 0
   for (const m of sentence.matchAll(REPOSITORY_WORD)) {
     if (++seen > MAX_REPOSITORY_WORDS) break
-    if (NAMED_BEFORE.test(sentence.slice(Math.max(0, m.index - 64), m.index))) return true
+    const before = sentence.slice(Math.max(0, m.index - 96), m.index).replace(GENERIC_BEFORE, '')
+    if (NAMED_BEFORE.test(before.slice(-64))) return true
   }
   return false
 }
@@ -163,12 +172,22 @@ function cueBefore(sentence: string, start: number): boolean {
       .replace(/`[^`]*`/g, '`x`')
       .split(CLAUSE_BREAK)
       .pop() ?? ''
-  return PRODUCES_BEFORE.test(clause)
+  const produced = PRODUCES_BEFORE.exec(clause)
+  if (!produced) return false
+  // "Before writing code, read `x`": the path is read, not produced.
+  if (READS.test(clause.slice(produced.index + produced[0].length))) return false
+  return !COMMITTED.test(sentence)
 }
 
-function cueAfter(sentence: string, end: number): boolean {
+// A verb that uses an existing file, between a production verb and a path.
+const READS = /\b(?:read|see|open|consult|follow|check|load|review|edit|update|modify|run|use)\b/i
+
+function cueAfter(sentence: string, start: number, end: number): boolean {
   const after = sentence.slice(end, end + CUE_WINDOW)
   if (GENERATED_AFTER.test(after)) return !COMMITTED.test(sentence)
+  if (EXISTS_AFTER.test(after)) {
+    return CONDITION_BEFORE.test(sentence.slice(Math.max(0, start - CUE_WINDOW), start))
+  }
   return AFTER_CUE.test(after)
 }
 
@@ -271,7 +290,7 @@ export function extractFileReferences(content: string): FileReference[] {
         // something to produce.
         const end = m.index + m[0].length
         if (forbidsCreating(sentence, m.index, end) || saysRemoved(sentence, end)) continue
-        if (cueBefore(sentence, m.index) || cueAfter(sentence, end)) continue
+        if (cueBefore(sentence, m.index) || cueAfter(sentence, m.index, end)) continue
         if (inLinkedRepository(m[1], repositories)) continue
         add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'))
       }
