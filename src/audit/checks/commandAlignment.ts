@@ -2,6 +2,7 @@ import type { ContextIssue } from '../../types.js'
 import type { PackageJsonScripts } from '../../fs/readPackageJson.js'
 import { getLineEvidence } from '../evidence.js'
 import { isNegated, isProhibitedAfter } from '../negation.js'
+import { createCodeSpanTest } from '../lineContext.js'
 import type { ExpectedPackageManager, PackageManager } from '../packageManager.js'
 
 // Package-manager commands that are not package.json scripts.
@@ -67,13 +68,6 @@ const PROSE_FOLLOWERS = new Set(
     ' ',
   ),
 )
-
-/** True when `index` on `line` sits inside an inline code span. */
-function insideCodeSpan(line: string, index: number): boolean {
-  let ticks = 0
-  for (let i = line.indexOf('`'); i !== -1 && i < index; i = line.indexOf('`', i + 1)) ticks++
-  return ticks % 2 === 1
-}
 
 const TOKEN = /^[\w:.@/-]+$/
 
@@ -189,6 +183,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
   const seen = new Set<string>()
 
   content.split('\n').forEach((line, idx) => {
+    const insideCodeSpan = createCodeSpanTest(line)
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
       const pm = match[1] as PackageManager
       const after = line.slice(match.index + match[0].length)
@@ -209,7 +204,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
       if (
         !viaRun &&
         PROSE_FOLLOWERS.has(command.toLowerCase()) &&
-        !insideCodeSpan(line, match.index) &&
+        !insideCodeSpan(match.index) &&
         !isCodeLine(line, false)
       ) {
         continue
@@ -465,8 +460,9 @@ export function extractMakeTargets(content: string): MakeReference[] {
     // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot be checked.
     if (OUTSIDE_DIRECTORY.test(line)) return
 
+    const insideCodeSpan = createCodeSpanTest(line)
     for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
-      if (!codeLine && !insideCodeSpan(line, match.index)) continue
+      if (!codeLine && !insideCodeSpan(match.index)) continue
       const tokens = match[1].trim().split(/\s+/)
       let i = 0
       while (i < tokens.length && tokens[i].startsWith('-')) {

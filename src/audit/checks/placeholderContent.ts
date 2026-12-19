@@ -1,12 +1,19 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { afterNegationBefore, isProhibitedAfter } from '../negation.js'
+import { createCodeSpanTest } from '../lineContext.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
 
+// A placeholder is an upper-case TODO, or "todo:" opening a note. Lower-case
+// "todo" is a word (a todo list, a tool or test named todo, Rust's `todo!()`).
+const TODO = /\bTODO\b|\b[Tt]odo(?=\s*:)/
+const TBD = /\bTBD\b/i
+const MARKER_WORDS = /^(?:TODO|TBD|FIXME|XXX|HACK)$/i
+
 const TEMPLATE_MARKERS = [
-  /\bTODO\b/i,
-  /\bTBD\b/i,
+  TODO,
+  TBD,
   /lorem\s+ipsum/i,
   /<!--\s*describe/i,
   /<!--\s*list/i,
@@ -25,16 +32,48 @@ const SCOPED_MARKERS = [
 const PROHIBITED_VERB =
   /\b(?:leav(?:e|es|ing)|add(?:s|ing)?|writ(?:e|es|ing)|commit(?:s|ting)?|us(?:e|es|ing)|introduc(?:e|es|ing)|keep(?:s|ing)?|includ(?:e|es|ing)|ship(?:s|ping)?|merg(?:e|es|ing)|push(?:es|ing)?|check(?:s|ing)?\s+in)\b/i
 
+// After a comma, a negation only reaches a marker in a list of markers ("Do
+// not leave TODO, TBD, or FIXME"); "Do not add dependencies, TODO: document
+// setup" starts a new clause at the comma.
+const LIST_ITEM = /^\s*(?:(?:and|or|nor)\s+)?(?:TODO|TBD|FIXME|XXX|HACK)?\s*$/i
+
 function forbidsMarker(line: string, start: number, end: number): boolean {
   const scope = afterNegationBefore(line, start)
-  if (scope !== null && PROHIBITED_VERB.test(scope)) return true
+  if (scope !== null) {
+    const [first, ...rest] = scope.split(',')
+    const lastWord = first.trim().split(/\s+/).pop() ?? ''
+    const inList =
+      rest.length === 0 ||
+      (MARKER_WORDS.test(lastWord) && rest.every((part) => LIST_ITEM.test(part)))
+    if (inList && PROHIBITED_VERB.test(first)) return true
+  }
   return isProhibitedAfter(line, end)
+}
+
+// Words around a marker that make it the subject of a sentence about markers
+// rather than a gap in the text: "a TODO for code never written", "no TODO
+// left", "TODO/FIXME", "TODO comments", "a ticket, TODO, or ADR", and Go's
+// `context.TODO()`.
+const ABOUT_MARKERS_BEFORE =
+  /(?:\b(?:a|an|the|any|no|each|every|this|that|these|those|unresolved|open|remaining|leftover|stray|new)\s+|[/.])$/i
+const ABOUT_MARKERS_AFTER =
+  /^(?:\/|s?\s+(?:comments?|markers?|items?|lists?|notes?|tags?|entries|tracking)\b|,\s*(?:[\w-]+,?\s+)?(?:or|and)\b)/i
+const CONTEXT_WINDOW = 24
+
+function aboutMarkers(line: string, start: number, end: number): boolean {
+  const before = line.slice(Math.max(0, start - CONTEXT_WINDOW), start)
+  const after = line.slice(end, end + CONTEXT_WINDOW)
+  return ABOUT_MARKERS_BEFORE.test(before) || ABOUT_MARKERS_AFTER.test(after)
 }
 
 function hasPlaceholder(line: string, pattern: RegExp): boolean {
   const global = new RegExp(pattern.source, `${pattern.flags}g`)
+  const insideCodeSpan = createCodeSpanTest(line)
   for (const m of line.matchAll(global)) {
-    if (!forbidsMarker(line, m.index, m.index + m[0].length)) return true
+    const end = m.index + m[0].length
+    if (insideCodeSpan(m.index)) continue
+    if ((pattern === TODO || pattern === TBD) && aboutMarkers(line, m.index, end)) continue
+    if (!forbidsMarker(line, m.index, end)) return true
   }
   return false
 }
@@ -47,9 +86,21 @@ function looksLikeBlankTemplate(content: string, matchLine: string): boolean {
 export function checkPlaceholderContent(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
+  // Fenced blocks hold example code, whose TODO comments are part of the example.
+  const fenced = new Set<number>()
+  let inFence = false
+  lines.forEach((line, idx) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence
+      fenced.add(idx)
+    } else if (inFence) {
+      fenced.add(idx)
+    }
+  })
 
   for (const pattern of TEMPLATE_MARKERS) {
     lines.forEach((line, idx) => {
+      if (fenced.has(idx) && (pattern === TODO || pattern === TBD)) return
       if (hasPlaceholder(line, pattern)) {
         issues.push({
           id: `placeholder-${filePath}-${idx}`,

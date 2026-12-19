@@ -160,3 +160,14 @@ export function createLineContext(line: string): LineContext {
     sentenceAt,
   }
 }
+
+/**
+ * A test for whether an index on `line` sits inside an inline code span
+ * (after an odd number of backticks). The backticks are collected once, so
+ * each test is a binary search.
+ */
+export function createCodeSpanTest(line: string): (index: number) => boolean {
+  const ticks: number[] = []
+  for (let i = line.indexOf('`'); i !== -1; i = line.indexOf('`', i + 1)) ticks.push(i)
+  return (index) => lowerBound(ticks, index) % 2 === 1
+}
