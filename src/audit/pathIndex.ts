@@ -65,13 +65,16 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
   const lowerCase = new Set<string>()
   const links = new Set<string>()
   let count = 0
+  // A directory that cannot be listed may hold anything, so the index no
+  // longer proves absence.
+  let unlisted = false
   const done = (complete: boolean): Entries => ({
     byName,
     directories,
     all,
     lowerCase,
     links,
-    complete,
+    complete: complete && !unlisted,
   })
   const add = (rel: string, isDirectory: boolean): void => {
     count++
@@ -90,7 +93,10 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
     for (const dir of level) {
       if (count >= maxPaths) return done(false)
       const handle = await fs.opendir(path.join(repoPath, dir)).catch(() => null)
-      if (!handle) continue
+      if (!handle) {
+        unlisted = true
+        continue
+      }
       for await (const entry of handle) {
         if (count >= maxPaths) break
         if (entry.isDirectory() && SKIPPED_DIRECTORIES.has(entry.name)) continue

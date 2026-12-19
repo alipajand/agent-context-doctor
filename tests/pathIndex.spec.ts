@@ -83,4 +83,19 @@ describe('createPathIndex', () => {
     expect(await index.lookup('link/a.txt')).toBe('unknown')
     expect(await index.lookup('link')).toBe('unknown')
   })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'treats a directory it cannot list as unknown, not absent (#109 review)',
+    async () => {
+      await write('locked/AGENTS.md')
+      await fs.chmod(path.join(tmpDir, 'locked'), 0o111)
+      try {
+        const index = createPathIndex(tmpDir)
+        expect(await index.complete()).toBe(false)
+        expect(await index.lookup('locked/AGENTS.md')).toBe('unknown')
+      } finally {
+        await fs.chmod(path.join(tmpDir, 'locked'), 0o755)
+      }
+    },
+  )
 })
