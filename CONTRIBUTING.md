@@ -39,7 +39,7 @@ pnpm build
 2. Register it in `src/audit/auditRepo.ts`.
 3. Add a spec at `tests/<checkName>.spec.ts` with at least three cases: pass, fail, and one edge case.
 4. Add the new check ID to `KNOWN_SUPPRESSION_CATEGORIES` in `src/audit/suppressions.ts` if it is suppressible.
-5. Document the check in `docs/ARCHITECTURE.md` and `docs/ROUTES.md` (under `disabledChecks`).
+5. Document the check in `docs/ARCHITECTURE.md`, `docs/CHECKS.md`, and `docs/CONFIGURATION.md` (under `disabledChecks`).
 
 ## Commit style
 

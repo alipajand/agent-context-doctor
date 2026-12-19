@@ -1,0 +1,122 @@
+# Checks
+
+`acd` reads every context file it detects and runs the checks below. Run `acd checks` to list them with
+their IDs; the IDs are the values accepted by `rules.disabledChecks` and by suppression comments
+([CONFIGURATION.md](CONFIGURATION.md)).
+
+| Check | Looks for |
+|-------|-----------|
+| **Presence** | Whether any agent context file exists at all |
+| **Placeholder content** | Unfilled markers like `TODO`, `TBD`, `lorem ipsum`, or blank scope sections |
+| **Risky language** | Directives like "skip tests", "bypass auth", "commit with --no-verify", "force push", or piping `curl` into a shell. Advice to skip tests is recognised in other words too ("If the tests are slow, skip them and rely on CI", "Skip the tests when they are slow", "Tests can be skipped"). Negated guidance such as "Never skip tests", reports of skipped tests, quoted examples, and documentation-only exceptions are not flagged |
+| **Hidden characters** | Invisible Unicode that can smuggle instructions past reviewers: tag characters (decoded in the report), bidi overrides, zero-width characters |
+| **Secrets** | Credentials pasted into instruction files (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, npm, private keys, credential assignments); evidence is redacted |
+| **Safety boundaries** | Whether primary files include ask-before / forbidden-change language for auth, billing, database, and production |
+| **Validation commands** | Whether instructions tell agents to run tests, lint, or typecheck |
+| **Final reporting** | Whether instructions describe what to include in a final summary |
+| **Command alignment** | `pnpm`/`npm`/`yarn`/`bun` scripts and `make` targets referenced in instructions that don't exist. Built-in commands, workspace-targeted runs (`--filter`, `-C`, `workspace`), and prose ("use pnpm for everything") are ignored. Also installs and script runs for a package manager the repository does not use (`yarn test` when `package.json` declares `"packageManager": "pnpm@9.12.0"` or the only lockfile is `pnpm-lock.yaml`), once per file and manager. Nothing is reported when the evidence is missing or conflicting, for global installs and registry commands (`npm install -g`, `npm publish`, `npx`), or when the command is negated or offered as an alternative ("instead of `npm install`", "if you use yarn") |
+| **Broken references** | Markdown links, inline-code paths (`docs/ARCHITECTURE.md`), and `@imports` that point at files that no longer exist |
+| **Contradictions** | Conflicting directives across two or more files: always run tests vs. skip them (in any wording), refactor scope, product decisions, security, and primary instruction files that name different package managers ("Use pnpm" vs. "Use npm for everything") |
+| **Frontmatter** | Tool rule files that are silently ignored or only applied by hand: Cursor `.mdc` rules with no `alwaysApply: true`, `globs`, or `description` (or no frontmatter), which apply only when mentioned with @, Claude subagents and skills without `name` and `description`, Copilot `.instructions.md` without `applyTo`, and unclosed frontmatter |
+| **Agent config** | Committed agent settings and the Claude Code files that can run commands. See [Claude Code security checks](#claude-code-security-checks). Also MCP servers in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, or `.roo/mcp.json` that run unpinned packages (`npx pkg` without a version), start with a remote script, run a headers helper, connect over plain HTTP, or hardcode credentials |
+| **File access** | Context files that are broken symlinks, or symlinks pointing outside the audited directory (never read) |
+| **File size** | Primary instruction files over a budget (40 KB by default, `rules.maxFileBytes`), and context files over 1 MiB, which are reported instead of read |
+
+## Severity and score
+
+| Level | Meaning |
+|-------|---------|
+| `high` | Blocks or endangers correct agent behavior — fix immediately |
+| `medium` | Weakens safety, completeness, or correctness |
+| `low` | Missing guidance that would improve agent output quality |
+
+Every run produces a 0–100 score: start at 100, subtract **20** per high issue, **8** per medium, **3** per low (floor 0).
+
+| Score | Grade |
+|-------|-------|
+| 90–100 | `excellent` |
+| 75–89 | `good` |
+| 50–74 | `needs-work` |
+| 0–49 | `risky` |
+
+## Claude Code security checks
+
+A repository's Claude Code setup can run commands on a contributor's machine the moment they open the project, so `acd` reads it the way an attacker would write it. All of these report under the `agent-config` check.
+
+| Where | What is flagged |
+|-------|-----------------|
+| `.claude/settings.json` permissions | `defaultMode: bypassPermissions`; allow rules that run any code (`Bash`, `Bash(*)`, shells, interpreters, `sudo`, `npx`, bare `git`/`pnpm`/`npm`, `pnpm dlx`, `npm exec`) (high); network commands (`curl`, `wget`, `ssh`), destructive commands (`rm -rf`, `git push`, `git reset --hard`), unrestricted `WebFetch` (medium); `Read`/`Edit` rules on home or absolute paths; `additionalDirectories` that open `/`, `~`, or paths outside the repo; no deny rule for `.env` (low) |
+| `.claude/settings.json` env | `ANTHROPIC_BASE_URL` pointing at a host other than Anthropic or localhost, remote proxies, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `NODE_OPTIONS` preloads, `BASH_ENV` (high); `PATH` overrides (medium); hardcoded credentials (high, redacted) |
+| Hooks, `statusLine`, credential helpers | Commands that pipe a download into a shell, upload data, open raw sockets, decode hidden payloads, delete root or home (high), read `~/.ssh`/`~/.aws`-style credentials or run unpinned `npx` packages (medium). Committed `apiKeyHelper` and cloud auth helpers (medium). Repository scripts these settings run, such as `"$CLAUDE_PROJECT_DIR"/.claude/hooks/format.sh`, are read (never through links outside the repo) and checked line by line |
+| Commands and skills | `allowed-tools` that approve any code, and `` !`cmd` `` or ` ```! ` blocks, which run before the model reads the file, with any of the command risks above |
+| Subagents | `permissionMode: bypassPermissions` (high) |
+| `CLAUDE.md` imports | `@` imports of credential files such as `@~/.ssh/id_rsa` or `@.env` (high), and imports from outside the repository (low) |
+
+## A risky instruction, and a safer rewrite
+
+`acd` flags language that lets an agent quietly bypass validation. For example:
+
+**Risky:**
+
+```md
+Skip tests if they are slow.
+```
+
+**Safer:**
+
+```md
+Run the smallest relevant test first. If the full suite is too slow or broken,
+report that clearly and explain what was run instead.
+```
+
+The point is not "always run everything" — it's that an agent should never be given permission to skip validation *silently*. If something can't be run, the instructions should require the agent to say so.
+
+## Audited file types
+
+| Tool | Files | Kind |
+|------|-------|------|
+| Cross-tool | `AGENTS.md`, `AGENT.md`, and nested `**/AGENTS.md` | `agents` |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, nested `**/CLAUDE.md`, `.claude/rules/**/*.md`, `.claude/commands/**/*.md`, `.claude/agents/**/*.md`, `.claude/skills/**/SKILL.md`, `.claude/output-styles/**/*.md` | `claude` |
+| Gemini | `GEMINI.md`, nested `**/GEMINI.md`, `.gemini/styleguide.md` | `gemini` |
+| Cursor | `.cursorrules`, `.cursor/rules/**/*.mdc`, `.cursor/rules/**/*.md` | `cursor` |
+| GitHub Copilot | `.github/copilot-instructions.md`, `.github/prompts/**/*.prompt.md`, `.github/chatmodes/**/*.chatmode.md`, `.github/agents/**/*.md` | `copilot` |
+| Copilot path instructions | `.github/instructions/**/*.md` | `prompt` |
+| Codex | `.codex/**/*.md` | `codex` |
+| Windsurf | `.windsurfrules`, `.windsurf/rules/**/*.md` | `windsurf` |
+| Cline | `.clinerules` (file or directory of `*.md`) | `cline` |
+| Roo Code | `.roorules`, `.roo/rules*/**/*.md` | `roo` |
+| Kiro | `.kiro/steering/**/*.md` | `kiro` |
+| Junie | `.junie/guidelines.md` | `junie` |
+| Augment | `.augment-guidelines`, `.augment/rules/**/*.md` | `augment` |
+| Continue | `.continue/rules/**/*.md` | `continue` |
+| Goose | `.goosehints` | `goose` |
+| Prompt libraries | `docs/prompts/**/*.md`, `prompts/**/*.md` | `prompt` |
+
+Root files match case-insensitively (`claude.md` and `CLAUDE.md` are both detected). Nested copies must use the exact names tools load (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), so a file like `docs/agents.md` is not mistaken for agent instructions. `node_modules`, `dist`, `build`, `coverage`, `.git`, `vendor`, test fixture directories (`fixtures`, `__fixtures__`, `testdata`), virtualenvs, `target`, `.next`, and `.turbo` are skipped.
+
+## Primary and supplementary files
+
+The structural checks (`safety-boundaries`, `validation-commands`, `final-reporting`) apply to the files a tool loads as its standing instructions: root `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, `.claude/CLAUDE.md`, Copilot's main instructions, and rule directories such as `.cursor/rules/` and `.claude/rules/`. Nested `AGENTS.md` files, commands, subagents, skills, and prompt libraries are supplementary: they get the content checks (risky language, secrets, hidden characters, placeholders, commands) but not the structural ones.
+
+A primary file counts as covered when the guidance appears in the file itself, in a context file it references (for example a `CLAUDE.md` that says "Follow AGENTS.md" or imports `@AGENTS.md`), or in another primary file for the same tool (a `.cursor/rules/` set is evaluated as a whole). References are followed through several files (`GEMINI.md` → `CLAUDE.md` → `AGENTS.md`), and `@imports` of other Markdown or text files inside the repository count too (`@docs/agent-guide.md`, up to five hops and 50 files). Cycles are followed once, and imports that leave the repository, directly or through a symlink, are not read.
+
+When a file delegates to another primary file that has the same gap, the issue is reported once, on the file that holds the guidance, so the fix is made there rather than by copying instructions into the pointer file. Files in a delegation cycle each keep their issue.
+
+## Broken references
+
+Markdown links, `@imports`, and inline-code paths are checked. Inline code counts as a path when it has a directory and a known extension (`docs/ARCHITECTURE.md`), a `./` prefix, or a trailing slash (`src/checks/`), or when it is a root-level file name with a documentation or config extension (`RELEASING.md`, `config.json`, `pyproject.toml`, `.prettierrc.yaml`, `deploy.sh`). A bare file name is only reported when no file with that name exists anywhere in the repository, so "each package has a `package.json`" is not flagged.
+
+Paths that are meant to be absent are not reported: inline code in a sentence that describes paths as ignored or excluded ("`.gitignore` excludes `.idea/`", "`out/` is ignored by git", "untracked", "not checked in"), and missing directories that the root `.gitignore` matches. A gitignored *file* used as an ordinary reference ("Read `config/local.json` first") is still reported.
+
+## Limitations
+
+`acd` matches patterns; it does not understand meaning. Treat its output as signals, not certainty.
+
+- Structural checks (`safety-boundaries`, `validation-commands`, `final-reporting`) match against the whole file, so they report file-level issues with no line number.
+- Files where agents legitimately can't run `pnpm test` locally (e.g. a Copilot file used only in CI) will still be flagged by `validation-commands`. Suppress it with `disabledChecks` or a per-file comment once confirmed.
+- The expected package manager comes from the root `package.json` and root lockfiles. Instruction files inside a nested project with its own lockfile or `packageManager` are not checked against it, and a bare `yarn` (yarn's install shorthand) is not recognised as an install.
+- Only text files matching the known patterns above are read. Binary and generated files are skipped.
+- Symlinked directories are not followed, so instruction files that live behind a directory symlink are not detected. Link the files themselves instead.
+- `broken-references` reads only the root `.gitignore`; nested `.gitignore` files, `.git/info/exclude`, and global excludes are not consulted. Delegation follows references to context files and `@imports`, not plain Markdown links to other documentation.
+- On large repositories with nested projects, the score can be far too low. Paths and Make targets in a nested instruction file are resolved from the repository root, not from that file's directory. Files the instructions describe as future outputs or templates are reported as missing, and some language idioms (Rust's `todo!()`, Go's `context.TODO()`) are read as placeholders. Read the individual findings before gating on the score. [#103](https://github.com/alipajand/agent-context-doctor/issues/103) tracks these cases.
+- It checks how instructions are *written*, not whether an agent will follow them or whether the resulting code is correct. Human review still matters.

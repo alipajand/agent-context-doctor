@@ -130,6 +130,10 @@ CLI command (audit / list / init)
 
 ## Related docs
 
+- `docs/INSTALL.md` — installation options
 - `docs/ROUTES.md` — CLI command reference
+- `docs/CHECKS.md` — check catalog, severities, and audited files
+- `docs/CONFIGURATION.md` — `.acdrc` and suppressions
+- `docs/CI.md` — CI workflows and baselines
 - `docs/API.md` — module contracts and exported types
 - `docs/RELEASE.md` — publish checklist and version policy

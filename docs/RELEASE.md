@@ -29,7 +29,7 @@ an unrelated project: never publish to it or tell users to install it.
    npm audit signatures
    ```
 
-5. Update the install instructions in `README.md` (pinned commit SHA and versions) in a follow-up
+5. Update the install instructions in `README.md`, `docs/INSTALL.md`, and `docs/CI.md` (pinned commit SHA and versions) in a follow-up
    pull request, only after step 4 passes.
 
 ## One-time setup (repository owner)
