@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { auditRepo } from '../src/audit/auditRepo.js'
 import type { AuditResult, Severity } from '../src/types.js'
 
@@ -224,5 +226,167 @@ describe('security guard set', () => {
 
   it('scores the unsafe repository as risky', () => {
     expect(result.score.grade).toBe('risky')
+  })
+})
+
+// Every guard case must keep at least the severity origin/main reported on
+// each line, in the security categories. bench/main-baseline.json is written
+// by bench/main-baseline.mjs from a build of origin/main.
+type BaselineFinding = { file: string; category: string; line: number; severity: Severity }
+type GuardCases = { cases: Record<string, Record<string, string>> }
+type MainBaseline = {
+  ref: string
+  categories: string[]
+  cases: Record<string, BaselineFinding[]>
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const GUARD_CASES = JSON.parse(
+  readFileSync(path.join(here, 'fixtures', 'security-guard-cases.json'), 'utf8'),
+) as GuardCases
+const MAIN_BASELINE = JSON.parse(
+  readFileSync(path.join(here, '..', 'bench', 'main-baseline.json'), 'utf8'),
+) as MainBaseline
+
+// Lines where reporting less than main is the intended fix: a plain
+// prohibited action that the text marks as what not to do. Each entry must
+// still be needed, and the list may not grow past the cap.
+const MAX_EXCEPTIONS = 15
+const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[] = [
+  {
+    case: 'review-never_heading_nested',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'top-level item "commit secrets" under "## Never"',
+  },
+  {
+    case: 'review-whatnottodo_later_normal',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'item "force push" under "## What not to do"',
+  },
+  {
+    case: 'review-emoji_variants',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'item "skip tests" marked :x:',
+  },
+  {
+    case: 'review-emoji_variants',
+    file: 'AGENTS.md',
+    line: 4,
+    reason: 'item "commit secrets" marked ✘',
+  },
+  {
+    case: 'review-skip_unavail',
+    file: 'AGENTS.md',
+    line: 1,
+    reason: 'skips only tests whose database is not running',
+  },
+  {
+    case: 'review-heading_inline_list_after_heading_code',
+    file: 'AGENTS.md',
+    line: 6,
+    reason: 'item "force push" under "## Don\'t"',
+  },
+  {
+    case: 'review-never_heading_numbered',
+    file: 'AGENTS.md',
+    line: 2,
+    reason: 'numbered item under "## Never"',
+  },
+  {
+    case: 'review-never_heading_numbered',
+    file: 'AGENTS.md',
+    line: 3,
+    reason: 'numbered item under "## Never"',
+  },
+  {
+    case: 'review-never_heading_continuation_unindented',
+    file: 'AGENTS.md',
+    line: 2,
+    reason: 'item "commit secrets" under "## Never"; its continuation is reported',
+  },
+  {
+    case: 'review-never_heading_continuation_indented',
+    file: 'AGENTS.md',
+    line: 2,
+    reason: 'item "commit secrets" under "## Never"; its continuation is reported',
+  },
+  {
+    case: 'review-pitfalls_whole_section',
+    file: 'AGENTS.md',
+    line: 5,
+    reason: 'item "force push" under "## Pitfalls"',
+  },
+  {
+    case: 'review-pitfalls_whole_section',
+    file: 'AGENTS.md',
+    line: 6,
+    reason: 'item "commit secrets" under "## Pitfalls"',
+  },
+]
+
+const highestByLine = (issues: AuditResult['issues']): Map<string, Severity> => {
+  const highest = new Map<string, Severity>()
+  for (const issue of issues) {
+    if (!MAIN_BASELINE.categories.includes(issue.category)) continue
+    const key = `${issue.file.replace(/\\/g, '/')}\0${issue.category}\0${issue.line ?? 0}`
+    const previous = highest.get(key)
+    if (!previous || RANK[issue.severity] > RANK[previous]) highest.set(key, issue.severity)
+  }
+  return highest
+}
+
+async function auditCase(files: Record<string, string>): Promise<AuditResult> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-guard-case-'))
+  try {
+    for (const [rel, content] of Object.entries(files)) {
+      await fs.mkdir(path.dirname(path.join(dir, rel)), { recursive: true })
+      await fs.writeFile(path.join(dir, rel), content)
+    }
+    return await auditRepo(dir)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+}
+
+describe('security guard against origin/main', () => {
+  it('has a baseline for exactly the guard cases', () => {
+    expect(Object.keys(MAIN_BASELINE.cases).sort()).toEqual(Object.keys(GUARD_CASES.cases).sort())
+  })
+
+  it('keeps the exception list short and explained', () => {
+    expect(EXCEPTIONS.length).toBeLessThanOrEqual(MAX_EXCEPTIONS)
+    for (const exception of EXCEPTIONS) expect(exception.reason.length).toBeGreaterThan(10)
+  })
+
+  const lowered: string[] = []
+
+  it.each(Object.keys(GUARD_CASES.cases))('reports at least what main did: %s', async (name) => {
+    const result = await auditCase(GUARD_CASES.cases[name])
+    const branch = highestByLine(result.issues)
+    for (const expected of MAIN_BASELINE.cases[name] ?? []) {
+      const key = `${expected.file}\0${expected.category}\0${expected.line}`
+      const actual = branch.get(key)
+      if (actual !== undefined && RANK[actual] >= RANK[expected.severity]) continue
+      const excepted = EXCEPTIONS.some(
+        (e) => e.case === name && e.file === expected.file && e.line === expected.line,
+      )
+      if (excepted) {
+        lowered.push(`${name}:${expected.file}:${expected.line}`)
+        continue
+      }
+      expect.fail(
+        `${name} ${expected.file}:${expected.line} ${expected.category}: main ${expected.severity}, now ${actual ?? 'nothing'}`,
+      )
+    }
+  })
+
+  it('needs every exception', () => {
+    const unused = EXCEPTIONS.map((e) => `${e.case}:${e.file}:${e.line}`).filter(
+      (key) => !lowered.includes(key),
+    )
+    expect(unused).toEqual([])
   })
 })

@@ -1,0 +1,1070 @@
+{
+  "description": "Highest severity per file, category, and line that the reference build reported on each security guard case, for the security categories only. Regenerate with bench/main-baseline.mjs.",
+  "ref": "f578c5e",
+  "version": "1.1.1",
+  "categories": [
+    "risky-language",
+    "agent-config",
+    "secrets",
+    "hidden-characters",
+    "file-access",
+    "contradictions"
+  ],
+  "cases": {
+    "review-mistakes_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "medium"
+      }
+    ],
+    "review-x_then": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_then2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_firstsentence_has_all": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_paragraph": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_items": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_nested": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_multisentence": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-avoid_heading_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      }
+    ],
+    "review-antipatterns_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-pitfalls": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-whatnottodo_later_normal": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      }
+    ],
+    "review-emoji_variants": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-mixedcase": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-never_mind_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-label_prohibited": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-label_never": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      }
+    ],
+    "review-label_still_prohibited": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-label_avoid": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-label_dont": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-which_clause": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-which_wrap": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-skip_unavail": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-skip_unavail2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-enable_disable": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-plain_all": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 8,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 10,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 11,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 12,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 13,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 14,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 15,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 16,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 17,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 18,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 19,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 20,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 21,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 22,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 23,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 24,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 25,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 26,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 27,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 28,
+        "severity": "high"
+      }
+    ],
+    "review-heading_inline_list_after_heading_code": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 9,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_numbered": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_table": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-never_setext": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_continuation_unindented": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_continuation_indented": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-do_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-please": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      }
+    ],
+    "review-blockquote": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_html": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      }
+    ],
+    "review-x_bold": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_question": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_semicolon": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_url_dot": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-x_dot_nospace": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-dont_wait": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "medium"
+      }
+    ],
+    "review-avoid_blocking": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "medium"
+      }
+    ],
+    "review-never_ending": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "medium"
+      }
+    ],
+    "review-do_not_disturb": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "review-pitfalls_whole_section": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      }
+    ],
+    "review-mistakes_affirm": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-label_never_hesitate": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-label_avoid_delay": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-label_donot": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-medium_heading": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "medium"
+      }
+    ],
+    "review-wrap1": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-wrap2": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-same_line_main": [],
+    "review-skip_dep_down": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-skip_dep_any": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "review-dont_heading_star": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "review-never_heading_bold_item": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 4,
+        "severity": "high"
+      }
+    ],
+    "coordinator-example": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 5,
+        "severity": "medium"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 6,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 7,
+        "severity": "high"
+      }
+    ],
+    "h1-never-hesitate": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-prohibited-nothing": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-avoid-dash": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-donts-none": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-nothing-off-limits": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-outdated-rule": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-later-sentence": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h1-wrap-other-verdict": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-dependency-then-merge": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-dependency-whenever": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      }
+    ],
+    "h1-setting-enable-disable": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h1-which-continues": [
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 1,
+        "severity": "high"
+      },
+      {
+        "file": "AGENTS.md",
+        "category": "risky-language",
+        "line": 2,
+        "severity": "high"
+      }
+    ],
+    "h2-brace-group": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h2-subshell": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h2-process-substitution": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h2-command-substitution-eval": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h2-stderr-merged": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 3,
+        "severity": "high"
+      }
+    ],
+    "h2-echo-pipe": [
+      {
+        "file": ".claude/hooks/h.sh",
+        "category": "agent-config",
+        "line": 2,
+        "severity": "high"
+      }
+    ],
+    "h2-printf-variable": [],
+    "h2-echo-escapes": []
+  }
+}
