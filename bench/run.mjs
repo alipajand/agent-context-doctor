@@ -33,12 +33,19 @@ const root = path.resolve(here, '..')
 
 function parseArgs(argv) {
   const args = { cli: path.join(root, 'dist/cli.js'), cache: null, only: null, out: null }
+  // A flag that takes a value must have one, so `--only` at the end cannot
+  // silently run the whole corpus.
+  const value = (i) => {
+    const next = argv[i + 1]
+    if (next === undefined || next.startsWith('--')) throw new Error(`${argv[i]} needs a value`)
+    return next
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg === '--cli') args.cli = path.resolve(argv[++i])
-    else if (arg === '--cache') args.cache = path.resolve(argv[++i])
-    else if (arg === '--only') args.only = argv[++i]
-    else if (arg === '--out') args.out = path.resolve(argv[++i])
+    if (arg === '--cli') args.cli = path.resolve(value(i++))
+    else if (arg === '--cache') args.cache = path.resolve(value(i++))
+    else if (arg === '--only') args.only = value(i++)
+    else if (arg === '--out') args.out = path.resolve(value(i++))
     else if (arg === '--unlabeled') args.unlabeled = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
@@ -221,6 +228,9 @@ function pct(n, d) {
 function main() {
   const args = parseArgs(process.argv.slice(2))
   const corpus = JSON.parse(fs.readFileSync(path.join(here, 'corpus.json'), 'utf8')).repos
+  if (args.only && !corpus.some((entry) => entry.repo === args.only)) {
+    throw new Error(`--only ${args.only} is not in the corpus`)
+  }
   const labelsFile = path.join(here, 'labels.json')
   const labels = fs.existsSync(labelsFile)
     ? JSON.parse(fs.readFileSync(labelsFile, 'utf8')).repos
