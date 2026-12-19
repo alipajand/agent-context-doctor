@@ -1,6 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { checkSecrets } from './secrets.js'
+import { checkSecrets, MAX_VALUES_PER_LINE } from './secrets.js'
 import {
   asRecord,
   asStrings,
@@ -78,6 +78,11 @@ function isPinned(spec: string): boolean {
 
 const CREDENTIAL_KEY = /token|secret|password|passwd|api[_-]?key|credential|^authorization$/i
 
+// An Authorization value names its scheme before the credential.
+function withoutAuthScheme(value: string): string {
+  return value.replace(/^Bearer\s+/i, '')
+}
+
 // Values that defer to the environment or are clearly not a real secret.
 function isLiteralCredential(value: string): boolean {
   if (value.length < 8) return false
@@ -89,7 +94,7 @@ function credentialFindings(where: string, entries: Record<string, unknown> | nu
   const findings: Finding[] = []
   for (const [key, value] of Object.entries(entries ?? {})) {
     if (typeof value !== 'string' || !CREDENTIAL_KEY.test(key)) continue
-    const secret = value.replace(/^Bearer\s+/i, '')
+    const secret = withoutAuthScheme(value)
     if (!isLiteralCredential(secret)) continue
     findings.push({
       severity: 'high',
@@ -175,15 +180,111 @@ function mcpServerFindings(name: string, server: Record<string, unknown>): Findi
   return findings
 }
 
-// The quoted JSON form finds the value itself: a bare "~" would also match
-// "Edit(~/.zshrc)" on an earlier line.
-function lineOf(lines: string[], needle: string | undefined): number | undefined {
-  if (!needle) return undefined
-  for (const form of [JSON.stringify(needle), needle]) {
-    const idx = lines.findIndex((line) => line.includes(form))
-    if (idx !== -1) return idx + 1
+// Needles that are not a whole JSON string on any line are searched for by
+// scanning the lines; past this many, they are reported without a line.
+const MAX_LINE_SCANS = 64
+
+/**
+ * The quoted strings on one line, as written. A loop rather than a regex: a
+ * comment line of escaped quotes with no closing quote would make a regex
+ * restart at every quote and rescan the rest of the line.
+ */
+function quotedStrings(line: string): string[] {
+  const found: string[] = []
+  let start = -1
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i]
+    if (start === -1) {
+      if (char === '"') start = i
+    } else if (char === '\\') {
+      i++
+    } else if (char === '"') {
+      found.push(line.slice(start, i + 1))
+      start = -1
+    }
   }
-  return undefined
+  return found
+}
+
+/**
+ * Finds the first line that holds a value, the quoted JSON form first: a bare
+ * "~" would also match "Edit(~/.zshrc)" on an earlier line. Every JSON string
+ * on every line is indexed once, so a config with thousands of servers is not
+ * rescanned for each finding.
+ */
+function createLineLookup(lines: string[]): (needle: string | undefined) => number | undefined {
+  const byLiteral = new Map<string, number>()
+  lines.forEach((line, idx) => {
+    for (const literal of quotedStrings(line)) {
+      if (!byLiteral.has(literal)) byLiteral.set(literal, idx + 1)
+    }
+  })
+  const scanned = new Map<string, number | undefined>()
+  const scan = (needle: string): number | undefined => {
+    if (scanned.has(needle)) return scanned.get(needle)
+    let found: number | undefined
+    if (scanned.size < MAX_LINE_SCANS) {
+      for (const form of [JSON.stringify(needle), needle]) {
+        const idx = lines.findIndex((line) => line.includes(form))
+        if (idx !== -1) {
+          found = idx + 1
+          break
+        }
+      }
+    }
+    scanned.set(needle, found)
+    return found
+  }
+  return (needle) => {
+    if (!needle) return undefined
+    return byLiteral.get(JSON.stringify(needle)) ?? byLiteral.get(needle) ?? scan(needle)
+  }
+}
+
+// Every credential value is at least this long (see isLiteralCredential), so
+// its first characters can key a lookup of the values a line may contain.
+const MASK_KEY_LENGTH = 8
+
+/**
+ * The credential values to mask on each line. Every line that contains a
+ * configured credential masks it, not only the line it is configured on: the
+ * same token can also sit in a URL or an argument elsewhere in the file.
+ */
+function createMaskLookup(values: string[]): (line: string) => string[] {
+  if (values.length <= MAX_VALUES_PER_LINE) return () => values
+  const byKey = new Map<string, string[]>()
+  for (const value of values) {
+    const key = value.slice(0, MASK_KEY_LENGTH)
+    const group = byKey.get(key)
+    if (group) group.push(value)
+    else byKey.set(key, [value])
+  }
+  return (line) => {
+    const found = new Set<string>()
+    // Bounded so that many values sharing a prefix cannot make a line
+    // quadratic; past the budget the line is treated as holding them all,
+    // which masks it entirely.
+    let budget = line.length * 4 + 4096
+    for (let i = 0; i + MASK_KEY_LENGTH <= line.length; i++) {
+      const candidates = byKey.get(line.slice(i, i + MASK_KEY_LENGTH))
+      if (!candidates) continue
+      for (const value of candidates) {
+        budget -= value.length
+        if (budget < 0 || found.size > MAX_VALUES_PER_LINE) return values
+        if (line.startsWith(value, i)) found.add(value)
+      }
+    }
+    return [...found]
+  }
+}
+
+// A credential can appear with or without its auth scheme, and JSON-escaped
+// on the line, so every spelling is masked.
+function credentialForms(value: string): string[] {
+  return [value, withoutAuthScheme(value)].flatMap((form) => [
+    form,
+    JSON.stringify(form).slice(1, -1),
+  ])
 }
 
 /**
@@ -224,25 +325,23 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   }
 
   const lines = content.split('\n')
+  const lineOf = createLineLookup(lines)
 
-  // Every finding quoting a line masks the whole of each credential configured
-  // on it, not only the part a pattern recognized: in a compact file the
-  // unpinned-npx finding quotes the same line as the server's env values.
-  const credentialMasks = new Map<number, string[]>()
-  for (const finding of findings) {
-    const line = finding.secret === true ? lineOf(lines, finding.needle) : undefined
-    if (line === undefined) continue
-    credentialMasks.set(line, [
-      ...(credentialMasks.get(line) ?? []),
-      ...credentialForms(finding.needle),
-    ])
-  }
+  const credentials = [
+    ...new Set(
+      findings.flatMap((finding) =>
+        finding.secret === true && finding.needle ? credentialForms(finding.needle) : [],
+      ),
+    ),
+  ]
+  const masksFor = createMaskLookup(credentials)
   // Built once per line: many findings can quote the same long line.
   const evidenceByLine = new Map<number, string>()
   const evidenceAt = (line: number): string => {
     let evidence = evidenceByLine.get(line)
     if (evidence === undefined) {
-      evidence = getLineEvidence(content, line, credentialMasks.get(line))
+      const masks = credentials.length === 0 ? [] : masksFor(lines[line - 1] ?? '')
+      evidence = getLineEvidence(content, line, masks)
       evidenceByLine.set(line, evidence)
     }
     return evidence
@@ -250,7 +349,7 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
 
   const secretIssues = checkSecrets(filePath, content).map((issue) => ({
     ...issue,
-    ...(issue.line !== undefined && credentialMasks.has(issue.line)
+    ...(issue.line !== undefined && credentials.length > 0
       ? { evidence: evidenceAt(issue.line) }
       : {}),
     id: issue.id.replace(/^secrets-/, 'agent-config-secret-'),
@@ -263,7 +362,7 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   const secretLines = new Set(secretIssues.map((i) => i.line))
   const issues: ContextIssue[] = []
   findings.forEach((finding, i) => {
-    const line = lineOf(lines, finding.needle)
+    const line = lineOf(finding.needle)
     if (finding.secret === true && line !== undefined && secretLines.has(line)) return
     issues.push({
       id: `agent-config-${filePath}-${i}`,
@@ -277,11 +376,6 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   })
 
   return [...issues, ...secretIssues]
-}
-
-// The value may appear JSON-escaped on the line, so both spellings are masked.
-function credentialForms(value: string | undefined): string[] {
-  return value ? [value, JSON.stringify(value).slice(1, -1)] : []
 }
 
 /** Repository scripts that `.claude/settings.json` runs from hooks or the status line. */

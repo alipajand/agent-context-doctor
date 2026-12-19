@@ -385,6 +385,8 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
 
   for (const issue of issues) {
     // Checks mask what they quote; this catches any text quoted some other way.
+    // Ids embed quoted paths and script names, and are printed in JSON reports.
+    issue.id = redactSecrets(issue.id)
     issue.message = redactSecrets(issue.message)
     issue.recommendation = redactSecrets(issue.recommendation)
     if (issue.evidence !== undefined) issue.evidence = redactSecrets(issue.evidence)

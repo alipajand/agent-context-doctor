@@ -83,6 +83,25 @@ describe('extractPackageManagerInvocations', () => {
     expect(managers(content)).toEqual(['pnpm:1'])
   })
 
+  it.each([
+    '`npm install` is not allowed; it creates package-lock.json.',
+    'Use pnpm. npm install is forbidden.',
+    'Running `npm install` is prohibited.',
+    '- `yarn` / `npm install` are not supported.',
+    'Replace `npm run build` with `pnpm build`.',
+    '`npm run build` is forbidden.',
+    '`npm run build:prod` is forbidden.',
+    'npm run build:prod --silent is not allowed.',
+  ])('ignores a command the line rules out after naming it: %s', (content) => {
+    expect(managers(content).filter((m) => !m.startsWith('pnpm'))).toEqual([])
+  })
+
+  it('still reports a command whose condition, not the command, is ruled out', () => {
+    expect(managers('Run `npm install` when the lockfile is not supported.')).toEqual(['npm:1'])
+    expect(managers('Run `npm install` once the lockfile is not supported.')).toEqual(['npm:1'])
+    expect(managers('Run npm run build:prod. It is forbidden to edit dist.')).toEqual(['npm:1'])
+  })
+
   it('accepts a Corepack hash suffix', () => {
     const declared = `pnpm@11.15.0+sha512.${'a1'.repeat(64)}`
     expect(resolveExpectedPackageManager(declared, [])?.manager).toBe('pnpm')
@@ -134,6 +153,11 @@ describe('checkPackageManagerAlignment', () => {
 
   it('reports nothing when the expected manager is unknown', () => {
     expect(checkPackageManagerAlignment('AGENTS.md', 'Run `yarn test`.', null)).toEqual([])
+  })
+
+  it('accepts a forbidden script run with another manager', () => {
+    const content = 'Use pnpm. `npm run build:prod` is forbidden.'
+    expect(checkPackageManagerAlignment('AGENTS.md', content, pnpm)).toEqual([])
   })
 })
 

@@ -23,7 +23,7 @@ for quality, safety, contradictions, and stale commands. It is **not** an AI pro
 
 ## Tech stack
 
-- TypeScript, ESM, Node.js ≥ 18
+- TypeScript, ESM, Node.js ≥ 22.12
 - pnpm
 - `commander`, `tinyglobby`, `zod`, `picocolors`
 - `vitest` for tests, `tsx` for dev, `prettier` for formatting

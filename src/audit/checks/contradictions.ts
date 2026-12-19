@@ -1,6 +1,7 @@
 import type { ContextIssue, Severity } from '../../types.js'
 import { createLineContext, type LineContext } from '../lineContext.js'
 import { findSkipValidation } from '../skipValidation.js'
+import { isProhibitedAfter, isRejectedAlternative } from '../negation.js'
 import { isPrimaryInstructionFile } from '../detectContextFiles.js'
 import { toDisplayText } from '../../text/displayText.js'
 import { redactSecrets } from './secrets.js'
@@ -120,11 +121,18 @@ function findMatches(
         let match: RegExpExecArray | null = null
         let context: LineContext | null = null
         for (const m of line.matchAll(global)) {
-          if (ignoreNegated) context ??= createLineContext(line)
-          if (!context?.negatedAt(m.index)) {
-            match = m
-            break
+          if (ignoreNegated) {
+            context ??= createLineContext(line)
+            if (
+              context.negatedAt(m.index) ||
+              isRejectedAlternative(line, m.index) ||
+              isProhibitedAfter(line, m.index + m[0].length)
+            ) {
+              continue
+            }
           }
+          match = m
+          break
         }
         if (match) {
           matches.push({ phrase: toPhrase(match[0]), file: path })

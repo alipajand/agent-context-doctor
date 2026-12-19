@@ -342,6 +342,46 @@ describe('checkContradictions package manager and skipped tests (#64)', () => {
     ).toEqual([])
   })
 
+  it('reports advice to skip tests outside the clause of a documentation-only exception', () => {
+    expect(
+      groups([
+        { path: 'AGENTS.md', content: 'Always run tests before finishing.' },
+        {
+          path: 'CLAUDE.md',
+          content: 'For docs-only changes update README, but skip the tests for code changes.',
+        },
+      ]),
+    ).toEqual(['contradiction-tests'])
+  })
+
+  it('reports conditional advice to skip tests whose condition is ruled out', () => {
+    const content =
+      'Always run tests before finishing.\nSkip tests once network access is forbidden.'
+    expect(checkContradictions([{ path: 'AGENTS.md', content }]).map((i) => i.category)).toEqual([
+      'contradictions',
+    ])
+  })
+
+  it('does not read a rule against skipping tests as permission to skip them', () => {
+    const content = 'Always run tests before finishing. Skipping tests is not allowed.'
+    expect(checkContradictions([{ path: 'AGENTS.md', content }])).toEqual([])
+  })
+
+  it('masks a token that the evidence cut would shorten past recognition', () => {
+    // Assembled at runtime so no credential-shaped literal is committed.
+    const token = 'ghp' + '_' + 'Q7wErTy9Ui'.repeat(4)
+    // Whitespace collapses in the evidence, so the token lands inside the
+    // shown 160 characters while sitting across the 640-character cut.
+    const line = `Skip the tests ${' '.repeat(586)}${token} ok`
+    const [issue] = checkContradictions([
+      { path: 'AGENTS.md', content: `Always run tests before finishing.\n${line}` },
+    ])
+    expect(issue?.category).toBe('contradictions')
+    const shown = `${issue.evidence} ${issue.recommendation}`
+    expect(shown).toContain('ghp_')
+    expect(shown).not.toMatch(/ghp_[A-Za-z0-9]{5}/)
+  })
+
   it('handles hostile lines in linear time and bounds the evidence', () => {
     const start = Date.now()
     const issues = checkContradictions([

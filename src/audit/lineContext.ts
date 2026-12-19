@@ -1,6 +1,6 @@
 import { CLAUSE_BREAK, NEGATION } from './negation.js'
 
-type Span = { start: number; end: number }
+export type Span = { start: number; end: number }
 
 export type LineContext = {
   /** Same answer as `isNegated(line, index)`: a negation earlier in the same clause. */
@@ -15,13 +15,13 @@ export type LineContext = {
   sentenceAt(index: number): Span
 }
 
-type Spans = { starts: number[]; ends: number[] }
+export type Spans = { starts: number[]; ends: number[] }
 
 // Quoted parts of one sentence, sorted by start, with the furthest end so far,
 // so "is this index quoted" is one binary search.
 type QuotedIndex = { starts: number[]; maxEnds: number[] }
 
-function collectSpans(line: string, pattern: RegExp): Spans {
+export function collectSpans(line: string, pattern: RegExp): Spans {
   const global = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`)
   const starts: number[] = []
   const ends: number[] = []
@@ -34,7 +34,7 @@ function collectSpans(line: string, pattern: RegExp): Spans {
 }
 
 /** Index of the first value greater than or equal to `target`, or `values.length`. */
-function lowerBound(values: readonly number[], target: number): number {
+export function lowerBound(values: readonly number[], target: number): number {
   let lo = 0
   let hi = values.length
   while (lo < hi) {

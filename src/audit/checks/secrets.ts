@@ -9,6 +9,8 @@ type SecretPattern = {
   group?: number
   /** Extra filter for broad patterns. */
   looksReal?: (value: string) => boolean
+  /** The match names the kind of secret without holding any of it, so it stays visible. */
+  shown?: boolean
 }
 
 // Generic assignments only count when the value looks like a credential:
@@ -41,6 +43,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     label: 'private key',
     pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/g,
     severity: 'high',
+    shown: true,
   },
   {
     label: 'credential assignment',
@@ -58,11 +61,12 @@ const PLACEHOLDER =
 
 /** Mask a credential, keeping a short prefix so the finding can be located. */
 export function maskSecret(value: string): string {
-  const visible = value.startsWith('-----') ? value.length : Math.min(4, value.length)
+  const visible = Math.min(4, value.length)
   return value.slice(0, visible) + '*'.repeat(Math.max(0, Math.min(value.length - visible, 12)))
 }
 
 type LineScan = { redacted: string; labels: string[]; severity: Severity | null }
+type LineSecrets = { values: Set<string>; labels: string[]; severity: Severity | null }
 
 // Masking replaces every occurrence of each value across the whole line, one
 // pass per distinct value. A line with thousands of distinct credentials would
@@ -74,15 +78,16 @@ export const MAX_VALUES_PER_LINE = 64
 // and contains no whitespace, so it lies inside a run of eight or more
 // non-space characters. Keeping only the first four characters of each such
 // run hides at least what masking the values one by one would.
-function maskEveryWord(line: string): string {
+export function maskEveryWord(line: string): string {
   return line.replace(
     /\S{8,}/g,
     (word) => word.slice(0, 4) + '*'.repeat(Math.min(word.length - 4, 12)),
   )
 }
 
-function scanLine(line: string): LineScan {
-  // Insertion order is discovery order, which the masking below relies on.
+// The values to mask on `line`. Insertion order is discovery order, which
+// the masking in scanLine relies on.
+function findSecrets(line: string): LineSecrets {
   const values = new Set<string>()
   const labels: string[] = []
   let severity: Severity | null = null
@@ -93,17 +98,32 @@ function scanLine(line: string): LineScan {
     severity: patternSeverity,
     group = 0,
     looksReal,
+    shown = false,
   } of SECRET_PATTERNS) {
     for (const match of line.matchAll(pattern)) {
       const value = match[group]
       if (!value || PLACEHOLDER.test(value)) continue
       if (looksReal && !looksReal(value)) continue
-      values.add(value)
+      if (!shown) values.add(value)
       if (!labels.includes(label)) labels.push(label)
       if (severity !== 'high') severity = patternSeverity
     }
   }
+  return { values, labels, severity }
+}
 
+/**
+ * The credentials the patterns find on `line`, for a caller that masks them
+ * together with values of its own, or null past MAX_VALUES_PER_LINE, where
+ * the line is masked word by word instead.
+ */
+export function findSecretValues(line: string): string[] | null {
+  const { values } = findSecrets(line)
+  return values.size > MAX_VALUES_PER_LINE ? null : [...values]
+}
+
+function scanLine(line: string): LineScan {
+  const { values, labels, severity } = findSecrets(line)
   if (values.size > MAX_VALUES_PER_LINE) {
     return { redacted: maskEveryWord(line), labels, severity }
   }
