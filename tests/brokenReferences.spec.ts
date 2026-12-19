@@ -326,12 +326,32 @@ describe('auditRepo broken references', () => {
 
     it.each([
       '- Do not add `package-lock.json`; this repo uses pnpm.',
-      'Never commit `docs/drafts/notes.md`.',
-      '`pnpm-workspace.yaml` is not allowed here.',
-    ])('does not report a path the clause forbids: %s', async (line) => {
+      'Never commit `config/local.json`.',
+      "Don't use `.yarnrc.yml` here.",
+      'Avoid creating `docs/drafts/notes.md`.',
+      'Do not check in `.vscode/settings.json`.',
+      'Never install `tools/legacy.sh` globally.',
+      'Committing `config/secrets.json` is not allowed.',
+    ])('does not report a path the clause forbids creating: %s', async (line) => {
       await write('AGENTS.md', line)
       expect(await refIssues()).toEqual([])
     })
+
+    it.each([
+      ['Never edit `src/missing.ts`.', 'src/missing.ts'],
+      ["Don't forget to update `CHANGELOG.md`.", 'CHANGELOG.md'],
+      ['Do not modify `src/legacy/x.ts`.', 'src/legacy/x.ts'],
+      ['Editing `docs/old.md` is not allowed.', 'docs/old.md'],
+      ['`pnpm-workspace.yaml` is not allowed here.', 'pnpm-workspace.yaml'],
+    ])(
+      'still reports a missing path the clause only forbids changing: %s',
+      async (line, target) => {
+        await write('AGENTS.md', line)
+        expect((await refIssues()).map((i) => i.message)).toEqual([
+          `Instruction references a file that does not exist: "${target}"`,
+        ])
+      },
+    )
 
     it('still reports a path after the forbidding clause ends', async () => {
       await write('AGENTS.md', 'Do not add `package-lock.json`; read `docs/missing.md` instead.')

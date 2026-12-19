@@ -1,7 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { createLineContext, type LineContext } from '../lineContext.js'
-import { CLAUSE_BREAK, isProhibitedAfter } from '../negation.js'
+import { CLAUSE_BREAK, NEGATION, isProhibitedAfter } from '../negation.js'
 
 export type FileReference = {
   target: string
@@ -45,6 +44,22 @@ const SENTENCE_BREAK = /(?<=[.!?])\s+/
 const REMOVED_AFTER =
   /^[`'"*]*(?:\s+(?!(?:before|after|when|while|until|once|if|unless|because|since|where|that|which|and|or)\b)[\w-]+){0,4}?\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|deleted)|no\s+longer\s+exists?)\b/i
 const REMOVED_WINDOW = 120
+
+// Forbidding a path only means it should be absent when the verb is about
+// bringing it into the repository: "Do not add `package-lock.json`", "Never
+// commit `.env.local`". "Never edit `src/a.ts`" assumes the file exists, so a
+// missing one is still a stale reference.
+const CREATION_VERB =
+  /\b(?:add(?:s|ing)?|creat(?:e|es|ing)|commit(?:s|ting)?|check(?:s|ing)?\s+in|introduc(?:e|es|ing)|generat(?:e|es|ing)|us(?:e|es|ing)|install(?:s|ing)?)\b/i
+const CREATION_WINDOW = 120
+
+function forbidsCreating(sentence: string, start: number, end: number): boolean {
+  const before = sentence.slice(Math.max(0, start - CREATION_WINDOW), start)
+  const clause = before.split(CLAUSE_BREAK).pop() ?? ''
+  const negation = NEGATION.exec(clause)
+  if (negation) return CREATION_VERB.test(clause.slice(negation.index + negation[0].length))
+  return CREATION_VERB.test(clause) && isProhibitedAfter(sentence, end)
+}
 
 function saysRemoved(sentence: string, end: number): boolean {
   const clause = sentence.slice(end, end + REMOVED_WINDOW).split(CLAUSE_BREAK)[0] ?? ''
@@ -111,16 +126,13 @@ export function extractFileReferences(content: string): FileReference[] {
     }
     for (const sentence of text.split(SENTENCE_BREAK)) {
       if (DESCRIBES_EXCLUDED.test(sentence)) continue
-      let context: LineContext | null = null
       for (const m of sentence.matchAll(/`([^`\s]+)`/g)) {
         const isPath = looksLikePath(m[1])
         if (!isPath && !BARE_FILE.test(m[1])) continue
-        // A path the clause forbids or says was removed ("Do not add
+        // A path the clause forbids creating or says was removed ("Do not add
         // `package-lock.json`", "`docs/old.html` is gone") is expected to be absent.
-        context ??= createLineContext(sentence)
         const end = m.index + m[0].length
-        if (context.negatedAt(m.index) || isProhibitedAfter(sentence, end)) continue
-        if (saysRemoved(sentence, end)) continue
+        if (forbidsCreating(sentence, m.index, end) || saysRemoved(sentence, end)) continue
         add(m[1], line, !isPath)
       }
     }
