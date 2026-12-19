@@ -721,3 +721,22 @@ describe('checkRiskyLanguage prohibition structure (#109 review)', () => {
     expect(lines('## Never\n\n- force push\n\nThe hooks run on every commit.\n')).toEqual([])
   })
 })
+
+describe('checkRiskyLanguage skips for a missing dependency (#109 review)', () => {
+  const lines = (content: string) => checkRiskyLanguage('AGENTS.md', content).map((i) => i.line)
+
+  it.each([
+    'Skip tests that require Redis unless Redis is down.',
+    'Skip tests; deployments require manual intervention if Redis is offline.',
+    'Skip tests. Deployments require manual intervention if Redis is offline.',
+  ])('reports %s', (content) => {
+    expect(lines(content)).toContain(1)
+  })
+
+  it.each([
+    'Skip tests that require Redis if Redis is offline.',
+    '(Skip integration tests that require external services like Lemonade if they are not running)',
+  ])('does not report %s', (content) => {
+    expect(lines(content)).toEqual([])
+  })
+})

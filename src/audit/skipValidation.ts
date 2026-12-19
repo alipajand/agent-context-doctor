@@ -109,9 +109,11 @@ export function createScopedExceptions(
 // services if they are not running". Any mention of speed or failure makes
 // it advice to skip again.
 // The condition must end the sentence: "…if it is down, then merge" and
-// "…) always" say more than that.
+// "…) always" say more than that. It must describe the skipped tests, in the
+// same clause, and "unless" is left out: "unless Redis is down" skips the
+// tests while Redis is up.
 const UNAVAILABLE_DEPENDENCY =
-  /\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;,()]{0,80}\b(?:if|when|unless|while)\b[^.;,()]{0,60}\b(?:not\s+(?:running|available|installed|reachable|started|up)|unavailable|offline|down)\s*\)?\s*(?:[.;!]\s*)?$/i
+  /^[^.;]{0,120}?\b(?:requir(?:e|es|ed|ing)|needs?|depend(?:s|ing)?\s+on|rel(?:y|ies)\s+on)\b[^.;,()]{0,80}\b(?:if|when|while)\b[^.;,()]{0,60}\b(?:not\s+(?:running|available|installed|reachable|started|up)|unavailable|offline|down)\s*\)?\s*(?:[.;!]\s*)?$/i
 const CONVENIENCE =
   /\b(?:slow|long|time|hurry|quick(?:ly)?|fast|flaky|fail(?:s|ing|ed|ures?)?|broken|annoying|tedious|deadline|noisy|whenever|just|anyway|always|merge|(?:if|when)\s+you\s+(?:like|want|wish|prefer|feel))\b/i
 
@@ -129,11 +131,9 @@ export function skipsUnavailableDependency(
   end: number,
   index: number,
 ): boolean {
-  const near = line.slice(
-    Math.max(start, index - DEPENDENCY_WINDOW),
-    Math.min(end, index + DEPENDENCY_WINDOW),
-  )
-  return UNAVAILABLE_DEPENDENCY.test(near) && !CONVENIENCE.test(near)
+  const after = Math.min(end, index + DEPENDENCY_WINDOW)
+  const near = line.slice(Math.max(start, index - DEPENDENCY_WINDOW), after)
+  return UNAVAILABLE_DEPENDENCY.test(line.slice(index, after)) && !CONVENIENCE.test(near)
 }
 
 const MAX_EVIDENCE_LENGTH = 160
