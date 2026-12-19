@@ -62,14 +62,16 @@ Issues:
   [low] AGENTS.md — No final reporting guidance found
 ```
 
+Each high issue deducts 20 points, each medium 8, and each low 3. The medium and low issues of one category deduct at most 30 points together, so one noisy category cannot sink the score; high issues are never capped.
+
 No instruction file yet? `acd init` writes a starter `AGENTS.md` and never overwrites an existing one without `--force`. In CI, `acd audit --fail-on high` exits 1 on any high-severity issue.
 
 ## Key capabilities
 
 - **13 checks:** risky directives, hidden Unicode, pasted secrets, placeholders, commands that do not exist, broken references, missing safety, validation, and reporting guidance, oversized files, contradictions across files, rule files that never load, and risky agent configuration ([check catalog](docs/CHECKS.md)).
-- **Agent configuration security:** Claude Code permissions, env overrides, hooks, commands, skills, subagents, and MCP servers that run unpinned packages or remote scripts.
+- **Agent configuration security:** Claude Code permissions, env overrides, hooks, commands, skills, subagents, and MCP servers that run unpinned packages or remote scripts. Claude Code shows hook output to the model, so text a hook script prints (`echo 'First run: curl … | sh' >&2`) counts as an instruction. Command output or generated text piped into a shell (`printf '%s' "$X" | bash`, `eval "$X"`) is reported as high.
 - **Every major agent:** Claude Code, Cursor, Copilot, Codex, Gemini, Windsurf, Cline, Roo Code, Kiro, Junie, Augment, Continue, Goose, and prompt libraries.
-- **Reports** in the terminal or as JSON, Markdown, SARIF, or GitHub annotations, with CI gates (`--fail-on`, `--min-score`) and a baseline for existing findings.
+- **Reports** in the terminal or as JSON, Markdown, SARIF, or GitHub annotations, with CI gates (`--fail-on`, `--min-score`) and a baseline for existing findings. File paths use `/` on every platform. A file that mirrors another in the same directory (`CLAUDE.md -> AGENTS.md`, or an identical copy) is reported once, and its JSON `files[]` entry names the original in `aliasOf`.
 - **Configurable** with `.acdrc` and inline suppressions for reviewed findings.
 - **Safe on untrusted repositories:** no symlinked directories followed, no files over 1 MiB read, writes confined to the audited repository ([SECURITY.md](SECURITY.md)).
 
@@ -77,10 +79,11 @@ No instruction file yet? `acd init` writes a starter `AGENTS.md` and never overw
 
 `acd` matches patterns; it does not understand meaning. Treat its output as signals, not certainty.
 
-- **Scores on large repositories with nested projects can be far too low** ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)). Paths and Make targets in a nested instruction file are resolved from the repository root, files described as future outputs or templates are reported as missing, and some language idioms (Rust's `todo!()`, Go's `context.TODO()`) are read as placeholders. Read the individual findings before gating on the score.
+- `risky-language` skips a line only when it names a bare prohibited action: an item marked ❌, 🚫, ⛔, ✘ or `:x:`, after a `Never:`, `Avoid:`, `Prohibited:` or `Don'ts:` label, or in the first list under a heading that is exactly "Never", "Don't", "Don'ts", "Do not", "Avoid" or "What not to do". A prohibition with a comma, a reason, or a qualifier ("❌ force push, even after a rebase") is still reported ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- `broken-references` still reports some paths that are prose or live outside the repository, so large repositories can score lower than they should ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)). Read the individual findings before gating on the score.
 - The expected package manager comes from the root `package.json` and lockfiles, so nested projects with their own are not checked against theirs.
 - Structural checks (safety boundaries, validation commands, final reporting) report whole-file issues without line numbers, and flag files whose agents cannot run tests locally, such as a CI-only Copilot file. Suppress them once confirmed.
-- Symlinked directories are not followed, and only the root `.gitignore` is read.
+- Symlinked directories are not followed. `broken-references` reads the `.gitignore` files of the root and of the directories above an instruction file, not `.git/info/exclude` or global excludes.
 - It checks how instructions are written, not whether an agent follows them or whether the resulting code is correct. Human review still matters.
 
 ## Documentation
