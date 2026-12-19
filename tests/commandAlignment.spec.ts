@@ -322,6 +322,23 @@ describe('extractCommands accuracy', () => {
     expect(scripts('Run the `pnpm lint` script.')).toEqual(['lint'])
     expect(scripts('Then pnpm lint.')).toEqual(['lint'])
   })
+
+  it('ignores a manager name after an article and several blanks', () => {
+    expect(scripts('This is a  pnpm monorepo.')).toEqual([])
+    expect(scripts('This is the\t\tpnpm monorepo.')).toEqual([])
+  })
+
+  it('does not read the end of a longer word as an article', () => {
+    expect(scripts(`Then bathe${' '.repeat(21)}pnpm lint.`)).toEqual(['lint'])
+  })
+
+  it.each([
+    ['Run the pnpm run lint command.', 'lint'],
+    ['Use the pnpm test script before pushing.', 'test'],
+    ['Try a pnpm build command first.', 'build'],
+  ])('still checks an invocation after an article: %s', (line, script) => {
+    expect(scripts(line)).toEqual([script])
+  })
 })
 
 describe('make targets', () => {
