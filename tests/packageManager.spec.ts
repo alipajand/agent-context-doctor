@@ -70,6 +70,7 @@ describe('extractPackageManagerInvocations', () => {
     ['a file name', 'Never edit `pnpm-lock.yaml` or `.npmrc` by hand.'],
     ['a scoped package', 'Import `@pnpm/logger`.'],
     ['an unknown npm subcommand', 'Run `npm lint`.'],
+    ['a neither/nor clause', 'Neither `npm pack` nor `npm install` resolves export targets.'],
   ])('ignores %s', (_label, content) => {
     expect(managers(content)).toEqual([])
   })

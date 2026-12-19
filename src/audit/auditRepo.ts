@@ -10,6 +10,9 @@ import {
   checkCommandsWithoutPackageJson,
   checkMakeTargets,
   checkPackageManagerAlignment,
+  extractChangedDirectories,
+  extractMakeTargets,
+  parseMakeIncludes,
   parseMakeTargets,
 } from './checks/commandAlignment.js'
 import { checkContradictions } from './checks/contradictions.js'
@@ -191,12 +194,79 @@ async function findMissingReferences(
   return missing
 }
 
-async function readMakeTargets(repoPath: string): Promise<Set<string> | null> {
+// Makefiles pull in others with `include`; a few levels and files are read.
+const MAX_MAKE_INCLUDE_DEPTH = 2
+const MAX_MAKE_INCLUDES = 20
+
+/**
+ * Targets of the Makefile in the repo-relative `dir`, including the files it
+ * `include`s, or null when the directory has no Makefile.
+ */
+async function readMakefileTargets(repoPath: string, dir: string): Promise<Set<string> | null> {
   for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
-    const content = await readRepoFile(repoPath, name)
-    if (content !== '') return parseMakeTargets(content)
+    const content = await readRepoFile(repoPath, path.posix.join(dir, name))
+    if (content === '') continue
+    const targets = parseMakeTargets(content)
+    let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
+    let read = 0
+    while (pending.length > 0 && read < MAX_MAKE_INCLUDES) {
+      const { inc, depth } = pending.shift() as { inc: string; depth: number }
+      const rel = path.posix.normalize(path.posix.join(dir, inc))
+      if (rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) continue
+      read++
+      const included = await readRepoFile(repoPath, rel)
+      for (const target of parseMakeTargets(included)) targets.add(target)
+      if (depth < MAX_MAKE_INCLUDE_DEPTH) {
+        pending = [
+          ...pending,
+          ...parseMakeIncludes(included).map((i) => ({ inc: i, depth: depth + 1 })),
+        ]
+      }
+    }
+    return targets
   }
   return null
+}
+
+/**
+ * Make targets an instruction file can mean: those of the Makefiles in its own
+ * directory and each ancestor, and in the directories it `cd`s into or names
+ * next to a `make` command ("`make lint` from `deploy/operator`"). A
+ * directory is tried from the root and from the file's directory, then
+ * without its first segments, so `cd meshery/docs` in a clone finds `docs/`.
+ * Null when none of them has a Makefile.
+ */
+async function makeTargetsFor(
+  repoPath: string,
+  filePath: string,
+  content: string,
+  readTargets: (dir: string) => Promise<Set<string> | null>,
+): Promise<Set<string> | null> {
+  const refs = extractMakeTargets(content)
+  if (refs.length === 0) return null
+  const fileDir = path.posix.dirname(toPosix(filePath))
+  const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
+  const dirs = new Set(ancestorDirs(filePath))
+  for (const name of named) {
+    const segments = name.replace(/^\.\//, '').split('/')
+    for (let drop = 0; drop < Math.min(3, segments.length); drop++) {
+      const rest = segments.slice(drop).join('/')
+      for (const base of ['', fileDir === '.' ? '' : fileDir]) {
+        const dir = path.posix.normalize(path.posix.join(base, rest))
+        if (dir !== '..' && !dir.startsWith('../') && !path.posix.isAbsolute(dir)) {
+          dirs.add(dir === '.' ? '' : dir)
+        }
+      }
+    }
+  }
+  let union: Set<string> | null = null
+  for (const dir of dirs) {
+    const targets = await readTargets(dir)
+    if (targets === null) continue
+    union ??= new Set<string>()
+    for (const target of targets) union.add(target)
+  }
+  return union
 }
 
 // Guidance a file delegates to is read up to this many characters in total,
@@ -225,7 +295,15 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
 
   const contextFiles = await detectContextFiles(absoluteRepo, opts.ignoreFiles ?? [])
   const packageScripts = await readPackageScripts(absoluteRepo)
-  const makeTargets = await readMakeTargets(absoluteRepo)
+  const makefileCache = new Map<string, Promise<Set<string> | null>>()
+  const readTargets = (dir: string): Promise<Set<string> | null> => {
+    let targets = makefileCache.get(dir)
+    if (!targets) {
+      targets = readMakefileTargets(absoluteRepo, dir)
+      makefileCache.set(dir, targets)
+    }
+    return targets
+  }
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
 
@@ -353,9 +431,18 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         const expected = (await packageManagers?.expectedFor(filePath)) ?? null
         fileIssues.push(...checkPackageManagerAlignment(filePath, content, expected))
       } else {
-        fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
+        // A repository with only nested packages runs its commands in them.
+        if (!(await paths.hasName('package.json'))) {
+          fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
+        }
       }
-      fileIssues.push(...checkMakeTargets(filePath, content, makeTargets))
+      fileIssues.push(
+        ...checkMakeTargets(
+          filePath,
+          content,
+          await makeTargetsFor(absoluteRepo, filePath, content, readTargets),
+        ),
+      )
     }
 
     if (isPrimaryInstructionFile(filePath)) {

@@ -336,8 +336,24 @@ describe('extractCommands accuracy', () => {
     ['Run the pnpm run lint command.', 'lint'],
     ['Use the pnpm test script before pushing.', 'test'],
     ['Try a pnpm build command first.', 'build'],
+    ['Use the pnpm --silent run lint command.', 'lint'],
+    ['Use the pnpm --filter=web run lint command.', null],
   ])('still checks an invocation after an article: %s', (line, script) => {
-    expect(scripts(line)).toEqual([script])
+    expect(scripts(line)).toEqual(script === null ? [] : [script])
+  })
+
+  it.each([
+    'A `[WARN]` line is not a failure: pnpm warns when the Node version differs.',
+    'Workspace packages use pnpm catalog specifiers.',
+    'Since yarn installs hoisted packages, check the lockfile.',
+  ])('ignores a manager name that is the subject of a sentence: %s', (line) => {
+    expect(scripts(line)).toEqual([])
+  })
+
+  it('still checks those words as scripts in code and in commands', () => {
+    expect(scripts('Run `pnpm catalog` to sync.')).toEqual(['catalog'])
+    expect(scripts('pnpm warns')).toEqual(['warns'])
+    expect(scripts('Then pnpm run warns.')).toEqual(['warns'])
   })
 })
 
@@ -396,5 +412,119 @@ describe('make targets', () => {
     )
     expect(checkMakeTargets('AGENTS.md', content, null)[0].message).toContain('no Makefile')
     expect(checkMakeTargets('AGENTS.md', content, new Set(['ship']))).toEqual([])
+  })
+})
+
+describe('make targets in scope (#103)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const makeIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message}`)
+
+  it('reads the Makefile next to a nested instruction file', async () => {
+    await write('python/Makefile', 'install:\n\tuv sync\nlint:\n\truff check\n')
+    await write('python/AGENTS.md', 'Run `make install` from `python/`, then `make lint`.')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('reads the Makefile of a directory the file changes into', async () => {
+    await write('Makefile', 'server:\n\tgo run .\n')
+    await write('docs/Makefile', 'setup:\n\tnpm ci\nsite:\n\thugo\n')
+    await write('mesheryctl/Makefile', 'lint:\n\tgolangci-lint run\n')
+    await write(
+      '.github/agents/docs.md',
+      [
+        '```bash',
+        'cd meshery/docs',
+        'make setup',
+        'make site',
+        '```',
+        '- `make setup` installs dependencies',
+        '- Lint the CLI: `cd mesheryctl && make lint`',
+      ].join('\n'),
+    )
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('reads the Makefile of a directory named next to the command', async () => {
+    await write('deploy/operator/Makefile', 'generate-api-docs:\n\tcrd-ref-docs\n')
+    await write('docs/AGENTS.md', 'Run `make generate-api-docs` in `deploy/operator/`.')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('reads targets from included Makefiles', async () => {
+    await write('Makefile', 'include install/Makefile.core.mk\nbuild:\n\tgo build\n')
+    await write('install/Makefile.core.mk', 'error:\n\tgo run ./errors\n')
+    await write('AGENTS.md', 'Run `make error` and `make build`.')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('still reports a target no Makefile in scope defines', async () => {
+    await write('Makefile', 'server:\n\tgo run .\n')
+    await write('mesheryctl/Makefile', 'lint:\n\tgolangci-lint run\n')
+    await write('AGENTS.md', '```bash\nmake lint-server\ncd mesheryctl && make lint\n```')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:2 Instruction references missing make target: "lint-server"',
+    ])
+  })
+
+  it.each([
+    'If you changed the UI, make sure to lint with `make lint-webui`.',
+    'make it worthwhile.',
+    'Run `make lint-webui`.',
+  ])('does not read prose after "make" as a target: %s', async (line) => {
+    await write('Makefile', 'lint-webui:\n\tpnpm lint\n')
+    await write('AGENTS.md', line)
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('does not report a missing Makefile for prose', async () => {
+    await write('AGENTS.md', 'A small change should make it worthwhile.\nmake sense of the logs.')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('still reports a missing Makefile for a real target', async () => {
+    await write('AGENTS.md', 'Run `make build`.')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references make targets but no Makefile was found',
+    ])
+  })
+
+  it('does not check targets of a sibling checkout', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', 'Define it in `../schemas`: `make bundle-openapi`, then `make build`.')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('does not read an include outside the repository', async () => {
+    await write('Makefile', 'include ../outside.mk\nbuild:\n\tgo build\n')
+    await write('AGENTS.md', 'Run `make secret`.')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "secret"',
+    ])
+  })
+})
+
+describe('commands without a root package.json', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const lowIssues = async () =>
+    (await auditRepo(tmpDir)).issues.filter((i) => i.message.includes('no package.json'))
+
+  it('is not reported when a nested package has a package.json', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run lint`.')
+    expect(await lowIssues()).toEqual([])
+  })
+
+  it('is still reported when the repository has no package.json', async () => {
+    await write('AGENTS.md', 'Run `npm run lint`.')
+    expect((await lowIssues()).length).toBe(1)
   })
 })

@@ -60,6 +60,21 @@ const PROSE_WORDS = new Set(
   ),
 )
 
+// Outside code, words after a manager's name that make it the subject of a
+// sentence or a noun in it: "pnpm warns when", "pnpm catalog specifiers".
+const PROSE_FOLLOWERS = new Set(
+  'warns fails errors complains prints resolves installs uses runs creates writes reads hoists supports requires handles does will can may should would might must cannot catalog catalogs lockfile lockfiles store registry features docs documentation project projects overrides patches hooks'.split(
+    ' ',
+  ),
+)
+
+/** True when `index` on `line` sits inside an inline code span. */
+function insideCodeSpan(line: string, index: number): boolean {
+  let ticks = 0
+  for (let i = line.indexOf('`'); i !== -1 && i < index; i = line.indexOf('`', i + 1)) ticks++
+  return ticks % 2 === 1
+}
+
 const TOKEN = /^[\w:.@/-]+$/
 
 const ARTICLE_BEFORE = /(?:^|[^\w'`])(?:a|an|the)[ \t]+$/i
@@ -79,8 +94,13 @@ function articleBefore(line: string, index: number): boolean {
   return ARTICLE_BEFORE.test(whole)
 }
 
+// Leading flags are skipped first, so "the pnpm --silent run lint command"
+// still reads as `run`.
 function invokedAfterArticle(tokens: string[]): boolean {
-  return INVOKING_SUBCOMMANDS.has(tokens[0] ?? '') || INVOCATION_NOUN.test(tokens[1] ?? '')
+  const parsed = parseInvocation(tokens)
+  if (!parsed) return false
+  if (parsed.viaRun || INVOKING_SUBCOMMANDS.has(parsed.command)) return true
+  return INVOCATION_NOUN.test(tokens[parsed.commandIndex + 1] ?? '')
 }
 
 // A version after a package manager's name ("pnpm 11", "npm v10.x") is prose
@@ -186,6 +206,14 @@ export function extractCommands(content: string): ExtractedCommand[] {
 
       const { command, viaRun } = parsed
       if (!TOKEN.test(command) || PROSE_WORDS.has(command.toLowerCase())) continue
+      if (
+        !viaRun &&
+        PROSE_FOLLOWERS.has(command.toLowerCase()) &&
+        !insideCodeSpan(line, match.index) &&
+        !isCodeLine(line, false)
+      ) {
+        continue
+      }
       if (!viaRun) {
         if (BUILTINS[pm].has(command) || VERSION.test(command)) continue
         if (pm === 'npm' && !NPM_SHORTHAND_SCRIPTS.has(command)) continue
@@ -244,7 +272,7 @@ const INSTALLS: Record<PackageManager, ReadonlySet<string>> = {
 // only to rule it out: "instead of `npm install`", "(not `yarn`)", "or `npm
 // test`", "replace `npm run build` with `pnpm build`".
 const ALTERNATIVE_BEFORE =
-  /(?:\binstead\s+of|\brather\s+than|\bunlike|\bnot|\bvs\.?|\bversus|\bover|\bfrom|\bor|\be\.g\.|\bsuch\s+as|\breplac(?:e|es|ing))\s*[`'"(]*\s*$/i
+  /(?:\binstead\s+of|\brather\s+than|\bunlike|\bnot|\bvs\.?|\bversus|\bover|\bfrom|\bor|\bnor|\bneither|\be\.g\.|\bsuch\s+as|\breplac(?:e|es|ing))\s*[`'"(]*\s*$/i
 
 const MAX_ALTERNATIVE_CONTEXT = 40
 
@@ -375,9 +403,56 @@ export function checkCommandsWithoutPackageJson(filePath: string, content: strin
   ]
 }
 
-/** `make` targets referenced in the text, with their line numbers. */
-export function extractMakeTargets(content: string): ExtractedCommand[] {
-  const results: ExtractedCommand[] = []
+export type MakeReference = ExtractedCommand & {
+  /** Directories named on the same line (`cd docs && make build`, "from `deploy/operator`"). */
+  dirs: string[]
+}
+
+// Words after "make" in prose: "make sure", "make it worthwhile".
+const MAKE_PROSE = new Set(
+  'sure certain it its them this that these those a an the your our their any some no one sense changes things use room progress clear way'.split(
+    ' ',
+  ),
+)
+
+// `cd docs`, `cd ./python &&`: the directory a following command runs in.
+const CHANGE_DIRECTORY = /(?:^|[\s`;&(|])cd\s+(?:--\s+)?["']?([\w.@-][\w.@/-]{0,200})/g
+// A directory named in inline code on the line: `deploy/operator/`, `python/`.
+const CODE_DIRECTORY = /`(\.?[\w@-][\w.@-]*(?:\/[\w.@-]+)*\/?)`/g
+const MAX_DIRS_PER_LINE = 8
+const OUTSIDE_DIRECTORY = /`\.\.\/[\w.@-]|(?:^|[\s`;&(|])cd\s+["']?\.\.\//
+
+function directoriesOn(line: string): string[] {
+  const dirs = new Set<string>()
+  for (const m of line.matchAll(CHANGE_DIRECTORY)) {
+    if (dirs.size >= MAX_DIRS_PER_LINE) break
+    dirs.add(m[1])
+  }
+  for (const m of line.matchAll(CODE_DIRECTORY)) {
+    if (dirs.size >= MAX_DIRS_PER_LINE) break
+    if (m[1].includes('/') && !/\.\w+$/.test(m[1])) dirs.add(m[1])
+  }
+  return [...dirs].map((dir) => dir.replace(/\/+$/, '')).filter((dir) => dir !== '' && dir !== '.')
+}
+
+/** Directories the text changes into with `cd`, anywhere in it. */
+export function extractChangedDirectories(content: string): string[] {
+  const dirs = new Set<string>()
+  for (const m of content.matchAll(CHANGE_DIRECTORY)) {
+    if (dirs.size >= 50) break
+    const dir = m[1].replace(/\/+$/, '')
+    if (dir !== '' && dir !== '.' && dir !== '..') dirs.add(dir)
+  }
+  return [...dirs]
+}
+
+/**
+ * `make` targets referenced in the text, with their line numbers. In prose,
+ * only inline code counts ("Run `make lint`"), and an English word after
+ * "make" ("make sure", "make it") is not a target.
+ */
+export function extractMakeTargets(content: string): MakeReference[] {
+  const results: MakeReference[] = []
   let inFence = false
 
   content.split('\n').forEach((line, idx) => {
@@ -385,22 +460,45 @@ export function extractMakeTargets(content: string): ExtractedCommand[] {
       inFence = !inFence
       return
     }
-    if (!isCodeLine(line, inFence) && !line.includes('`make ')) return
+    const codeLine = isCodeLine(line, inFence)
+    if (!codeLine && !line.includes('`make ')) return
+    // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot be checked.
+    if (OUTSIDE_DIRECTORY.test(line)) return
 
     for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
+      if (!codeLine && !insideCodeSpan(line, match.index)) continue
       const tokens = match[1].trim().split(/\s+/)
       let i = 0
       while (i < tokens.length && tokens[i].startsWith('-')) {
         i += ['-C', '-f', '--directory', '--file'].includes(tokens[i]) ? 2 : 1
       }
-      const target = tokens[i]
+      const target = tokens[i]?.replace(/[.,;:!?)]+$/, '')
       if (!target || target.includes('=') || !TOKEN.test(target)) continue
+      if (MAKE_PROSE.has(target.toLowerCase())) continue
       if (tokens.slice(0, i).some((t) => t === '-C' || t === '--directory')) continue
-      results.push({ script: target, raw: match[0].trim(), line: idx + 1 })
+      results.push({
+        script: target,
+        raw: match[0].trim(),
+        line: idx + 1,
+        dirs: directoriesOn(line),
+      })
     }
   })
 
   return results
+}
+
+/** `include` lines of a Makefile: literal paths only, no variables or wildcards. */
+export function parseMakeIncludes(makefile: string): string[] {
+  const includes: string[] = []
+  for (const line of makefile.split('\n')) {
+    const match = /^[ \t]*-?s?include[ \t]+([^#\n]{1,500})/.exec(line)
+    if (!match) continue
+    for (const name of match[1].trim().split(/[ \t]+/)) {
+      if (name && !/[$*?[%]/.test(name) && includes.length < 20) includes.push(name)
+    }
+  }
+  return includes
 }
 
 /** Targets defined in a Makefile (`name:` rules, excluding special targets and assignments). */
@@ -436,7 +534,8 @@ export function checkMakeTargets(
         line: referenced[0].line,
         evidence: getLineEvidence(content, referenced[0].line),
         message: 'Instruction references make targets but no Makefile was found',
-        recommendation: 'Add a Makefile at the repo root or update the instruction file.',
+        recommendation:
+          'Add a Makefile at the repo root or next to the instruction file, or update the instruction file.',
       },
     ]
   }
