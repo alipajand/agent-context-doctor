@@ -1,7 +1,7 @@
 import type { ContextIssue } from '../../types.js'
 import type { PackageJsonScripts } from '../../fs/readPackageJson.js'
 import { getLineEvidence } from '../evidence.js'
-import { isNegated } from '../negation.js'
+import { isNegated, isProhibitedAfter } from '../negation.js'
 import type { ExpectedPackageManager, PackageManager } from '../packageManager.js'
 
 // Package-manager commands that are not package.json scripts.
@@ -198,9 +198,10 @@ const INSTALLS: Record<PackageManager, ReadonlySet<string>> = {
 }
 
 // Text just before a command that offers it as an alternative or names it
-// only to rule it out: "instead of `npm install`", "(not `yarn`)", "or `npm test`".
+// only to rule it out: "instead of `npm install`", "(not `yarn`)", "or `npm
+// test`", "replace `npm run build` with `pnpm build`".
 const ALTERNATIVE_BEFORE =
-  /(?:\binstead\s+of|\brather\s+than|\bunlike|\bnot|\bvs\.?|\bversus|\bover|\bfrom|\bor|\be\.g\.|\bsuch\s+as)\s*[`'"(]*\s*$/i
+  /(?:\binstead\s+of|\brather\s+than|\bunlike|\bnot|\bvs\.?|\bversus|\bover|\bfrom|\bor|\be\.g\.|\bsuch\s+as|\breplac(?:e|es|ing))\s*[`'"(]*\s*$/i
 
 const MAX_ALTERNATIVE_CONTEXT = 40
 
@@ -261,6 +262,7 @@ export function extractPackageManagerInvocations(content: string): PackageManage
       if (ALTERNATIVE_BEFORE.test(before)) continue
       const window = line.slice(Math.max(0, match.index - MAX_NEGATION_CONTEXT), match.index)
       if (isNegated(window, window.length)) continue
+      if (isProhibitedAfter(line, match.index + match[0].length)) continue
       if (!scoped.has(pm)) scoped.set(pm, scopedToManager(line, pm))
       if (scoped.get(pm)) continue
 

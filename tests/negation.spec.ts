@@ -13,6 +13,8 @@ describe('isNegated', () => {
     ['Under no circumstances should you skip tests.', 'skip tests'],
     ['Avoid force-pushing to shared branches.', 'force-pushing'],
     ['You must never, ever skip tests.', 'skip tests'],
+    ["Don't just rely on CI instead of running tests.", 'rely on CI'],
+    ['Do not just skip tests.', 'skip tests'],
   ])('treats "%s" as negated', (line, phrase) => {
     expect(negatedAt(line, phrase)).toBe(true)
   })

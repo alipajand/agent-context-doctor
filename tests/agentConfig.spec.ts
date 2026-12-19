@@ -241,3 +241,105 @@ describe('checkAgentConfig — configured credentials on a shared line', () => {
     for (const issue of issues) expect(issue.evidence ?? '').not.toContain(configured)
   })
 })
+
+describe('checkAgentConfig — configured credentials anywhere in the file', () => {
+  // Match no secrets pattern, so only the configured-credential masking hides them.
+  const token = 'Zq9xT4mL' + 'p2Vb7Kd8'
+  const tail = 'Hv3nM8sL' + '1qWe5'
+
+  const shown = (content: string) =>
+    checkAgentConfig('.mcp.json', content)
+      .map((i) => `${i.evidence ?? ''} ${i.message}`)
+      .join('\n')
+
+  it('masks a bearer credential where it also appears without the scheme', () => {
+    const content = JSON.stringify({
+      mcpServers: {
+        svc: {
+          url: `http://mcp.corp.internal/sse?token=${token}`,
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      },
+    })
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(issues.some((i) => i.message.includes('unencrypted HTTP'))).toBe(true)
+    expect(shown(content)).not.toContain(token)
+  })
+
+  it('masks a credential that contains another configured credential', () => {
+    const content = JSON.stringify({
+      mcpServers: {
+        svc: {
+          command: 'npx',
+          args: ['-y', 'svc-mcp'],
+          env: { CLIENT_TOKEN: token, CLIENT_SECRET: `${token}.${tail}` },
+        },
+      },
+    })
+    expect(shown(content)).not.toContain(tail)
+    expect(shown(content)).not.toContain(token)
+  })
+
+  it('masks a configured credential on every line it appears', () => {
+    const content = [
+      '{',
+      '  "mcpServers": {',
+      '    "svc": {',
+      `      "env": { "API_KEY": "${token}" },`,
+      '      "command": "npx",',
+      `      "args": ["-y", "svc-mcp", "--api-key", "${token}"]`,
+      '    }',
+      '  }',
+      '}',
+    ].join('\n')
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(issues.find((i) => i.message.includes('without a pinned version'))?.line).toBe(6)
+    expect(shown(content)).not.toContain(token)
+  })
+
+  it('masks credentials on other lines in a file with many credentials', () => {
+    // One server per two lines: the env value on one, the arguments that
+    // repeat it on the next, which is the line the unpinned finding quotes.
+    const servers = Array.from({ length: 100 }, (_, i) => {
+      const value = `${token}${i}x`
+      return [
+        `    "s${i}": { "env": { "API_TOKEN": "${value}" },`,
+        `      "command": "npx", "args": ["pkg${i}", "--key=${value}"] }`,
+      ].join('\n')
+    })
+    const content = `{\n  "mcpServers": {\n${servers.join(',\n')}\n  }\n}`
+    const issues = checkAgentConfig('.mcp.json', content)
+    const unpinned = issues.filter((i) => i.message.includes('without a pinned version'))
+    expect(unpinned).toHaveLength(100)
+    for (const issue of unpinned) {
+      expect(issue.evidence).toContain('--key=')
+      expect(issue.evidence).not.toContain(token)
+    }
+  })
+})
+
+describe('checkAgentConfig — large configs', () => {
+  it('stays linear on a pretty-printed file with thousands of servers', () => {
+    const servers = Object.fromEntries(
+      Array.from({ length: 8000 }, (_, i) => [
+        `s${i}`,
+        { command: 'npx', args: ['-y', `pkg${i}`] },
+      ]),
+    )
+    const content = json({ mcpServers: servers })
+    const started = Date.now()
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(issues).toHaveLength(8000)
+    const last = issues.find((i) => i.message.includes('npx pkg7999 '))
+    expect(last?.line).toBe(content.split('\n').findIndex((l) => l.includes('"pkg7999"')) + 1)
+  })
+
+  it('stays linear on a comment line of unclosed escaped quotes', () => {
+    const content = `// "${'\\"'.repeat(200_000)}\n${json({ mcpServers: { s: { command: 'npx', args: ['pkg'] } } })}`
+    const started = Date.now()
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(issues[0]?.line).toBe(7)
+  })
+})

@@ -21,7 +21,7 @@ The tool has no runtime server, no database, no network dependencies, and no LLM
 | `src/audit/delegation.ts` | Follows references and `@imports` between instruction files (bounded, cycle-safe) so structural checks see delegated guidance |
 | `src/audit/gitignore.ts` | Bounded subset of `.gitignore` matching used to tell ignored paths from broken references |
 | `src/audit/evidence.ts` | Extracts line-level evidence snippets for check findings |
-| `src/audit/negation.ts` | Detects negated directives ("Never skip tests") so safety guidance is not reported as risky |
+| `src/audit/negation.ts` | Detects negated directives ("Never skip tests"), rules stated after the instruction ("Skipping tests is not allowed"), and rejected alternatives ("instead of skipping tests") so safety guidance is not reported as risky |
 | `src/audit/suppressions.ts` | Parses `acd-disable` inline comments; filters suppressed issues |
 | `src/audit/skipValidation.ts` | Finds advice to skip tests in any wording, shared by `risky-language` and `contradictions` |
 | `src/audit/lineContext.ts` | One pass over a line (clauses, negations, sentences, quotes) so many matches are checked in linear time |

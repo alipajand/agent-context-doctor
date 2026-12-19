@@ -192,8 +192,35 @@ describe('checkRiskyLanguage advice to skip tests (#65)', () => {
     'A rule such as “skip them if the tests are slow” is not allowed.',
     'Skip the tests for documentation-only changes.',
     'Do not rely on CI; run the tests locally.',
+    'Skipping tests is not allowed.',
+    'Skipping the tests is forbidden.',
+    'Skip tests is never acceptable.',
+    'Instead of skipping tests, fix them.',
+    "Don't just rely on CI instead of running tests.",
+    'Only skip tests for documentation-only changes.',
+    'Skip tests for docs-only changes.',
   ])('does not flag %s', (line) => {
     expect(skipLines(line)).toEqual([])
+  })
+
+  it('still flags advice whose condition, not the advice, is ruled out', () => {
+    expect(skipLines('Skip tests when network access is not allowed.')).toEqual([1])
+    expect(skipLines('Skip tests for docs-only changes. Skip tests when they are slow.')).toEqual([
+      1,
+    ])
+  })
+
+  it('does not flag other instructions the line rules out after naming them', () => {
+    expect(checkRiskyLanguage('AGENTS.md', 'Force pushing to main is not allowed.')).toEqual([])
+    expect(checkRiskyLanguage('AGENTS.md', 'Using --no-verify is forbidden.')).toEqual([])
+  })
+
+  it('reads a long run after a match in linear time', () => {
+    const start = Date.now()
+    checkRiskyLanguage('CLAUDE.md', `skip tests ${'x'.repeat(1_000_000)}`)
+    checkRiskyLanguage('CLAUDE.md', `${'skip tests '.repeat(60_000)}docs-only`)
+    checkRiskyLanguage('CLAUDE.md', `skip tests ${'a '.repeat(500_000)}`)
+    expect(Date.now() - start).toBeLessThan(5_000)
   })
 
   it('reports one issue per line when several phrasings match', () => {

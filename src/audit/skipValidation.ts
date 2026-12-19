@@ -1,4 +1,6 @@
 import { createLineContext } from './lineContext.js'
+import { isProhibitedAfter, isRejectedAlternative } from './negation.js'
+import { redactSecrets } from './checks/secrets.js'
 
 export type SkipValidationMatch = {
   /** Position of the match in the line. */
@@ -30,9 +32,14 @@ const TEST_CONTEXT = /\btest(?:s|ing)?\b|\btest\s+suite\b|\bspecs?\b/i
 // validating: "skip the e2e tests for documentation-only changes".
 const SCOPED_EXCEPTION = /\b(?:docs?|documentation|readme|comments?|typo)[- ]only\b/i
 
+/** True when `sentence` limits the advice to a narrow exception such as documentation-only changes. */
+export function isScopedException(sentence: string): boolean {
+  return SCOPED_EXCEPTION.test(sentence)
+}
+
 const MAX_EVIDENCE_LENGTH = 160
 
-type Candidate = { index: number; needsTestContext: boolean }
+type Candidate = { index: number; end: number; needsTestContext: boolean }
 
 /**
  * The first place in `line` that tells an agent to skip tests or leave them
@@ -47,29 +54,32 @@ export function findSkipValidation(line: string): SkipValidationMatch | null {
   const candidates: Candidate[] = []
   for (const pattern of DIRECT) {
     for (const m of line.matchAll(pattern))
-      candidates.push({ index: m.index, needsTestContext: false })
+      candidates.push({ index: m.index, end: m.index + m[0].length, needsTestContext: false })
   }
   for (const m of line.matchAll(PRONOUN))
-    candidates.push({ index: m.index, needsTestContext: true })
+    candidates.push({ index: m.index, end: m.index + m[0].length, needsTestContext: true })
   if (candidates.length === 0) return null
   candidates.sort((a, b) => a.index - b.index)
 
   const context = createLineContext(line)
   const verdicts = new Map<number, { aboutTests: boolean; exception: boolean }>()
-  for (const { index, needsTestContext } of candidates) {
+  for (const { index, end: matchEnd, needsTestContext } of candidates) {
     const { start, end } = context.sentenceAt(index)
     let verdict = verdicts.get(start)
     if (!verdict) {
       const sentence = line.slice(start, end)
       verdict = {
         aboutTests: TEST_CONTEXT.test(sentence),
-        exception: SCOPED_EXCEPTION.test(sentence),
+        exception: isScopedException(sentence),
       }
       verdicts.set(start, verdict)
     }
     if (verdict.exception || (needsTestContext && !verdict.aboutTests)) continue
     if (context.quotedAt(index) || context.negatedAt(index)) continue
-    const sentence = line.slice(start, Math.min(end, start + MAX_EVIDENCE_LENGTH * 4))
+    if (isRejectedAlternative(line, index) || isProhibitedAfter(line, matchEnd)) continue
+    // Masked before it is shortened, so the cut cannot leave a token prefix
+    // that the patterns no longer recognize.
+    const sentence = redactSecrets(line.slice(start, end)).slice(0, MAX_EVIDENCE_LENGTH * 4)
     return { index, sentence: sentence.replace(/^[\s>*+-]+/, '').trim() }
   }
   return null

@@ -464,6 +464,27 @@ describe('auditRepo — credentials in findings', () => {
     await fs.rm(repo, { recursive: true, force: true })
   })
 
+  it('never shows a token in an issue id', async () => {
+    await fs.writeFile(path.join(repo, 'package.json'), '{"scripts":{"test":"vitest"}}')
+    await fs.writeFile(
+      path.join(repo, 'AGENTS.md'),
+      ['# Agents', `See [setup](docs/${token}.md).`, `Run \`npm run ${token}\`.`, ''].join('\n'),
+    )
+    const result = await auditRepo(repo)
+    const ids = result.issues.map((i) => i.id)
+    expect(ids).toContain('broken-references-AGENTS.md-2-docs/ghp_************.md')
+    expect(ids).toContain('command-alignment-AGENTS.md-3-ghp_************')
+    expect(JSON.stringify(result)).not.toContain(token)
+  })
+
+  it('keeps the ids of findings without credentials', async () => {
+    await fs.writeFile(path.join(repo, 'AGENTS.md'), '# Agents\nSee [setup](docs/missing.md).\n')
+    const result = await auditRepo(repo)
+    expect(result.issues.map((i) => i.id)).toContain(
+      'broken-references-AGENTS.md-2-docs/missing.md',
+    )
+  })
+
   it('never shows a token in plaintext, whichever check reports its line', async () => {
     await fs.writeFile(
       path.join(repo, 'AGENTS.md'),

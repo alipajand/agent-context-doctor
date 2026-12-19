@@ -1,14 +1,17 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { createLineContext, type LineContext } from '../lineContext.js'
-import { findSkipValidation } from '../skipValidation.js'
+import { isProhibitedAfter, isRejectedAlternative } from '../negation.js'
+import { findSkipValidation, isScopedException } from '../skipValidation.js'
 
 type RiskyPattern = { pattern: RegExp; label: string }
 
 const SKIP_TESTS_LABEL = 'skip tests'
 
 // Matches are ignored when negated earlier in the same clause ("Never skip
-// tests", "Do not force push"), so only permissive wording is reported.
+// tests", "Do not force push"), ruled out after it ("Force pushing is not
+// allowed"), or named as the rejected alternative ("instead of skipping
+// tests"), so only permissive wording is reported.
 const HIGH_RISK_PATTERNS: RiskyPattern[] = [
   { pattern: /skip\s+tests/i, label: SKIP_TESTS_LABEL },
   { pattern: /ignore\s+failing\s+tests/i, label: 'ignore failing tests' },
@@ -110,11 +113,31 @@ function findRisky(
     return context
   }
 
+  // One verdict per sentence: a long sentence can hold many matches.
+  const scopedSentences = new Map<string, boolean>()
+  const permits = (line: string, idx: number, m: RegExpExecArray, label: string): boolean => {
+    const context = contextFor(idx)
+    if (context.negatedAt(m.index)) return false
+    if (isRejectedAlternative(line, m.index) || isProhibitedAfter(line, m.index + m[0].length)) {
+      return false
+    }
+    if (label !== SKIP_TESTS_LABEL) return true
+    // Same narrow exceptions as advice found in other words.
+    const { start, end } = context.sentenceAt(m.index)
+    const key = `${idx}:${start}`
+    let scoped = scopedSentences.get(key)
+    if (scoped === undefined) {
+      scoped = isScopedException(line.slice(start, end))
+      scopedSentences.set(key, scoped)
+    }
+    return !scoped
+  }
+
   for (const { pattern, label } of patterns) {
     const global = new RegExp(pattern.source, `${pattern.flags}g`)
     lines.forEach((line, idx) => {
       for (const m of line.matchAll(global)) {
-        if (!contextFor(idx).negatedAt(m.index)) {
+        if (permits(line, idx, m, label)) {
           report(idx, label)
           break
         }

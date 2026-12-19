@@ -83,6 +83,20 @@ describe('extractPackageManagerInvocations', () => {
     expect(managers(content)).toEqual(['pnpm:1'])
   })
 
+  it.each([
+    '`npm install` is not allowed; it creates package-lock.json.',
+    'Use pnpm. npm install is forbidden.',
+    'Running `npm install` is prohibited.',
+    '- `yarn` / `npm install` are not supported.',
+    'Replace `npm run build` with `pnpm build`.',
+  ])('ignores a command the line rules out after naming it: %s', (content) => {
+    expect(managers(content).filter((m) => !m.startsWith('pnpm'))).toEqual([])
+  })
+
+  it('still reports a command whose condition, not the command, is ruled out', () => {
+    expect(managers('Run `npm install` when the lockfile is not supported.')).toEqual(['npm:1'])
+  })
+
   it('accepts a Corepack hash suffix', () => {
     const declared = `pnpm@11.15.0+sha512.${'a1'.repeat(64)}`
     expect(resolveExpectedPackageManager(declared, [])?.manager).toBe('pnpm')
