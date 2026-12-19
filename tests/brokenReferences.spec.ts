@@ -340,6 +340,12 @@ describe('auditRepo broken references', () => {
     it.each([
       ['Never edit `src/missing.ts`.', 'src/missing.ts'],
       ["Don't forget to update `CHANGELOG.md`.", 'CHANGELOG.md'],
+      ["Don't forget to use `docs/missing.md`.", 'docs/missing.md'],
+      ['Never forget to add `docs/notes.md` to the index.', 'docs/notes.md'],
+      ['Do not add dependencies, use `src/missing.ts` instead.', 'src/missing.ts'],
+      ["Don't worry about it, add `docs/new.md`.", 'docs/new.md'],
+      ['`docs/missing.md` never was removed.', 'docs/missing.md'],
+      ['`docs/kept.md` was not removed.', 'docs/kept.md'],
       ['Do not modify `src/legacy/x.ts`.', 'src/legacy/x.ts'],
       ['Editing `docs/old.md` is not allowed.', 'docs/old.md'],
       ['`pnpm-workspace.yaml` is not allowed here.', 'pnpm-workspace.yaml'],
@@ -368,6 +374,11 @@ describe('auditRepo broken references', () => {
       '`CONTRIBUTING.md` has been removed.',
     ])('does not report a path its clause says was removed: %s', async (line) => {
       await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('keeps every path in a forbidden list suppressed', async () => {
+      await write('AGENTS.md', 'Do not add `package-lock.json`, `yarn.lock.json`, or `bun.json`.')
       expect(await refIssues()).toEqual([])
     })
 

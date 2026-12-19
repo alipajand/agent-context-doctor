@@ -1,6 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { CLAUSE_BREAK, NEGATION, isProhibitedAfter } from '../negation.js'
+import { CLAUSE_BREAK, afterNegationBefore, isProhibitedAfter } from '../negation.js'
 
 export type FileReference = {
   target: string
@@ -39,10 +39,11 @@ const SENTENCE_BREAK = /(?<=[.!?])\s+/
 
 // A few words after a path, then a verdict that it is gone: "`docs/a.html`
 // is gone", "The `setup.sh` script was deleted". A subordinate clause in
-// between ("before the old flow was removed") is about something else. Words
+// between ("before the old flow was removed") is about something else, and a
+// negation there ("never was removed") denies the removal. Words
 // and the blanks between them cannot overlap, and only a bounded window is read.
 const REMOVED_AFTER =
-  /^[`'"*]*(?:\s+(?!(?:before|after|when|while|until|once|if|unless|because|since|where|that|which|and|or)\b)[\w-]+){0,4}?\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|deleted)|no\s+longer\s+exists?)\b/i
+  /^[`'"*]*(?:\s+(?!(?:before|after|when|while|until|once|if|unless|because|since|where|that|which|and|or|not|never|no|nor|hardly)\b)[\w-]+){0,4}?\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|deleted)|no\s+longer\s+exists?)\b/i
 const REMOVED_WINDOW = 120
 
 // Forbidding a path only means it should be absent when the verb is about
@@ -53,12 +54,28 @@ const CREATION_VERB =
   /\b(?:add(?:s|ing)?|creat(?:e|es|ing)|commit(?:s|ting)?|check(?:s|ing)?\s+in|introduc(?:e|es|ing)|generat(?:e|es|ing)|us(?:e|es|ing)|install(?:s|ing)?)\b/i
 const CREATION_WINDOW = 120
 
+// "Don't forget to add `x`" is a reminder to do it, not a prohibition.
+const REMINDER = /\b(?:forget|remember)\s+to\b/i
+
+// After a comma, only more items of a forbidden list stay in the negation's
+// scope: "Do not add `a`, `b`, or `c`". Anything else starts a new clause, as
+// in "Do not add dependencies, use `src/a.ts` instead".
+const LIST_CONTINUATION = /^\s*(?:(?:and|or|nor)\s+|`x`\s*)*$/i
+
 function forbidsCreating(sentence: string, start: number, end: number): boolean {
-  const before = sentence.slice(Math.max(0, start - CREATION_WINDOW), start)
-  const clause = before.split(CLAUSE_BREAK).pop() ?? ''
-  const negation = NEGATION.exec(clause)
-  if (negation) return CREATION_VERB.test(clause.slice(negation.index + negation[0].length))
-  return CREATION_VERB.test(clause) && isProhibitedAfter(sentence, end)
+  const scope = afterNegationBefore(sentence, start, CREATION_WINDOW)
+  if (scope === null) {
+    const before = sentence.slice(Math.max(0, start - CREATION_WINDOW), start)
+    const clause =
+      before
+        .replace(/`[^`]*`/g, '`x`')
+        .split(CLAUSE_BREAK)
+        .pop() ?? ''
+    return CREATION_VERB.test(clause) && isProhibitedAfter(sentence, end)
+  }
+  const [first, ...rest] = scope.split(',')
+  if (!rest.every((part) => LIST_CONTINUATION.test(part))) return false
+  return !REMINDER.test(first) && CREATION_VERB.test(first)
 }
 
 function saysRemoved(sentence: string, end: number): boolean {

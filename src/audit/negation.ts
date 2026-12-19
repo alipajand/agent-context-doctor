@@ -55,3 +55,24 @@ const ALTERNATIVE_WINDOW = 40
 export function isRejectedAlternative(line: string, index: number): boolean {
   return ALTERNATIVE_BEFORE.test(line.slice(Math.max(0, index - ALTERNATIVE_WINDOW), index))
 }
+
+/**
+ * The words between the last negation in the clause before `index` and
+ * `index`, or null when that clause has no negation. Only a bounded window
+ * is read, so the cost per call is constant. Inline code is collapsed first
+ * so that a period in `package-lock.json` does not end the clause.
+ */
+export function afterNegationBefore(line: string, index: number, window = 120): string | null {
+  const start = Math.max(0, index - window)
+  let before = line.slice(start, index)
+  // A window that starts inside a word could turn "piano" into "no".
+  if (start > 0) before = before.replace(/^\w+/, '')
+  const clause =
+    before
+      .replace(/`[^`]*`/g, '`x`')
+      .split(CLAUSE_BREAK)
+      .pop() ?? ''
+  let end = -1
+  for (const m of clause.matchAll(new RegExp(NEGATION.source, 'gi'))) end = m.index + m[0].length
+  return end === -1 ? null : clause.slice(end)
+}
