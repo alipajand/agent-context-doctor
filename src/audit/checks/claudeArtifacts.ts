@@ -214,8 +214,8 @@ export function checkClaudeArtifact(filePath: string, content: string): ContextI
  * Scripts referenced from settings (hooks, status line) run on every matching
  * event, so each line is checked like an inline command.
  */
-// A command continues on the next line after a trailing `|`, `&&`, `||` or `\`.
-const CONTINUES = /(?:\||&&|\\)\s*$/
+// A command continues on the next line after a trailing `|`, `|&`, `&&`, `||` or `\`.
+const CONTINUES = /(?:\|&?|&&|\\)\s*$/
 
 export function checkClaudeScript(filePath: string, content: string): ContextIssue[] {
   const issues: ContextIssue[] = []

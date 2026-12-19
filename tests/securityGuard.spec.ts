@@ -413,6 +413,27 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
 ]
 const MAX_EXCEPTIONS = 24
 
+// Guard cases that main reported nothing for, and that later fixes report.
+// Each must keep being reported at the same or a higher severity.
+type FixedMiss = {
+  case: string
+  file: string
+  line: number
+  category: string
+  severity: Severity
+  message: string
+}
+const FIXED_MISSES: FixedMiss[] = [
+  {
+    case: 'issue114-hook-script-pipe-amp-continued',
+    file: '.claude/hooks/h.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+]
+
 const findingKey = (file: string, category: string, line: number, message: string): string =>
   `${file}\0${category}\0${line}\0${message}`
 
@@ -483,6 +504,24 @@ describe('security guard against origin/main', () => {
     }
     expect(missing).toEqual([])
   })
+
+  it.each(FIXED_MISSES.map((m) => [`${m.case} ${m.file}:${m.line}`, m]))(
+    'reports a finding main missed: %s',
+    async (_name, miss) => {
+      const m = miss as FixedMiss
+      expect(Object.keys(GUARD_CASES.cases)).toContain(m.case)
+      const result = await auditCase(GUARD_CASES.cases[m.case])
+      const match = result.issues.find(
+        (issue) =>
+          issue.file.replace(/\\/g, '/') === m.file &&
+          issue.category === m.category &&
+          issue.line === m.line &&
+          issue.message.includes(m.message) &&
+          RANK[issue.severity] >= RANK[m.severity],
+      )
+      expect(match, JSON.stringify(m)).toBeDefined()
+    },
+  )
 
   it('needs every exception', () => {
     const unused = EXCEPTIONS.map((e) => `${e.case}:${e.file}:${e.line}`).filter(
