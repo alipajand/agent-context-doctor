@@ -35,13 +35,13 @@ describe('checkFrontmatter', () => {
     expect(checkFrontmatter(cursor, fm(lines))).toEqual([])
   })
 
-  it('flags a Cursor rule that can never be applied', () => {
+  it('flags a Cursor rule that is applied only when mentioned', () => {
     const [issue] = checkFrontmatter(
       cursor,
       fm(['alwaysApply: false', 'globs:', 'description: ""']),
     )
-    expect(issue).toMatchObject({ severity: 'medium', category: 'frontmatter' })
-    expect(issue.message).toContain('never applied')
+    expect(issue).toMatchObject({ severity: 'low', category: 'frontmatter' })
+    expect(issue.message).toContain('only applied when mentioned with @')
   })
 
   it('flags a Cursor rule without frontmatter as low', () => {
@@ -72,5 +72,17 @@ describe('checkFrontmatter', () => {
   it('ignores files it does not know', () => {
     expect(checkFrontmatter('AGENTS.md', '# Agents')).toEqual([])
     expect(checkFrontmatter('.claude/commands/review.md', '# Review')).toEqual([])
+  })
+})
+
+describe('checkFrontmatter Cursor manual rules', () => {
+  it('reports a rule with no description, globs, or alwaysApply as manual, at low', () => {
+    const [issue] = checkFrontmatter(
+      '.cursor/rules/planner.mdc',
+      fm(['description:', 'globs: []', 'alwaysApply: false']),
+    )
+    expect(issue).toMatchObject({ severity: 'low', category: 'frontmatter' })
+    expect(issue.message).toContain('only applied when mentioned with @')
+    expect(issue.message).not.toContain('never applied')
   })
 })

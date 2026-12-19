@@ -48,10 +48,11 @@ const RULES: Rule[] = [
       }
       const always = fm.fields.get('alwaysApply')?.toLowerCase() === 'true'
       if (always || hasValue(fm.fields, 'globs') || hasValue(fm.fields, 'description')) return null
+      // Cursor's Manual rule type: still applied when @-mentioned in chat.
       return {
-        severity: 'medium',
+        severity: 'low',
         message:
-          'Cursor rule is never applied: it sets no alwaysApply: true, globs, or description',
+          'Cursor rule sets no alwaysApply: true, globs, or description, so it is only applied when mentioned with @',
       }
     },
   },
