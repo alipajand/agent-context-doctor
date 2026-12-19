@@ -235,19 +235,38 @@ export function checkClaudeScript(filePath: string, content: string): ContextIss
     })
   }
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (/^\s*#/.test(line)) continue
-    let command = line
-    for (let j = i; CONTINUES.test(lines[j]) && j + 1 < lines.length && j - i < 20; j++) {
-      command = `${command.replace(/\\\s*$/, '')} ${lines[j + 1].trim()}`
-    }
+  const risksOf = (command: string) => {
     const risks = findShellRisks(command)
     if (runsFile(command, written) && !risks.some((r) => r.label === RUNS_PRINTED)) {
       risks.push({ severity: 'high', label: RUNS_PRINTED })
     }
-    for (const risk of risks) report(i, risk.label, risk.severity)
-    for (const file of writtenFiles(line)) written.add(file)
+    return risks
+  }
+
+  // Each physical line is reported on its own. A command continued over
+  // several lines adds, at its first line, only what none of them shows.
+  for (let start = 0; start < lines.length;) {
+    let end = start
+    while (CONTINUES.test(lines[end]) && end + 1 < lines.length && end - start < 20) end++
+    const shown = new Set<string>()
+    for (let i = start; i <= end; i++) {
+      if (/^\s*#/.test(lines[i])) continue
+      for (const risk of risksOf(lines[i])) {
+        report(i, risk.label, risk.severity)
+        shown.add(risk.label)
+      }
+      for (const file of writtenFiles(lines[i])) written.add(file)
+    }
+    if (end > start && !/^\s*#/.test(lines[start])) {
+      const joined = lines
+        .slice(start, end + 1)
+        .map((line, k) => (k === 0 ? line : line.trim()).replace(/\\\s*$/, ''))
+        .join(' ')
+      for (const risk of risksOf(joined)) {
+        if (!shown.has(risk.label)) report(start, risk.label, risk.severity)
+      }
+    }
+    start = end + 1
   }
   return issues
 }
