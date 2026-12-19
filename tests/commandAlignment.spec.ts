@@ -302,6 +302,26 @@ describe('extractCommands accuracy', () => {
   it('checks prose-like words inside code blocks', () => {
     expect(scripts('```bash\npnpm check\n```')).toEqual(['check'])
   })
+
+  it.each([
+    'Use bun.lock only in the legacy tool folder.',
+    'Keep pnpm-lock.yaml and yarn.lock out of sync checks.',
+    'See npm.md for details.',
+  ])('ignores a manager name joined to other text: %s', (line) => {
+    expect(scripts(line)).toEqual([])
+  })
+
+  it.each(['This is a pnpm monorepo.', 'It is an npm package.', 'Use the pnpm workspace layout.'])(
+    'ignores a manager name after an article: %s',
+    (line) => {
+      expect(scripts(line)).toEqual([])
+    },
+  )
+
+  it('still checks a command in code, or after a word ending in an article', () => {
+    expect(scripts('Run the `pnpm lint` script.')).toEqual(['lint'])
+    expect(scripts('Then pnpm lint.')).toEqual(['lint'])
+  })
 })
 
 describe('make targets', () => {

@@ -62,6 +62,8 @@ const PROSE_WORDS = new Set(
 
 const TOKEN = /^[\w:.@/-]+$/
 
+const ARTICLE_BEFORE = /(?:^|[^\w'`])(?:a|an|the)[ \t]$/i
+
 // A version after a package manager's name ("pnpm 11", "npm v10.x") is prose
 // about which release to use, not a script.
 const VERSION = /^v?\d+(?:\.(?:\d+|x))*$/i
@@ -151,8 +153,12 @@ export function extractCommands(content: string): ExtractedCommand[] {
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
       const pm = match[1] as PackageManager
       const after = line.slice(match.index + match[0].length)
-      // `pnpm@9.12.0` or `npm@latest` names a release, not a command.
-      if (after.startsWith('@')) continue
+      // A command needs whitespace before its script: `pnpm@9.12.0`,
+      // `bun.lock`, and `pnpm-lock.yaml` are versions and file names.
+      if (!/^[ \t]/.test(after)) continue
+      // "a pnpm monorepo", "the npm package": an article makes the manager's
+      // name an adjective in prose, not the start of a command.
+      if (ARTICLE_BEFORE.test(line.slice(Math.max(0, match.index - 5), match.index))) continue
       const tokens = commandSegment(after)
       const parsed = parseInvocation(tokens)
       if (!parsed || parsed.workspaceScoped) continue
