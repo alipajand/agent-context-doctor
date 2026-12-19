@@ -4,9 +4,22 @@ This document describes the public contracts for each module in `src/`. Import p
 
 ---
 
+## Library use
+
+The package is not on npm yet; add it from GitHub as shown in [INSTALL.md](INSTALL.md), then:
+
+```ts
+import { auditRepo } from '@alipajand/agent-context-doctor'
+
+const result = await auditRepo('/path/to/repo', { disabledChecks: ['file-size'] })
+console.log(result.score.total, result.issues.length)
+```
+
+---
+
 ## Package entry point (`src/index.ts`)
 
-`import … from 'agent-context-doctor'` exposes `auditRepo`, `detectContextFiles`, `isPrimaryInstructionFile`, `loadConfig`, `toJsonReport`, `toMarkdownReport`, `toSarifReport`, `toGithubAnnotations`, `loadBaseline`, `applyBaseline`, `fingerprintIssue`, `BaselineError`, `CHECKS`, `VERSION`, and the types below.
+`import … from '@alipajand/agent-context-doctor'` exposes `auditRepo`, `detectContextFiles`, `isPrimaryInstructionFile`, `loadConfig`, `toJsonReport`, `toMarkdownReport`, `toSarifReport`, `toGithubAnnotations`, `loadBaseline`, `applyBaseline`, `fingerprintIssue`, `BaselineError`, `CHECKS`, `VERSION`, and the types below.
 
 ---
 

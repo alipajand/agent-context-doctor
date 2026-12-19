@@ -18,6 +18,7 @@ description: Add a new audit check to agent-context-doctor end to end, including
    a negated or placeholder case if the check reads prose.
 5. **Dogfood it**: run `pnpm dev audit /path/to/another/repo` on real repositories and fix false
    positives before finishing.
-6. **Document it**: the checks table and `disabledChecks` list in `README.md`, the check list in
-   `docs/ROUTES.md`, the table in `docs/ARCHITECTURE.md`, and an entry in `CHANGELOG.md`.
+6. **Document it**: the checks table in `docs/CHECKS.md`, the `disabledChecks` and suppression
+   lists in `docs/CONFIGURATION.md`, the table in `docs/ARCHITECTURE.md`, and an entry in
+   `CHANGELOG.md`.
 7. Run `/verify`.
