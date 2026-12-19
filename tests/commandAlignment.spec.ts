@@ -626,4 +626,18 @@ describe('command order and nested packages (#114)', () => {
     await write('AGENTS.md', 'Run `cd ui && make lint && cd .. && make build`.')
     expect(await found()).toEqual([])
   })
+
+  it('checks `cd ui && npm run test` against ui/package.json without a root package.json', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing package script: "test"',
+    ])
+  })
+
+  it('accepts a script that the nested package.json defines', async () => {
+    await write('ui/package.json', '{"scripts":{"test":"vitest"}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test`.')
+    expect(await found()).toEqual([])
+  })
 })

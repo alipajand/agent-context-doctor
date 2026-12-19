@@ -11,8 +11,12 @@ function toScripts(value: unknown): PackageJsonScripts {
   return scripts
 }
 
-export async function readPackageScripts(repoPath: string): Promise<PackageJsonScripts | null> {
-  const raw = await readRepoFile(repoPath, 'package.json')
+/** Scripts of the package.json at the repo-relative `rel`, or null when there is none. */
+export async function readPackageScripts(
+  repoPath: string,
+  rel = 'package.json',
+): Promise<PackageJsonScripts | null> {
+  const raw = await readRepoFile(repoPath, rel)
   if (raw === '') return null
   try {
     const pkg = JSON.parse(raw) as { scripts?: unknown } | null

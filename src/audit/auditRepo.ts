@@ -11,9 +11,11 @@ import {
   checkMakeTargets,
   checkPackageManagerAlignment,
   extractChangedDirectories,
+  extractCommands,
   extractMakeTargets,
   extractNamedDirectories,
   type MakeReference,
+  missingScriptIssue,
   parseMakeIncludes,
   parseMakeTargets,
 } from './checks/commandAlignment.js'
@@ -39,7 +41,7 @@ import { isWithin } from '../fs/safePath.js'
 import fs from 'node:fs/promises'
 import { computeScore } from './score.js'
 import { readTextFile } from '../fs/readTextFile.js'
-import { readPackageScripts } from '../fs/readPackageJson.js'
+import { readPackageScripts, type PackageJsonScripts } from '../fs/readPackageJson.js'
 import { readRepoFile } from '../fs/readRepoFile.js'
 import { glob } from 'tinyglobby'
 import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
@@ -447,6 +449,37 @@ async function makeTargetsFor(
   return (ref) => byRef.get(key(ref)) ?? null
 }
 
+/**
+ * In a repository without a root package.json, commands that a `cd` on the
+ * same line moves into a package (`cd ui && npm run test`) checked against
+ * that package's scripts. The first directory the name can mean that holds a
+ * package.json decides; a command with none is left alone.
+ */
+async function nestedScriptIssues(
+  filePath: string,
+  content: string,
+  readScripts: (dir: string) => Promise<PackageJsonScripts | null>,
+): Promise<{ script: string; issue: ContextIssue }[]> {
+  const fileDir = path.posix.dirname(toPosix(filePath))
+  const issues: { script: string; issue: ContextIssue }[] = []
+  for (const cmd of extractCommands(content)) {
+    if (cmd.dir === undefined) continue
+    for (const dir of directoryCandidates([cmd.dir], fileDir)) {
+      const scripts = await readScripts(dir)
+      if (scripts === null) continue
+      if (!Object.hasOwn(scripts, cmd.script)) {
+        const packageJson = path.posix.join(dir, 'package.json')
+        issues.push({
+          script: cmd.script,
+          issue: missingScriptIssue(filePath, content, cmd, packageJson),
+        })
+      }
+      break
+    }
+  }
+  return issues
+}
+
 // Guidance a file delegates to is read up to this many characters in total,
 // which keeps the joined text far below the engine's string length limit.
 const MAX_STRUCTURAL_CHARS = 4 * 1024 * 1024
@@ -486,6 +519,18 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   }
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
+  const nestedScriptsCache = new Map<string, Promise<PackageJsonScripts | null>>()
+  const readNestedScripts = (dir: string): Promise<PackageJsonScripts | null> => {
+    let scripts = nestedScriptsCache.get(dir)
+    if (!scripts) {
+      scripts =
+        dir === ''
+          ? Promise.resolve(null)
+          : readPackageScripts(absoluteRepo, path.posix.join(dir, 'package.json'))
+      nestedScriptsCache.set(dir, scripts)
+    }
+    return scripts
+  }
 
   const issues: ContextIssue[] = []
 
@@ -636,6 +681,11 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         if (!inPackage) {
           fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
         }
+        fileIssues.push(
+          ...(await nestedScriptIssues(filePath, content, readNestedScripts))
+            .filter((issue) => !allowedScripts.has(issue.script))
+            .map((issue) => issue.issue),
+        )
       }
       fileIssues.push(
         ...checkMakeTargets(

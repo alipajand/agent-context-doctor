@@ -107,6 +107,8 @@ export type ExtractedCommand = {
   script: string
   raw: string
   line: number
+  /** Directory a `cd` earlier on the line moves the command into (`cd ui && npm test`). */
+  dir?: string
 }
 
 type ParsedCommand = {
@@ -225,10 +227,12 @@ export function extractCommands(content: string): ExtractedCommand[] {
       const key = `${command}:${idx + 1}`
       if (seen.has(key)) continue
       seen.add(key)
+      const dir = changedDirectoryBefore(line, match.index)
       results.push({
         script: command,
         raw: `${pm} ${tokens.join(' ')}`.trim(),
         line: idx + 1,
+        ...(dir ? { dir } : {}),
       })
     }
   })
@@ -243,16 +247,26 @@ export function checkCommandAlignment(
 ): ContextIssue[] {
   return extractCommands(content)
     .filter((cmd) => !Object.hasOwn(scripts, cmd.script))
-    .map((cmd) => ({
-      id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}`,
-      severity: 'medium' as const,
-      category: 'command-alignment',
-      file: filePath,
-      line: cmd.line,
-      evidence: getLineEvidence(content, cmd.line),
-      message: `Instruction references missing package script: "${cmd.script}"`,
-      recommendation: `Update the instruction file or add package.json script "${cmd.script}".`,
-    }))
+    .map((cmd) => missingScriptIssue(filePath, content, cmd, 'package.json'))
+}
+
+/** A command whose script the package.json at `packageJson` does not define. */
+export function missingScriptIssue(
+  filePath: string,
+  content: string,
+  cmd: ExtractedCommand,
+  packageJson: string,
+): ContextIssue {
+  return {
+    id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}`,
+    severity: 'medium',
+    category: 'command-alignment',
+    file: filePath,
+    line: cmd.line,
+    evidence: getLineEvidence(content, cmd.line),
+    message: `Instruction references missing package script: "${cmd.script}"`,
+    recommendation: `Update the instruction file or add ${packageJson} script "${cmd.script}".`,
+  }
 }
 
 // Commands that install or change dependencies, and so write a lockfile.
