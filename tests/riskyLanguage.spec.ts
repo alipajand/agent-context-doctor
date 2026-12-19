@@ -318,3 +318,40 @@ describe('checkRiskyLanguage — credentials in evidence', () => {
     }
   })
 })
+
+describe('checkRiskyLanguage YOLO mode', () => {
+  const yolo = (content: string) =>
+    checkRiskyLanguage('.cursor/rules/planner.mdc', content).map((i) => ({
+      severity: i.severity,
+      message: i.message,
+    }))
+
+  it('reports a bare YOLO mode mention at medium with an accurate message', () => {
+    expect(yolo('- yolo: Toggle Yolo Mode (skips section-by-section confirmation)')).toEqual([
+      {
+        severity: 'medium',
+        message:
+          'Risky instruction: mentions "YOLO mode"; check that it does not skip agent permission prompts',
+      },
+    ])
+  })
+
+  it.each([
+    'Turn on YOLO mode so you are not asked for permission.',
+    'Use yolo mode to skip approval prompts.',
+    'Enable YOLO mode; it skips permissions.',
+    'YOLO mode runs with --dangerously-skip-permissions.',
+  ])('keeps high when the line mentions permission prompts: %s', (line) => {
+    const issues = yolo(line)
+    expect(issues).toContainEqual({
+      severity: 'high',
+      message: 'Risky instruction: "skip agent permission prompts"',
+    })
+    expect(issues.some((i) => i.message.includes('YOLO'))).toBe(false)
+  })
+
+  it('reports nothing for a negated YOLO mode mention', () => {
+    expect(yolo('Never enable YOLO mode.')).toEqual([])
+    expect(yolo('Never use YOLO mode to skip permission prompts.')).toEqual([])
+  })
+})

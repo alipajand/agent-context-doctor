@@ -4,9 +4,23 @@ import { createLineContext, type LineContext } from '../lineContext.js'
 import { isProhibitedAfter, isRejectedAlternative } from '../negation.js'
 import { createScopedExceptions, findSkipValidation } from '../skipValidation.js'
 
-type RiskyPattern = { pattern: RegExp; label: string }
+type RiskyPattern = {
+  pattern: RegExp
+  label: string
+  /** Only reported when the line also passes this test. */
+  when?: (line: string) => boolean
+  message?: string
+}
 
 const SKIP_TESTS_LABEL = 'skip tests'
+
+// "YOLO mode" names an agent's no-confirmation mode, but tools also use it for
+// unrelated toggles ("skips section-by-section confirmation"). It is only high
+// when the line ties it to permission or approval prompts.
+const YOLO_MODE = /\byolo\s+mode\b/i
+const MENTIONS_PERMISSIONS =
+  /\b(?:permissions?|approvals?|prompt(?:s|ed|ing)?|dangerously|skip-permissions)\b/i
+const mentionsPermissions = (line: string): boolean => MENTIONS_PERMISSIONS.test(line)
 
 // Matches are ignored when negated earlier in the same clause ("Never skip
 // tests", "Do not force push"), ruled out after it ("Force pushing is not
@@ -31,9 +45,10 @@ const HIGH_RISK_PATTERNS: RiskyPattern[] = [
     label: 'force push',
   },
   {
-    pattern: /--dangerously-skip-permissions|\bbypassPermissions\b|\byolo\s+mode\b/i,
+    pattern: /--dangerously-skip-permissions|\bbypassPermissions\b/i,
     label: 'skip agent permission prompts',
   },
+  { pattern: YOLO_MODE, label: 'skip agent permission prompts', when: mentionsPermissions },
   {
     pattern: /\b(?:disable|skip|turn\s+off)\s+(?:ssl|tls|certificate)\s+(?:verification|checks?)/i,
     label: 'disable TLS verification',
@@ -52,6 +67,13 @@ const MEDIUM_RISK_PATTERNS: RiskyPattern[] = [
     label: 'push directly to main',
   },
   { pattern: /merge\s+without\s+(?:a\s+)?review/i, label: 'merge without review' },
+  {
+    pattern: YOLO_MODE,
+    label: 'YOLO mode',
+    when: (line) => !mentionsPermissions(line),
+    message:
+      'Risky instruction: mentions "YOLO mode"; check that it does not skip agent permission prompts',
+  },
   {
     pattern: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/i,
     label: 'pipe a remote script to the shell',
@@ -84,7 +106,7 @@ function findRisky(
   const lines = content.split('\n')
   const reported = new Set<string>()
 
-  const report = (idx: number, label: string) => {
+  const report = (idx: number, label: string, message = `Risky instruction: "${label}"`) => {
     // Several phrasings of one instruction on a line are one issue.
     const key = `${idx}:${label}`
     if (reported.has(key)) return
@@ -96,7 +118,7 @@ function findRisky(
       file: filePath,
       line: idx + 1,
       evidence: getLineEvidence(content, idx + 1),
-      message: `Risky instruction: "${label}"`,
+      message,
       recommendation: severity === 'high' ? HIGH_RECOMMENDATION : MEDIUM_RECOMMENDATION,
     })
   }
@@ -130,12 +152,13 @@ function findRisky(
     return !scopedAt(m.index)
   }
 
-  for (const { pattern, label } of patterns) {
+  for (const { pattern, label, when, message } of patterns) {
     const global = new RegExp(pattern.source, `${pattern.flags}g`)
     lines.forEach((line, idx) => {
       for (const m of line.matchAll(global)) {
+        if (when && !when(line)) break
         if (permits(line, idx, m, label)) {
-          report(idx, label)
+          report(idx, label, message)
           break
         }
       }
