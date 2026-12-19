@@ -309,4 +309,64 @@ describe('auditRepo broken references', () => {
       expect(await refIssues()).toEqual([])
     })
   })
+
+  describe('references the text says are absent', () => {
+    it('resolves a Cursor mdc: link to the file it names', async () => {
+      await write('docs/guide.md')
+      await write('AGENTS.md', '- See [the guide](mdc:docs/guide.md) for conventions.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a missing mdc: link target without the scheme', async () => {
+      await write('AGENTS.md', 'See [the guide](mdc:docs/missing.md).')
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+      ])
+    })
+
+    it.each([
+      '- Do not add `package-lock.json`; this repo uses pnpm.',
+      'Never commit `docs/drafts/notes.md`.',
+      '`pnpm-workspace.yaml` is not allowed here.',
+    ])('does not report a path the clause forbids: %s', async (line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a path after the forbidding clause ends', async () => {
+      await write('AGENTS.md', 'Do not add `package-lock.json`; read `docs/missing.md` instead.')
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+      ])
+    })
+
+    it.each([
+      '- The old `docs/old-pitch.html` is gone.',
+      '`docs/legacy.md` was removed in 2.0.',
+      'The `scripts/setup.sh` script was deleted.',
+      '`docs/old/` no longer exists.',
+      '`CONTRIBUTING.md` has been removed.',
+    ])('does not report a path its clause says was removed: %s', async (line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('limits removal wording to the clause that names the path', async () => {
+      await write(
+        'AGENTS.md',
+        'Read `docs/missing.md`; the old setup is gone. Also see `docs/other.md` before the legacy flow was removed.',
+      )
+      expect((await refIssues()).map((i) => i.message)).toEqual([
+        'Instruction references a file that does not exist: "docs/missing.md"',
+        'Instruction references a file that does not exist: "docs/other.md"',
+      ])
+    })
+
+    it('handles hostile lines of negated and removed paths in linear time', () => {
+      const start = Date.now()
+      extractFileReferences(`never ${'`a/b.md` '.repeat(100_000)}`)
+      extractFileReferences(`${'`a/b.md` x '.repeat(50_000)} is gone`)
+      expect(Date.now() - start).toBeLessThan(5_000)
+    })
+  })
 })

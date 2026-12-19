@@ -1,5 +1,7 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
+import { createLineContext, type LineContext } from '../lineContext.js'
+import { CLAUSE_BREAK, isProhibitedAfter } from '../negation.js'
 
 export type FileReference = {
   target: string
@@ -36,9 +38,23 @@ const DESCRIBES_EXCLUDED =
 // Sentence boundaries within a line; a period inside `docs/a.md` is not one.
 const SENTENCE_BREAK = /(?<=[.!?])\s+/
 
+// A few words after a path, then a verdict that it is gone: "`docs/a.html`
+// is gone", "The `setup.sh` script was deleted". A subordinate clause in
+// between ("before the old flow was removed") is about something else. Words
+// and the blanks between them cannot overlap, and only a bounded window is read.
+const REMOVED_AFTER =
+  /^[`'"*]*(?:\s+(?!(?:before|after|when|while|until|once|if|unless|because|since|where|that|which|and|or)\b)[\w-]+){0,4}?\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|deleted)|no\s+longer\s+exists?)\b/i
+const REMOVED_WINDOW = 120
+
+function saysRemoved(sentence: string, end: number): boolean {
+  const clause = sentence.slice(end, end + REMOVED_WINDOW).split(CLAUSE_BREAK)[0] ?? ''
+  return REMOVED_AFTER.test(clause)
+}
+
 function normalizeTarget(raw: string): string | null {
   if (raw.length > MAX_TARGET_LENGTH) return null
-  const withoutFragment = raw.replace(/[#?].*$/, '')
+  // Cursor rules link files as `mdc:docs/guide.md`.
+  const withoutFragment = raw.replace(/^mdc:/i, '').replace(/[#?].*$/, '')
   let end = withoutFragment.length
   while (end > 0 && '.,;:)'.includes(withoutFragment[end - 1])) end--
   const target = withoutFragment.slice(0, end)
@@ -95,9 +111,17 @@ export function extractFileReferences(content: string): FileReference[] {
     }
     for (const sentence of text.split(SENTENCE_BREAK)) {
       if (DESCRIBES_EXCLUDED.test(sentence)) continue
+      let context: LineContext | null = null
       for (const m of sentence.matchAll(/`([^`\s]+)`/g)) {
-        if (looksLikePath(m[1])) add(m[1], line)
-        else if (BARE_FILE.test(m[1])) add(m[1], line, true)
+        const isPath = looksLikePath(m[1])
+        if (!isPath && !BARE_FILE.test(m[1])) continue
+        // A path the clause forbids or says was removed ("Do not add
+        // `package-lock.json`", "`docs/old.html` is gone") is expected to be absent.
+        context ??= createLineContext(sentence)
+        const end = m.index + m[0].length
+        if (context.negatedAt(m.index) || isProhibitedAfter(sentence, end)) continue
+        if (saysRemoved(sentence, end)) continue
+        add(m[1], line, !isPath)
       }
     }
     for (const m of text.matchAll(/(?:^|\s)@([\w./-]+\.\w+)/g)) add(m[1], line)
