@@ -129,40 +129,6 @@ List every check with its severity, the files it applies to, and a one-line desc
 
 ## `.acdrc` Configuration File
 
-A JSON file at the root of the audited repository. All fields are optional.
-
-```jsonc
-{
-  "audit": {
-    "repoPath": ".",          // Override the repo path (relative to .acdrc; must stay inside that directory)
-    "json": true,             // Equivalent to --json
-    "output": "report.md",    // Equivalent to --output; always confined to the audited repo
-    "failOn": "high",         // Equivalent to --fail-on
-    "format": "github",       // Equivalent to --format
-    "minScore": 80,           // Equivalent to --min-score
-    "baseline": ".acd-baseline.json" // Equivalent to --baseline; must stay inside the repo
-  },
-  "rules": {
-    "ignoreFiles": ["docs/examples/**"],     // Glob patterns to exclude from auditing
-    "disabledChecks": ["validation-commands"], // Check IDs to skip entirely
-    "allowedMissingScripts": ["deploy"],     // Package scripts that are allowed to be missing
-    "maxFileBytes": 40000                    // Size budget for primary instruction files
-  }
-}
-```
-
-**Known check IDs for `disabledChecks`:**
-
-- `placeholder-content`
-- `risky-language`
-- `command-alignment`
-- `safety-boundaries`
-- `validation-commands`
-- `final-reporting`
-- `contradictions`
-- `hidden-characters`
-- `secrets`
-- `broken-references`
-- `file-size`
-- `agent-config`
-- `frontmatter`
+A JSON file at the root of the audited repository sets defaults for these flags and for the rules.
+CLI flags take precedence. See [CONFIGURATION.md](CONFIGURATION.md) for every key, the check IDs
+accepted by `disabledChecks`, and inline suppressions.
