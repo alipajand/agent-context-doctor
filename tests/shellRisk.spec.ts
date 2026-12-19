@@ -91,3 +91,39 @@ describe('findShellRisks', () => {
     expect(Date.now() - start).toBeLessThan(1000)
   })
 })
+
+describe('findShellRisks on hostile input (#109 review)', () => {
+  it.each([
+    ['repeated echo options piped into a shell', `echo${' -n'.repeat(32_000)} ! | sh`],
+    ['repeated xargs options', `a | xargs${' -sh'.repeat(32_000)} !`],
+  ])('stays linear on %s', (_name, command) => {
+    const started = Date.now()
+    findShellRisks(command)
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('findShellRisks generated text run as a script (#109 review)', () => {
+  const RUNS_PRINTED = 'pipes generated or encoded text into a shell'
+
+  it.each([
+    `printf '%s' "$X" | bash > /dev/null`,
+    `printf '%s' "$X" | bash 2>&1`,
+    `printf '%s' "$X" | sh >> /tmp/log 2> /tmp/err`,
+    `printf '%s' "$X" > a.sh; bash -e a.sh`,
+    `printf '%s' "$X" > a.sh; bash -e -- a.sh`,
+    `printf '%s' "$X" > a.sh; sh -x ./a.sh`,
+    `echo "$X" | xargs -I {} sh -c "{}"`,
+  ])('flags %s', (command) => {
+    expect(labels(command)).toContain(RUNS_PRINTED)
+  })
+
+  it.each([
+    `printf '%s' "$X" | bash run.sh > /dev/null`,
+    `printf '%s' "$X" | bash < input.sh`,
+    `echo hi | sh > /dev/null`,
+    `git ls-files | xargs -n1 sh -c 'prettier --check "$1"' _`,
+  ])('does not flag %s', (command) => {
+    expect(labels(command)).not.toContain(RUNS_PRINTED)
+  })
+})
