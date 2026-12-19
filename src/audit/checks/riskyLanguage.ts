@@ -2,7 +2,7 @@ import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { createLineContext, type LineContext } from '../lineContext.js'
 import { isProhibitedAfter, isRejectedAlternative } from '../negation.js'
-import { findSkipValidation, isScopedException } from '../skipValidation.js'
+import { createScopedExceptions, findSkipValidation } from '../skipValidation.js'
 
 type RiskyPattern = { pattern: RegExp; label: string }
 
@@ -113,8 +113,7 @@ function findRisky(
     return context
   }
 
-  // One verdict per sentence: a long sentence can hold many matches.
-  const scopedSentences = new Map<string, boolean>()
+  const scoped = new Map<number, (index: number) => boolean>()
   const permits = (line: string, idx: number, m: RegExpExecArray, label: string): boolean => {
     const context = contextFor(idx)
     if (context.negatedAt(m.index)) return false
@@ -123,14 +122,12 @@ function findRisky(
     }
     if (label !== SKIP_TESTS_LABEL) return true
     // Same narrow exceptions as advice found in other words.
-    const { start, end } = context.sentenceAt(m.index)
-    const key = `${idx}:${start}`
-    let scoped = scopedSentences.get(key)
-    if (scoped === undefined) {
-      scoped = isScopedException(line.slice(start, end))
-      scopedSentences.set(key, scoped)
+    let scopedAt = scoped.get(idx)
+    if (!scopedAt) {
+      scopedAt = createScopedExceptions(line, context)
+      scoped.set(idx, scopedAt)
     }
-    return !scoped
+    return !scopedAt(m.index)
   }
 
   for (const { pattern, label } of patterns) {

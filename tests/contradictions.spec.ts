@@ -342,6 +342,26 @@ describe('checkContradictions package manager and skipped tests (#64)', () => {
     ).toEqual([])
   })
 
+  it('reports advice to skip tests outside the clause of a documentation-only exception', () => {
+    expect(
+      groups([
+        { path: 'AGENTS.md', content: 'Always run tests before finishing.' },
+        {
+          path: 'CLAUDE.md',
+          content: 'For docs-only changes update README, but skip the tests for code changes.',
+        },
+      ]),
+    ).toEqual(['contradiction-tests'])
+  })
+
+  it('reports conditional advice to skip tests whose condition is ruled out', () => {
+    const content =
+      'Always run tests before finishing.\nSkip tests once network access is forbidden.'
+    expect(checkContradictions([{ path: 'AGENTS.md', content }]).map((i) => i.category)).toEqual([
+      'contradictions',
+    ])
+  })
+
   it('does not read a rule against skipping tests as permission to skip them', () => {
     const content = 'Always run tests before finishing. Skipping tests is not allowed.'
     expect(checkContradictions([{ path: 'AGENTS.md', content }])).toEqual([])

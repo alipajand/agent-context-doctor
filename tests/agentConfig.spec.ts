@@ -343,3 +343,45 @@ describe('checkAgentConfig — large configs', () => {
     expect(issues[0]?.line).toBe(7)
   })
 })
+
+describe('checkAgentConfig — configured credentials next to detected credentials', () => {
+  // Matches no secrets pattern on its own, so only configured masking hides it.
+  const configured = 'Zq9xT4mL' + 'p2Vb7Kd8'
+
+  const shown = (content: string) =>
+    checkAgentConfig('.mcp.json', content)
+      .map((i) => `${i.evidence ?? ''} ${i.message}`)
+      .join('\n')
+
+  it('masks the whole of a detected credential that starts with a configured one', () => {
+    const content = JSON.stringify({
+      mcpServers: {
+        svc: {
+          command: 'npx',
+          args: ['-y', 'svc-mcp', `api_key=${configured}Xyz123`],
+          env: { API_TOKEN: configured },
+        },
+      },
+    })
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(issues.some((i) => i.message.includes('Possible credential assignment'))).toBe(true)
+    expect(shown(content)).not.toContain('Xyz123')
+    expect(shown(content)).not.toContain(configured)
+  })
+
+  it('masks configured credentials that start like a key header', () => {
+    // The argument overlaps both env values, so they merge into one span
+    // that starts with dashes.
+    const content = JSON.stringify({
+      mcpServers: {
+        svc: {
+          command: 'npx',
+          args: ['-y', 'svc-mcp', `-----${configured}`],
+          env: { API_TOKEN: `-----${configured.slice(0, 8)}`, CLIENT_SECRET: configured },
+        },
+      },
+    })
+    expect(shown(content)).not.toContain('T4mL')
+    expect(shown(content)).not.toContain('p2Vb7Kd8')
+  })
+})

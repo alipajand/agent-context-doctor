@@ -119,6 +119,11 @@ describe('redactSecrets', () => {
     expect(masked).not.toContain('Qz')
   })
 
+  it('shows a private key header but masks a credential that starts with dashes', () => {
+    expect(redactSecrets(`key: ${fake.pem}`)).toBe(`key: ${fake.pem}`)
+    expect(redactSecrets('password=-----abcd1234efgh')).toBe('password=----************')
+  })
+
   it('stays fast on a long line of unclosed angle brackets', () => {
     const started = Date.now()
     redactSecrets(`password=a1${'<'.repeat(200_000)}`)

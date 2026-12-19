@@ -22,12 +22,14 @@ export function isNegated(line: string, index: number): boolean {
 
 // A few words naming the instruction, then a verdict that rules it out:
 // "Skipping tests is not allowed", "`npm install` is forbidden". A
-// subordinate clause in between ("skip tests when access is not allowed")
-// describes a condition, not the instruction, so it does not count.
+// subordinate clause in between ("skip tests when access is not allowed",
+// "once access is forbidden") describes a condition, not the instruction, so
+// it does not count. Followed by a gerund, a word such as "before" only
+// qualifies the instruction: "Skipping tests before merging is not allowed".
 // Words and the separators between them cannot overlap, so a long run of
 // word characters has one way to split and the match stays linear.
 const PROHIBITED_AFTER =
-  /^[\s`'"*()/]*(?:(?!(?:when|whenever|if|unless|while|because|since|where|until|as|so|that|which)\b)[\w.@-]+[\s`'"*()/]+){0,6}?(?:is|are)\s+(?:(?:not|never)\s+(?:allowed|permitted|acceptable|supported|ok(?:ay)?|an\s+option)|forbidden|prohibited|disallowed|banned)\b/i
+  /^[\s`'"*()/]*(?:(?!(?:whenever|once|if|unless|whether|because|since|though|although|where|as|so|that|which)\b)(?!(?:when|before|after|while|until)\b(?!\s+\w+ing\b))[\w.@-]+[\s`'"*()/]+){0,6}?(?:is|are)\s+(?:(?:not|never)\s+(?:allowed|permitted|acceptable|supported|ok(?:ay)?|an\s+option)|forbidden|prohibited|disallowed|banned)\b/i
 
 // Longer than any instruction the verdict could follow within a few words.
 const PROHIBITION_WINDOW = 120

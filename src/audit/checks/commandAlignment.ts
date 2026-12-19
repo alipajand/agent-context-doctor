@@ -72,7 +72,13 @@ export type ExtractedCommand = {
   line: number
 }
 
-type ParsedCommand = { command: string; viaRun: boolean; workspaceScoped: boolean }
+type ParsedCommand = {
+  command: string
+  /** Position of `command` in the tokens. */
+  commandIndex: number
+  viaRun: boolean
+  workspaceScoped: boolean
+}
 
 function flagName(token: string): string {
   return token.split('=')[0]
@@ -102,7 +108,7 @@ function parseInvocation(tokens: string[]): ParsedCommand | null {
   const workspaceScoped =
     WORKSPACE_TARGETING.has(command) || flags.some((t) => WORKSPACE_TARGETING.has(flagName(t)))
 
-  return { command, viaRun, workspaceScoped }
+  return { command, commandIndex: i - 1, viaRun, workspaceScoped }
 }
 
 // Text after a package manager's name up to the next command boundary: another
@@ -116,6 +122,16 @@ function commandSegment(rest: string): string[] {
     .filter(Boolean)
     .slice(0, 8)
     .map((token) => token.replace(/[.,;:)!?]+$/, ''))
+}
+
+// Offset in `rest` just past the token at `index`, as commandSegment returns
+// it, so that trailing punctuation still ends the clause after it.
+function tokenEnd(rest: string, index: number, length: number): number {
+  let n = 0
+  for (const word of rest.matchAll(/\S+/g)) {
+    if (n++ === index) return word.index + length
+  }
+  return rest.length
 }
 
 function isCodeLine(line: string, inFence: boolean): boolean {
@@ -242,10 +258,11 @@ export function extractPackageManagerInvocations(content: string): PackageManage
       if (++examined > MAX_INVOCATIONS_PER_LINE) break
       const pm = match[1] as PackageManager
       if (seen.has(pm)) continue
-      const tokens = commandSegment(line.slice(match.index + match[0].length))
+      const rest = line.slice(match.index + match[0].length)
+      const tokens = commandSegment(rest)
       const parsed = parseInvocation(tokens)
       if (!parsed) continue
-      const { command, viaRun } = parsed
+      const { command, commandIndex, viaRun } = parsed
       if (!TOKEN.test(command) || command === 'global') continue
       if (tokens.some((t) => t === '-g' || t === '--global')) continue
 
@@ -262,7 +279,9 @@ export function extractPackageManagerInvocations(content: string): PackageManage
       if (ALTERNATIVE_BEFORE.test(before)) continue
       const window = line.slice(Math.max(0, match.index - MAX_NEGATION_CONTEXT), match.index)
       if (isNegated(window, window.length)) continue
-      if (isProhibitedAfter(line, match.index + match[0].length)) continue
+      const invocationEnd =
+        match.index + match[0].length + tokenEnd(rest, commandIndex, tokens[commandIndex].length)
+      if (isProhibitedAfter(line, invocationEnd)) continue
       if (!scoped.has(pm)) scoped.set(pm, scopedToManager(line, pm))
       if (scoped.get(pm)) continue
 

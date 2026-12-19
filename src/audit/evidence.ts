@@ -1,5 +1,11 @@
 import { toDisplayText } from '../text/displayText.js'
-import { MAX_VALUES_PER_LINE, maskSecret, redactSecrets } from './checks/secrets.js'
+import {
+  findSecretValues,
+  MAX_VALUES_PER_LINE,
+  maskEveryWord,
+  maskSecret,
+  redactSecrets,
+} from './checks/secrets.js'
 
 const MAX_EVIDENCE_LENGTH = 160
 
@@ -82,5 +88,9 @@ export function getLineEvidence(content: string, line: number, secrets: string[]
   if (secrets.length > MAX_VALUES_PER_LINE) {
     return format(raw.slice(0, 4) + '*'.repeat(Math.max(0, Math.min(raw.length - 4, 12))))
   }
-  return format(maskValues(raw, secrets))
+  // Credentials the patterns find are located on the original line too: once
+  // part of one is masked, the patterns skip what is left of it.
+  const detected = findSecretValues(raw)
+  if (detected === null) return format(maskEveryWord(maskValues(raw, secrets)))
+  return format(maskValues(raw, [...secrets, ...detected]))
 }

@@ -59,6 +59,20 @@ describe('getLineEvidence — credentials', () => {
       'plainvalue',
     )
   })
+
+  it('masks the whole of a recognized credential that contains a caller value', () => {
+    const line = 'api_key=plainvalue1Xyz123'
+    expect(getLineEvidence(line, 1, ['plainvalue1'])).toBe('api_key=plai************')
+  })
+
+  it('masks a recognized credential that contains a caller value among many others', () => {
+    const others = Array.from({ length: 65 }, (_, i) => token.slice(0, -4) + String(1000 + i))
+    const result = getLineEvidence(`api_key=plainvalue1Xyz123 ${others.join(' ')}`, 1, [
+      'plainvalue1',
+    ])
+    expect(result).not.toContain('Xyz123')
+    expect(result).not.toContain('a1B2c3')
+  })
 })
 
 describe('getLineEvidence — repeated and long input', () => {

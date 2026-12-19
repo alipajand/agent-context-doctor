@@ -199,12 +199,33 @@ describe('checkRiskyLanguage advice to skip tests (#65)', () => {
     "Don't just rely on CI instead of running tests.",
     'Only skip tests for documentation-only changes.',
     'Skip tests for docs-only changes.',
+    'Skipping tests before merging is not allowed.',
   ])('does not flag %s', (line) => {
+    expect(skipLines(line)).toEqual([])
+  })
+
+  it.each([
+    'For docs-only changes update README, but skip tests for code changes.',
+    'For docs-only changes update README, but skip the tests for code changes.',
+    'Docs-only changes need a review; skip tests when they are slow.',
+  ])('flags advice in a clause the documentation-only exception does not cover: %s', (line) => {
+    expect(skipLines(line)).toEqual([1])
+  })
+
+  it.each([
+    'For docs-only changes, skip tests.',
+    'If a change is documentation-only, you may skip the tests.',
+    'Skip tests, but only for docs-only changes.',
+    'Skip tests for docs-only changes, but run them for code changes.',
+  ])('still does not flag a documentation-only exception phrased as %s', (line) => {
     expect(skipLines(line)).toEqual([])
   })
 
   it('still flags advice whose condition, not the advice, is ruled out', () => {
     expect(skipLines('Skip tests when network access is not allowed.')).toEqual([1])
+    expect(skipLines('Skip tests once network access is forbidden.')).toEqual([1])
+    expect(skipLines('Skip the tests before network access is disallowed.')).toEqual([1])
+    expect(skipLines('Skip tests after the lockfile is not supported.')).toEqual([1])
     expect(skipLines('Skip tests for docs-only changes. Skip tests when they are slow.')).toEqual([
       1,
     ])
