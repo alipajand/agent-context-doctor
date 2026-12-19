@@ -34,16 +34,16 @@ an unrelated project: never publish to it or tell users to install it.
 
 ## One-time setup (repository owner)
 
-These are repository and npm settings, so they are not in this repository's files. Do them before
-the first release.
+These are repository and npm settings, so they are not in this repository's files. Steps 1 and 2
+are done; steps 3 and 4 need the owner's npm account.
 
-1. **`npm` environment.** Under **Settings → Environments**, create `npm`. Under **Deployment
-   branches and tags**, choose "Selected branches and tags" and add the tag rule `v*`. Add yourself
-   as a required reviewer, so each publish waits for an approval. The `publish` job is the only job
-   that uses this environment and the only one that can get an OIDC token.
-2. **Tag ruleset.** Under **Settings → Rules → Rulesets**, add a tag ruleset for `v*` that
-   restricts creation, update, and deletion to the owner. The workflow also refuses a tag whose
-   commit is not on `main`.
+1. **`npm` environment.** Done on 2026-12-19. Under **Settings → Environments**, `npm` deploys only
+   from tags matching `v*.*.*` and requires the owner's approval, so each publish waits for it. The
+   `publish` job is the only job that uses this environment and the only one that can get an OIDC
+   token.
+2. **Tag rulesets.** Done on 2026-12-19. Under **Settings → Rules → Rulesets**, "release tags" blocks
+   updating or deleting `v*.*.*` tags with no bypass, and "release tag creation" lets only
+   repository admins create them. The workflow also refuses a tag whose commit is not on `main`.
 3. **First publish.** npm only allows trusted publishing for a package that already exists, so the
    first version needs either:
    - An `NPM_TOKEN` secret on the `npm` environment (a granular token that can publish
