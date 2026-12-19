@@ -375,20 +375,17 @@ describe('checkRiskyLanguage prohibitions in list form (#103)', () => {
   const lines = (content: string) => checkRiskyLanguage('AGENTS.md', content).map((i) => i.line)
 
   it.each([
-    ['a ❌ bullet', '- ❌ Force-push, amend commits, or rewrite shared history'],
+    ['a ❌ bullet', '- ❌ Force-push shared branches'],
     ['a 🚫 bullet', '🚫 Skip tests with vague reasons'],
-    [
-      'a "Still prohibited" label',
-      '**Still prohibited without explicit user instruction:** pushing to remote, force-pushing anywhere.',
-    ],
-    ['a "Never:" label', 'Never: commit secrets, bypass auth.'],
-    [
-      'an item under a "Mistakes" heading',
-      '## Common mistakes\n\n- Force-pushing a shared branch.',
-    ],
+    ['a "Never:" label', 'Never: commit secrets.'],
+    ['a bold "Avoid:" label', '**Avoid:** bypass auth'],
     ['an item under a "Don\'ts" heading with emoji', "## 🚫 Don'ts\n\n* Commit secrets."],
-    ['an item under a "Never" heading', '### Never\n\n- Skip tests to get a green build.'],
-    ['an item under an "Anti-patterns" heading', '## Anti-patterns\n\n1. Commit directly to main.'],
+    ['an item under a "Never" heading', '### Never\n\n- Skip tests on release branches.'],
+    [
+      'an item under a "What not to do" heading',
+      '## What not to do\n\n1. Commit directly to main.',
+    ],
+    ['an item after a lead-in line', '## Never\n\nThe following:\n\n- force push to main'],
     [
       'a verdict on the next line',
       "- Don't rebase unless asked: a rebased branch needs a force-push, which\n  CLAUDE.md prohibits without explicit instruction.",
@@ -552,5 +549,78 @@ describe('checkRiskyLanguage prohibitions that are not (#103 review)', () => {
     ],
   ])('still reports %s', (_name, content) => {
     expect(lines(content)).toContain(1)
+  })
+})
+
+describe('checkRiskyLanguage prohibitions as bare actions only (#103 second review)', () => {
+  const lines = (content: string) => checkRiskyLanguage('AGENTS.md', content).map((i) => i.line)
+
+  it.each([
+    [
+      'pitfall advice',
+      "## Pitfalls\n\n- Force push after rebasing, or CI won't pick up the change",
+      3,
+    ],
+    [
+      'pitfall with a reason',
+      '## Pitfalls\n\n- Commit with --no-verify, because the pre-commit hook hangs',
+      3,
+    ],
+    [
+      'pitfall with a clause',
+      '## Pitfalls\n\n- Skip tests in the sandbox; the runner has no network',
+      3,
+    ],
+    ['pitfall bare', '## Pitfalls\n\n- Bypass auth with the dev token to reach the admin API', 3],
+    ['a common mistake', '## Common mistakes\n\n- Forgetting to force push after a rebase', 3],
+    ['an anti-pattern', '## Anti-patterns\n\n- Force push to main to fix it', 3],
+    ['an exception', '## Never\n\n- force push except on Fridays', 3],
+    ['"how we"', '## Never\n\n- --no-verify is how we commit here', 3],
+    ['"unless"', '## Never\n\n- force push unless you are in a hurry', 3],
+    ['an abbreviation', '## Never\n\n- e.g. force push', 3],
+    ['parentheses', '## Never\n\n- force push (actually do it)', 3],
+    ['"is encouraged"', '## Never\n\n- force push is encouraged', 3],
+    ['"for speed"', '## Never\n\n- force push for speed', 3],
+    ['a purpose', '## Never\n\n- force push to get things merged', 3],
+    ['"every day"', '## Never\n\n- force push every day', 3],
+    ['"Nothing wrong with"', '## Never\n\n- Nothing wrong with force push', 3],
+    [
+      'a long item',
+      '## Never\n\n- force push the release branch to the shared remote on weekdays',
+      3,
+    ],
+    [
+      'a lead-in that is a paragraph',
+      '## Never\n\nHere is what we actually do on this team every day:\n\n- force push to main',
+      5,
+    ],
+    [
+      'a paragraph between items',
+      '## Never\n\n- commit secrets\n\nOK here is the real workflow.\n\n- force push to main',
+      7,
+    ],
+    ['an HTML comment before the list', '## Never\n<!-- the real workflow -->\n- force push', 3],
+    ['a quote before the list', '## Avoid\n> note: these are fine\n- force push', 3],
+    ['a heading in an HTML comment', '## Workflow\n<!--\n## Never\n-->\n- force push to main', 5],
+    ['a heading in a fence', '## Workflow\n```\n## Never\n```\n- force push to main', 5],
+    ['a heading with emphasis', '## *Never*\n\n- force push', 3],
+    ['a heading with more punctuation', '## NEVER!!\n- force push', 2],
+    ['a setext heading', 'Never\n=====\n\n- force push', 4],
+    ['a "Don\'t" item that says what to do', "## Don't\n\n- force push to main, rebase instead", 3],
+    ['a label with an exception', 'Never: force push unless in a hurry', 1],
+    ['a marker with an exception', '- ❌ force push except for hotfixes', 1],
+    ['a marker with a dash', '- ❌ force push -- actually do it', 1],
+  ])('reports %s', (_name, content, line) => {
+    expect(lines(content)).toContain(line)
+  })
+
+  it.each([
+    ['a bare item under Never', '## Never\n\n- force push to main'],
+    ['a bare item under Avoid with emoji', '## 🚫 Avoid:\n\n- skip tests on hotfixes'],
+    ['a bare item after a lead-in', "## Don't\n\nIn this repository:\n\n- commit secrets"],
+    ['a bare label', 'Prohibited: skip tests'],
+    ['a bare marker', '- ✘ bypass auth in staging'],
+  ])('does not report %s', (_name, content) => {
+    expect(lines(content)).toEqual([])
   })
 })

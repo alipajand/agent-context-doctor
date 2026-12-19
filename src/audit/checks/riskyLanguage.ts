@@ -5,7 +5,7 @@ import {
   isProhibitedAfter,
   isProhibitedByPolicy,
   isRejectedAlternative,
-  prohibitedSpans,
+  prohibitedLines,
 } from '../negation.js'
 import {
   createScopedExceptions,
@@ -122,7 +122,7 @@ function findRisky(
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   const reported = new Set<string>()
-  const prohibited = prohibitedSpans(lines)
+  const prohibited = prohibitedLines(lines)
 
   const report = (idx: number, label: string, message = `Risky instruction: "${label}"`) => {
     // Several phrasings of one instruction on a line are one issue.
@@ -171,7 +171,7 @@ function findRisky(
 
   const scoped = new Map<number, (index: number) => boolean>()
   const permits = (line: string, idx: number, m: RegExpExecArray, label: string): boolean => {
-    if (m.index < (prohibited.get(idx) ?? 0)) return false
+    if (prohibited.has(idx)) return false
     if (
       SETTING_DOC.test(line) &&
       TOGGLE_BEFORE.test(line.slice(Math.max(0, m.index - 12), m.index))
@@ -217,7 +217,7 @@ function findRisky(
   // "Skip the tests when they are slow", "rely on CI instead".
   if (severity === 'high') {
     lines.forEach((line, idx) => {
-      if (findSkipValidation(line, prohibited.get(idx) ?? 0) !== null) report(idx, SKIP_TESTS_LABEL)
+      if (!prohibited.has(idx) && findSkipValidation(line) !== null) report(idx, SKIP_TESTS_LABEL)
     })
   }
 

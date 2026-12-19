@@ -147,10 +147,9 @@ type Candidate = { index: number; end: number; needsTestContext: boolean }
  * it"), and narrow documentation-only exceptions do not count. Every match is
  * examined, each with a lookup into one pass over the line, so padding a line
  * with negated mentions neither hides later advice nor costs more than linear
- * time. Matches before `prohibitedUntil` are on a part of the line that
- * states a prohibition ("- ❌ Skip tests") and do not count.
+ * time.
  */
-export function findSkipValidation(line: string, prohibitedUntil = 0): SkipValidationMatch | null {
+export function findSkipValidation(line: string): SkipValidationMatch | null {
   const candidates: Candidate[] = []
   for (const pattern of DIRECT) {
     for (const m of line.matchAll(pattern))
@@ -165,7 +164,6 @@ export function findSkipValidation(line: string, prohibitedUntil = 0): SkipValid
   const scopedAt = createScopedExceptions(line, context)
   const aboutTests = new Map<number, boolean>()
   for (const { index, end: matchEnd, needsTestContext } of candidates) {
-    if (index < prohibitedUntil) continue
     const { start, end } = context.sentenceAt(index)
     if (needsTestContext) {
       let verdict = aboutTests.get(start)
