@@ -34,11 +34,12 @@ const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
 // Path segments that stand for a name rather than being one: naming templates
 // (`NNNN-title.md`), illustrative names (`my-post/`, a dated `05-10-my-post/`,
 // `ComponentName/`, `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
-// Only a date may come before `my-`: `get_my_orders.py` is a real name.
+// Only a day-and-month date may come before `my-` (`2025-05-10-my-post`,
+// `05-10-my-post`): `get_my_orders.py` and `2024-05-my-trip` are real names.
 // The line-terminator check runs once up front, so `.*` is not tried at every
 // split of a long run of `N` before a carriage return.
 export const TEMPLATE_SEGMENT =
-  /^(?:(?=.*$).*?(?:NNN|XXX|YYYY)|(?:\d{2,4}(?:-\d{1,2}){1,2}-)?my[-_].+$|(?:foo|bar|baz)$|Component(?:Name)?(?:\.\w+)?$)/
+  /^(?:(?=.*$).*?(?:NNN|XXX|YYYY)|(?:\d{4}-)?(?:\d{1,2}-\d{1,2}-)?my[-_].+$|(?:foo|bar|baz)$|Component(?:Name)?(?:\.\w+)?$)/
 // In an explicit link the author wrote a real target, so an upper-case name
 // such as `CI_CD/` is a directory there, not a variable.
 const VARIABLE_SEGMENT = /^[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]$/
@@ -250,17 +251,27 @@ const OR_SEPARATOR = /^\s*,?\s*\(?\s*(?:or\b|\/)\s*$/i
 const MAX_SEPARATOR_LENGTH = 16
 
 // "or" alone often enumerates ("Changes to `a` or `b` need review"), so the
-// second path only stands in for the first when the text says it is a
-// fallback: "`a`, or `b` if it is missing".
+// second path only stands in for the first when the text right after the
+// pair says it is a fallback for a file, and the clause ends there: "`a`, or
+// `b` if it is missing.", "`a` or `b`, whichever exists.". A bare "if
+// missing" may be about another noun ("Add the endpoint to `a` or `b` if
+// missing"), and a condition the clause goes on from ("if it does not exist
+// create it") belongs to what follows.
 const FALLBACK_AFTER =
-  /^[`*)]*\s*\)?\s*(?:as\s+(?:a\s+)?fallback\b|whichever\s+exists\b|if\s+(?:missing|absent|not\s+present)\b|if\s+(?:it|that|the\s+(?:first|former)(?:\s+one)?|`x*`)\s+(?:is\s+(?:missing|absent|not\s+present|unavailable)|(?:does\s+not|doesn't)\s+exist)\b)/i
+  /^[`*]*(?:\s*\))?(?:\s*,)?\s*(?:as\s+(?:a\s+)?fallback|whichever\s+exists|if\s+(?:it|that(?:\s+file)?|the\s+(?:file|first|former)(?:\s+one)?|`x*`)\s+(?:is\s+(?:missing|absent|not\s+present|unavailable)|(?:does\s+not|doesn't)\s+exist))\s*(?:[.;)]|$)/i
 const FALLBACK_WINDOW = 80
 
 // A lead-in to a list of candidates of which the first one present is used:
 // "Use the first one found:", "first match wins:", "in precedence order:".
 // An order alone ("in this order", "priority order") is a reading order.
+// "First matching" needs a "found" or "exists" after it: "the first matching
+// test files" are files to read. Layers that are merged in precedence order
+// are all read, so each has to exist.
 const CANDIDATES_LEAD =
-  /\bfirst\s+(?:one\s+)?(?:found|match(?:es|ed|ing)?|(?:that|which)\s+exists?)\b|\bwhichever\s+exists\b|\bprecedence\s+order\b|\border\s+of\s+precedence\b/i
+  /\bfirst\s+(?:one\s+)?(?:found|match(?:es|ed)?|(?:that|which)\s+exists?)\b|\bfirst\s+matching\s+(?:one|file|path|entry)\s+(?:found|(?:that|which)\s+exists?)\b|\bwhichever\s+exists\b|\bprecedence\s+order\b|\border\s+of\s+precedence\b/i
+const PRECEDENCE = /\bprecedence\b/i
+const LAYERED =
+  /\b(?:merg(?:e|es|ed|ing)|layer(?:s|ed|ing)?|combin(?:e|es|ed|ing)|appl(?:y|ies|ied|ying))\b/i
 
 // A lead-in whose own object is the files listed: "Write these files under
 // `out/`:", "Create the following files:", "Write the output to:". A
@@ -269,10 +280,10 @@ const CANDIDATES_LEAD =
 const PRODUCE_LEAD =
   /^(?:then\s+|also\s+)?(?:write|create|generate|produce|save|emit)\s+(?:(?:these|the\s+following|the|all|its)\s+(?:[\w-]+\s+){0,2}?(?:files?|outputs?|artifacts?|results?)(?:\s+(?:under|into|in|to)(?:\s+`x*`)?)?(?:\s+and\s+return\s+them\s+to\s+`x*`)?|(?:the\s+(?:outputs?|results?)\s+)?(?:under|into|to)(?:\s+`x*`)?)\s*$/i
 // Words one of the lead-in patterns needs; most lines ending in ":" have none.
-const LEAD_WORD =
-  /`|first|whichever|precedence|write|create|generate|produce|save|emit|output|artifact/i
-const OUTPUTS_LEAD =
-  /^(?:\*\*|__)?(?:outputs?|output\s+files|artifacts|generated\s+files)(?:\*\*|__)?$/i
+// A heading such as "Outputs:" or "Generated files:" is not counted: those
+// files are often committed or are inputs, and real outputs are usually
+// listed in .gitignore.
+const LEAD_WORD = /`|first|whichever|precedence|write|create|generate|produce|save|emit/i
 
 // A directory whose first segment stands for a value supplied at run time,
 // ending in `/`: `<EXP_ROOT>/final/`, `$OUT/`, `{run}/`, `DEPLOY_ROOT/x/`.
@@ -292,6 +303,11 @@ function isPlaceholderDirectory(token: string): boolean {
 // Between a placeholder directory and a name relative to it: "at `<X>/` —
 // `summary.md`", "`<X>/`: `a.md`".
 const DIRECTLY_AFTER = /^\s*[—–:-]?\s*$/
+// Names after a placeholder directory in a sentence that copies or installs
+// into it are the sources, which live in the repository: "Copy these into
+// `$HOME/.claude/`:".
+const COPIES_INTO =
+  /\b(?:cop(?:y|ies|ied|ying)|(?:sym)?link(?:s|ed|ing)?|install(?:s|ed|ing)?|sync(?:s|ed|ing)?|mov(?:e|es|ed|ing)|deploy(?:s|ed|ing)?)\b/i
 
 // A name with no directory before it, so it may be relative to another one:
 // `perf.yaml`, `raw_aiperf/`.
@@ -311,7 +327,18 @@ type ListLead = {
   candidates?: number
 }
 
-/** The two paths are one file with different extensions: `config.yml`, `config.yaml`. */
+// Extensions that one file may have in different setups.
+const EXTENSION_FAMILIES: readonly (readonly string[])[] = [
+  ['.yml', '.yaml'],
+  ['.js', '.cjs', '.mjs', '.ts', '.cts', '.mts', '.jsx', '.tsx'],
+  ['.json', '.jsonc', '.json5'],
+  ['.md', '.mdx'],
+]
+
+/**
+ * The two paths are one file with extensions of one family: `config.yml`,
+ * `config.yaml`. `schema.json` and `schema.yaml` are two files.
+ */
 function extensionVariants(a: string, b: string): boolean {
   const split = (target: string) => {
     const clean = target.replace(/^\.\//, '')
@@ -324,7 +351,12 @@ function extensionVariants(a: string, b: string): boolean {
   }
   const x = split(a)
   const y = split(b)
-  return x !== null && y !== null && x.dir === y.dir && x.stem === y.stem && x.ext !== y.ext
+  if (x === null || y === null || x.dir !== y.dir || x.stem !== y.stem || x.ext === y.ext) {
+    return false
+  }
+  const first = x.ext.toLowerCase()
+  const second = y.ext.toLowerCase()
+  return EXTENSION_FAMILIES.some((family) => family.includes(first) && family.includes(second))
 }
 
 /** `text` without trailing blanks and emphasis markers, when it then ends with ":". */
@@ -439,11 +471,14 @@ export function extractFileReferences(content: string): FileReference[] {
     const sentence = (text.split(SENTENCE_BREAK).pop() ?? '').trim()
     const masked = maskCodeSpans(sentence)
     const clause = (masked.split(',').pop() ?? '').trim()
-    const produced =
-      (PRODUCE_LEAD.test(clause) || OUTPUTS_LEAD.test(masked)) && !COMMITTED.test(sentence)
+    const produced = PRODUCE_LEAD.test(clause) && !COMMITTED.test(sentence)
     const last = /`([^`\s]+)`\)?$/.exec(sentence)
-    const placeholderBase = last !== null && isPlaceholderDirectory(last[1])
-    const candidates = CANDIDATES_LEAD.test(sentence) ? ++groups : undefined
+    const placeholderBase =
+      last !== null && isPlaceholderDirectory(last[1]) && !COPIES_INTO.test(masked)
+    const candidates =
+      CANDIDATES_LEAD.test(sentence) && !(PRECEDENCE.test(sentence) && LAYERED.test(masked))
+        ? ++groups
+        : undefined
     if (!produced && !placeholderBase && candidates === undefined) return null
     return { produced, placeholderBase, ...(candidates !== undefined ? { candidates } : {}) }
   }
@@ -527,6 +562,7 @@ export function extractFileReferences(content: string): FileReference[] {
         const underPlaceholder =
           previous !== undefined &&
           isPlaceholderDirectory(previous[1]) &&
+          !COPIES_INTO.test(masked) &&
           m.index - (previous.index + previous[0].length) <= MAX_SEPARATOR_LENGTH &&
           DIRECTLY_AFTER.test(sentence.slice(previous.index + previous[0].length, m.index))
         const isPath = looksLikePath(m[1])

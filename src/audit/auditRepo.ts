@@ -282,8 +282,9 @@ async function existsBelow(
  * matches is expected to be absent, a bare file name counts as present when
  * a file with that name exists anywhere in the repository, and a module
  * specifier (`next/navigation.js`) is not a path when no directory has the
- * name of its first segment or a package.json in the file's directory or
- * above depends on a package of that name. Targets found at their own path
+ * name of its first segment or, when no directory of that name is beside the
+ * file or above it, a package.json in the file's directory or above depends
+ * on a package of that name. Targets found at their own path
  * are returned too, since only they can stand in for a missing alternative.
  */
 async function findMissingReferences(
@@ -339,7 +340,23 @@ async function findMissingReferences(
         continue
       }
       // A dependency's name makes `next/navigation.js` a module specifier
-      // even when a directory of that name exists (`packages/types/next/`).
+      // even when a directory of that name exists elsewhere
+      // (`packages/types/next/`), but not when the path resolves into one
+      // beside the file or above it (`config/` next to a `config` dependency).
+      let reachable = false
+      for (const base of bases) {
+        if (
+          isWithin(repoPath, path.resolve(base, first)) &&
+          (await existsInside(path.resolve(base, first)))
+        ) {
+          reachable = true
+          break
+        }
+      }
+      if (reachable) {
+        missing.add(target)
+        continue
+      }
       let dependency = false
       for (const dir of ancestorDirs(filePath)) {
         if ((await context.dependenciesOf(dir)).has(first)) {

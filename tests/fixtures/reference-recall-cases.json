@@ -380,6 +380,191 @@
         "README.md": "# r\n"
       },
       "expected": ["AGENTS.md:3 src/templates/email_my_account/"]
+    },
+    {
+      "name": "ext-schema-json-yaml-slash",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKeep `api/schema.json`/`api/schema.yaml` in sync.\n",
+        "README.md": "# r\n",
+        "api/schema.json": "{}"
+      },
+      "expected": ["AGENTS.md:3 api/schema.yaml"]
+    },
+    {
+      "name": "ext-schema-or-enum",
+      "files": {
+        "AGENTS.md": "# Agents\n\nChanges to `api/schema.json` or `api/schema.yaml` need a review.\n",
+        "README.md": "# r\n",
+        "api/schema.yaml": ""
+      },
+      "expected": ["AGENTS.md:3 api/schema.json"]
+    },
+    {
+      "name": "ext-component-css",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEach page has `src/pages/home.tsx`/`src/pages/home.css`.\n",
+        "README.md": "# r\n",
+        "src/pages/home.tsx": ""
+      },
+      "expected": ["AGENTS.md:3 src/pages/home.css"]
+    },
+    {
+      "name": "ext-md-html",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEdit `docs/guide.md` or `docs/guide.html` when the API changes.\n",
+        "README.md": "# r\n",
+        "docs/guide.md": ""
+      },
+      "expected": ["AGENTS.md:3 docs/guide.html"]
+    },
+    {
+      "name": "ext-proto-go",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRegenerate `api/user.proto`/`api/user.go` together.\n",
+        "README.md": "# r\n",
+        "api/user.go": ""
+      },
+      "expected": ["AGENTS.md:3 api/user.proto"]
+    },
+    {
+      "name": "fallback-if-missing-section",
+      "files": {
+        "AGENTS.md": "# Agents\n\nAdd the endpoint to `docs/API.md` or `docs/openapi.yaml` if missing.\n",
+        "README.md": "# r\n",
+        "docs/openapi.yaml": ""
+      },
+      "expected": ["AGENTS.md:3 docs/API.md"]
+    },
+    {
+      "name": "fallback-if-it-doesnt-exist-other",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRun `scripts/test.sh` or `scripts/ci.sh` if it does not exist yet create it.\n",
+        "README.md": "# r\n",
+        "scripts/ci.sh": ""
+      },
+      "expected": ["AGENTS.md:3 scripts/test.sh"]
+    },
+    {
+      "name": "outputs-generated-files-committed",
+      "files": {
+        "AGENTS.md": "# Agents\n\nGenerated files:\n\n- `src/gql/graphql.ts`\n- `src/gql/schema.json`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/gql/graphql.ts", "AGENTS.md:6 src/gql/schema.json"]
+    },
+    {
+      "name": "outputs-artifacts-inputs",
+      "files": {
+        "AGENTS.md": "# Agents\n\nArtifacts:\n\n- `release/notes.md` — template we fill in\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 release/notes.md"]
+    },
+    {
+      "name": "outputs-bold-outputs",
+      "files": {
+        "AGENTS.md": "# Agents\n\n**Outputs:**\n\n- `docs/REPORT_TEMPLATE.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 docs/REPORT_TEMPLATE.md"]
+    },
+    {
+      "name": "ph-lead-copy-into-home",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCopy these into `$HOME/.claude/`:\n\n- `agents/`\n- `commands/`\n- `install.sh`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 agents/", "AGENTS.md:6 commands/", "AGENTS.md:7 install.sh"]
+    },
+    {
+      "name": "ph-inline-colon-sources",
+      "files": {
+        "AGENTS.md": "# Agents\n\nInstall into `$HOME/.claude/`: `agents/` and `commands/`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 agents/", "AGENTS.md:3 commands/"]
+    },
+    {
+      "name": "dep-config-node-config",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe `config` module loads `config/production.json` in prod.\n",
+        "README.md": "# r\n",
+        "package.json": "{\"name\":\"x\",\"dependencies\":{\"config\":\"^3\"}}",
+        "config/default.json": "{}"
+      },
+      "expected": ["AGENTS.md:3 config/production.json"]
+    },
+    {
+      "name": "dep-utils",
+      "files": {
+        "AGENTS.md": "# Agents\n\nImport helpers from `utils/format.ts`.\n",
+        "README.md": "# r\n",
+        "package.json": "{\"name\":\"x\",\"dependencies\":{\"utils\":\"^0.3\"}}",
+        "utils/date.ts": ""
+      },
+      "expected": ["AGENTS.md:3 utils/format.ts"]
+    },
+    {
+      "name": "dep-lib-nested",
+      "files": {
+        "README.md": "",
+        "packages/web/package.json": "{\"dependencies\":{\"lib\":\"1\"}}",
+        "packages/web/AGENTS.md": "# a\n\nImport the client from `lib/api.ts`.\n",
+        "packages/web/lib/x.ts": ""
+      },
+      "expected": ["packages/web/AGENTS.md:3 lib/api.ts"]
+    },
+    {
+      "name": "dep-root-pkg-from-nested",
+      "files": {
+        "README.md": "",
+        "package.json": "{\"devDependencies\":{\"scripts\":\"1\"}}",
+        "tools/AGENTS.md": "# a\n\nImport `scripts/build.ts` as a module.\n",
+        "tools/scripts/x.ts": ""
+      },
+      "expected": ["tools/AGENTS.md:3 scripts/build.ts"]
+    },
+    {
+      "name": "my-dated-real",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSee `posts/2024-05-my-trip/index.md`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 posts/2024-05-my-trip/index.md"]
+    },
+    {
+      "name": "cand-precedence-merge",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSettings are merged in precedence order:\n\n- `config/base.yml`\n- `config/team.yml`\n- `config/local.yml`\n\n",
+        "README.md": "# r\n",
+        "config/base.yml": ""
+      },
+      "expected": ["AGENTS.md:6 config/team.yml", "AGENTS.md:7 config/local.yml"]
+    },
+    {
+      "name": "cand-first-matching-files",
+      "files": {
+        "AGENTS.md": "# Agents\n\nStart with the first matching test files:\n\n- `tests/auth.test.ts`\n- `tests/user.test.ts`\n\n",
+        "README.md": "# r\n",
+        "tests/user.test.ts": ""
+      },
+      "expected": ["AGENTS.md:5 tests/auth.test.ts"]
+    },
+    {
+      "name": "ph-todo-or-tbd-notes",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Release\n\nRelease notes: TODO or TBD notes\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH"]
+    },
+    {
+      "name": "ph-todo-and-fixme-comments-real",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Deploy\n\nDeploy: TODO and FIXME comments go here\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH"]
     }
   ]
 }

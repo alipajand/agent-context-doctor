@@ -742,9 +742,12 @@ describe('remaining false-positive classes (#103)', () => {
   describe('alternatives', () => {
     it.each([
       ['one file with another extension', 'Settings are in `config/app.yaml` or `config/app.yml`.'],
-      ['a slash between extensions', 'Configure ESLint in `.eslintrc.json`/`.eslintrc.yml`.'],
+      ['a slash between extensions', 'Configure ESLint in `.eslintrc.yaml`/`.eslintrc.yml`.'],
       ['a fallback', 'Read `config/local.yml`, or `config/default.yml` if it is missing.'],
-      ['a fallback in parentheses', 'Read `config/local.yml` (or `config/default.yml` if absent).'],
+      [
+        'a fallback in parentheses',
+        'Read `config/local.yml` (or `config/default.yml` if it is absent).',
+      ],
       ['a named fallback', 'Use `config/local.yml` or `config/default.yml` as a fallback.'],
     ])('does not report a missing alternative when another one exists: %s', async (_name, line) => {
       await write('config/default.yml')
@@ -770,6 +773,14 @@ describe('remaining false-positive classes (#103)', () => {
       [
         'an alternative only found by name elsewhere',
         'Use `config/local.yml` or `default.yml` as a fallback.',
+      ],
+      [
+        'a bare "if missing"',
+        'Add the key to `config/local.yml` or `config/default.yml` if missing.',
+      ],
+      [
+        'a condition that goes on to another clause',
+        'Use `config/local.yml` or `config/default.yml` if it does not exist create it.',
       ],
     ])('still reports a missing path that is not a fallback: %s', async (_name, line) => {
       await write('config/default.yml')

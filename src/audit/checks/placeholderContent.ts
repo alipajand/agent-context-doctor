@@ -64,16 +64,20 @@ const ABOUT_MARKERS_AFTER =
   /^(?:\/|s?\s+(?:comments?|markers?|items?|lists?|notes?|tags?|entries|tracking)\b|,\s*(?:[\w-]+,?\s+)?(?:or|and)\b)/i
 // Marker names joined by "or" or "and" before a word for markers ("TODO or
 // FIXME markers", "TBD and TODO notes") name kinds of markers. Without that
-// word ("Deploy steps: TODO or TBD") they are placeholders.
+// word ("Deploy steps: TODO or TBD") they are placeholders, and so are they
+// as the value of a label ("Release notes: TODO or TBD notes").
 const MARKER_AFTER =
   /^\s+(?:or|and)\s+(?:TODO|TBD|FIXME|XXX|HACK)s?\s+(?:markers?|comments?|tags?|annotations?|notes?)\b/
+const LABEL_BEFORE = /:\s*$/
 const CONTEXT_WINDOW = 24
 
 function aboutMarkers(line: string, start: number, end: number): boolean {
   const before = line.slice(Math.max(0, start - CONTEXT_WINDOW), start)
   const after = line.slice(end, end + CONTEXT_WINDOW)
   return (
-    ABOUT_MARKERS_BEFORE.test(before) || ABOUT_MARKERS_AFTER.test(after) || MARKER_AFTER.test(after)
+    ABOUT_MARKERS_BEFORE.test(before) ||
+    ABOUT_MARKERS_AFTER.test(after) ||
+    (MARKER_AFTER.test(after) && !LABEL_BEFORE.test(before))
   )
 }
 
