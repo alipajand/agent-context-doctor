@@ -202,7 +202,16 @@ program
 
       if (baselinePath) {
         try {
-          result = applyBaseline(result, await loadBaseline(baselinePath), baselinePath)
+          const baseline = await loadBaseline(baselinePath)
+          const legacy = baseline.legacyCredentialEntries
+          if (legacy > 0) {
+            process.stderr.write(
+              `Baseline ${toDisplayText(baselinePath)} was written by acd 1.2.2 or earlier: ` +
+                `${legacy} credential finding${legacy === 1 ? '' : 's'} recorded in it cannot be matched and will be reported as new. ` +
+                `Remove or rotate those credentials, then regenerate the baseline with acd audit --json.\n`,
+            )
+          }
+          result = applyBaseline(result, baseline, baselinePath)
         } catch (err) {
           if (err instanceof BaselineError) fail(`Baseline error: ${err.message}`)
           throw err

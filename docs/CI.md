@@ -55,7 +55,9 @@ acd audit --json > .acd-baseline.json   # commit this file
 acd audit --baseline .acd-baseline.json --fail-on high
 ```
 
-Issues are matched by category, file, message, and evidence rather than line number, so editing other parts of a file does not make old findings look new. Known issues are still reported (marked `(known)`) and still count toward the score; they just don't trigger `--fail-on`.
+Issues are matched by category, file, message, and evidence rather than line number, so editing other parts of a file does not make old findings look new. Each recorded issue matches at most one current issue, and credential findings that read the same in one file are numbered, so a new credential cannot hide behind a recorded one. Known issues are still reported (marked `(known)`) and still count toward the score; they just don't trigger `--fail-on`.
+
+A baseline written by 1.2.2 or earlier has no `fingerprintVersion`: its credential entries are ignored, so those findings are reported as new once, with a note on stderr. Regenerate the baseline after reviewing them. See [Baseline](../README.md#baseline) for details.
 
 [agent-readiness-action](https://github.com/alipajand/agent-readiness-action) bundles the same engine
 (`context-audit: 'true'`) with job summaries and PR comments, and downloads nothing at run time.

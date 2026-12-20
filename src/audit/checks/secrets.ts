@@ -59,10 +59,13 @@ const SECRET_PATTERNS: SecretPattern[] = [
 const PLACEHOLDER =
   /example|sample|dummy|fake|placeholder|changeme|your[_-]|redacted|xxxx|\*{3}|<[^<>]*>|\$\{|\$[A-Z_]|process\.env|environ|getenv|secrets\.|\{\{/i
 
+// A fixed run, whatever the length of what it hides, so reports, ids and
+// fingerprints carry nothing computed from a credential's value.
+const MASK = '*'.repeat(12)
+
 /** Mask a credential, keeping a short prefix so the finding can be located. */
 export function maskSecret(value: string): string {
-  const visible = Math.min(4, value.length)
-  return value.slice(0, visible) + '*'.repeat(Math.max(0, Math.min(value.length - visible, 12)))
+  return value.slice(0, 4) + MASK
 }
 
 type LineScan = { redacted: string; labels: string[]; severity: Severity | null }
@@ -79,10 +82,7 @@ export const MAX_VALUES_PER_LINE = 64
 // non-space characters. Keeping only the first four characters of each such
 // run hides at least what masking the values one by one would.
 export function maskEveryWord(line: string): string {
-  return line.replace(
-    /\S{8,}/g,
-    (word) => word.slice(0, 4) + '*'.repeat(Math.min(word.length - 4, 12)),
-  )
+  return line.replace(/\S{8,}/g, (word) => maskSecret(word))
 }
 
 // The values to mask on `line`. Insertion order is discovery order, which

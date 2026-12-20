@@ -23,7 +23,7 @@ import { checkContradictions } from './checks/contradictions.js'
 import { checkSkippedFile } from './checks/skippedFiles.js'
 import { checkHiddenCharacters } from './checks/hiddenCharacters.js'
 import { checkSecrets, redactSecrets } from './checks/secrets.js'
-import { fingerprintIssue } from './baseline.js'
+import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
 import { buildDelegationGraph, loadImportedFiles } from './delegation.js'
@@ -341,6 +341,29 @@ async function findAliases(
     if (primary !== undefined) file.aliasOf = primary
   }
   return aliases
+}
+
+/**
+ * Give every issue its own id. Masking can make two ids read the same, such
+ * as two different tokens quoted on one line; the second and later copies get
+ * `-2`, `-3`, and so on, skipping ids already in use.
+ */
+function makeIdsUnique(issues: ContextIssue[]): void {
+  const taken = new Set(issues.map((issue) => issue.id))
+  const assigned = new Set<string>()
+  const nextSuffix = new Map<string, number>()
+  for (const issue of issues) {
+    if (!assigned.has(issue.id)) {
+      assigned.add(issue.id)
+      continue
+    }
+    const base = issue.id
+    let n = nextSuffix.get(base) ?? 2
+    while (taken.has(`${base}-${n}`) || assigned.has(`${base}-${n}`)) n++
+    nextSuffix.set(base, n + 1)
+    issue.id = `${base}-${n}`
+    assigned.add(issue.id)
+  }
 }
 
 // Findings an alias shares with its primary file: the same text at the same line.
@@ -884,8 +907,12 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     issue.message = redactSecrets(issue.message)
     issue.recommendation = redactSecrets(issue.recommendation)
     if (issue.evidence !== undefined) issue.evidence = redactSecrets(issue.evidence)
-    issue.fingerprint = fingerprintIssue(issue)
   }
+  makeIdsUnique(issues)
+  const fingerprints = computeFingerprints(issues)
+  issues.forEach((issue, index) => {
+    issue.fingerprint = fingerprints[index]
+  })
 
   return {
     repoPath: absoluteRepo,
@@ -899,5 +926,6 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     },
     score: computeScore(issues),
     issues,
+    fingerprintVersion: FINGERPRINT_VERSION,
   }
 }

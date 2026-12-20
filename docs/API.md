@@ -19,7 +19,7 @@ console.log(result.score.total, result.issues.length)
 
 ## Package entry point (`src/index.ts`)
 
-`import … from '@alipajand/agent-context-doctor'` exposes `auditRepo`, `detectContextFiles`, `isPrimaryInstructionFile`, `loadConfig`, `toJsonReport`, `toMarkdownReport`, `toSarifReport`, `toGithubAnnotations`, `loadBaseline`, `applyBaseline`, `fingerprintIssue`, `BaselineError`, `CHECKS`, `VERSION`, and the types below.
+`import … from '@alipajand/agent-context-doctor'` exposes `auditRepo`, `detectContextFiles`, `isPrimaryInstructionFile`, `loadConfig`, `toJsonReport`, `toMarkdownReport`, `toSarifReport`, `toGithubAnnotations`, `loadBaseline`, `applyBaseline`, `fingerprintIssue`, `BaselineError`, `BaselineFingerprints`, `FINGERPRINT_VERSION`, `CHECKS`, `VERSION`, and the types below.
 
 ---
 
@@ -39,7 +39,7 @@ Represents a single problem found in a context file.
 
 ```ts
 type ContextIssue = {
-  id: string           // Unique identifier, e.g. "risky-skip-tests-AGENTS.md:12"
+  id: string           // Unique within a result, e.g. "risky-high-AGENTS.md-12-skip tests"; a repeat gets "-2", "-3"
   severity: Severity
   category: string     // Check category, e.g. "risky-language"
   file: string         // Relative path to the file containing the issue
@@ -49,7 +49,8 @@ type ContextIssue = {
   endLine?: number
   evidence?: string    // Snippet of offending content
   files?: string[]     // For cross-file issues (contradictions)
-  fingerprint?: string // Stable identity (category, file, message, evidence); ignores line numbers
+  fingerprint?: string // Stable identity (category, file, message, evidence); ignores line numbers.
+                       // Credential findings that read alike in one file are numbered in line order.
   inBaseline?: boolean // Set when --baseline already lists this issue
 }
 ```
@@ -100,8 +101,12 @@ type AuditResult = {
   }
   score: AuditScore
   issues: ContextIssue[]
+  fingerprintVersion?: number // 2; absent in reports written by 1.2.2 and earlier
+  baseline?: { path: string; known: number; new: number } // Set by applyBaseline
 }
 ```
+
+`loadBaseline(file)` returns a `Set` of fingerprints (a `BaselineFingerprints`) that also counts how many entries share each one and how many credential entries of a pre-version-2 report it ignored (`legacyCredentialEntries`). `applyBaseline(result, fingerprints, path)` marks at most one issue per baseline entry; given a plain `Set`, each fingerprint counts once. `fingerprintIssue(issue, occurrence?)` computes one fingerprint; `occurrence` only applies to credential findings.
 
 ---
 

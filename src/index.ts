@@ -1,7 +1,14 @@
 export { auditRepo } from './audit/auditRepo.js'
 export type { AuditOptions } from './audit/auditRepo.js'
 export { detectContextFiles, isPrimaryInstructionFile } from './audit/detectContextFiles.js'
-export { applyBaseline, BaselineError, fingerprintIssue, loadBaseline } from './audit/baseline.js'
+export {
+  applyBaseline,
+  BaselineError,
+  BaselineFingerprints,
+  FINGERPRINT_VERSION,
+  fingerprintIssue,
+  loadBaseline,
+} from './audit/baseline.js'
 export { CHECKS } from './audit/checkCatalog.js'
 export type { CheckInfo } from './audit/checkCatalog.js'
 export { loadConfig } from './config/loadConfig.js'

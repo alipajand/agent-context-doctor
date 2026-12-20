@@ -104,7 +104,7 @@ describe('redactSecrets', () => {
     expect(masked).not.toContain('Qz')
     expect(masked).toContain('Use ghp_************ ')
     expect(masked.endsWith(' now.')).toBe(true)
-    expect(redactSecrets(`instructions ${many.join(' ')}`)).toMatch(/^inst\*{8} /)
+    expect(redactSecrets(`instructions ${many.join(' ')}`)).toMatch(/^inst\*{12} /)
     const [issue] = checkSecrets('AGENTS.md', many.join(' '))
     expect(issue.severity).toBe('high')
     expect(issue.message).toContain('GitHub token')

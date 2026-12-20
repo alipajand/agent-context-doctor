@@ -86,7 +86,7 @@ export function getLineEvidence(content: string, line: number, secrets: string[]
   // Each value is one pass over the line. Past the limit, everything after
   // the first four characters is hidden, which hides at least as much.
   if (secrets.length > MAX_VALUES_PER_LINE) {
-    return format(raw.slice(0, 4) + '*'.repeat(Math.max(0, Math.min(raw.length - 4, 12))))
+    return format(maskSecret(raw))
   }
   // Credentials the patterns find are located on the original line too: once
   // part of one is masked, the patterns skip what is left of it.

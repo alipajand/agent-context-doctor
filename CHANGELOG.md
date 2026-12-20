@@ -8,6 +8,24 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Security
+
+- A new credential can no longer hide behind a baselined one. Credentials are masked to their visible prefix and fingerprints leave out line numbers, so two different credentials in one file with the same detector, prefix, and line text shared a fingerprint: two `GITHUB_TOKEN=ghp_…` lines in `AGENTS.md`, or every key of a `.mcp.json` with about 200 servers whose keys share `sk_live_`, whose evidence is fully masked. With `--baseline`, recording one made the others known, so `--fail-on` passed and SARIF called them unchanged. Credential findings (`secrets`, and `agent-config` findings for credentials in configuration) that read alike in one file are now numbered in line order, and their fingerprints include that number. Each baseline entry also matches at most one current finding, for every check, so a finding that appears more often than the baseline recorded is new. When a credential is added above a recorded one that reads the same, the run may mark the recorded one as new instead of the added one, since nothing that is not derived from the credential tells them apart; the count of new findings, and the gate, are right either way ([#98](https://github.com/alipajand/agent-context-doctor/issues/98)).
+- Masked text no longer shows how long a short credential is: a masked value is its first four characters and always twelve `*`. Before, values of 8 to 15 characters showed 4 to 11 `*`.
+
+### Fixed
+
+- Issue ids are unique within a report. Ids that embed a masked target, such as two different tokens run as scripts on one line (`command-alignment-AGENTS.md-1-ghp_************`), were identical; the second and later copies now end in `-2`, `-3`, and so on. Ids that were already unique are unchanged ([#98](https://github.com/alipajand/agent-context-doctor/issues/98)).
+
+### Changed
+
+- JSON reports record `"fingerprintVersion": 2`. Fingerprints of findings that involve no credential are unchanged, and SARIF keeps the `acdIssue/v1` key.
+
+### Upgrading
+
+- Fingerprints of credential findings changed. A baseline written by 1.2.2 or earlier (no `fingerprintVersion`) still matches every finding that involves no credential, but its credential entries are ignored, so each credential finding is reported as new once and `acd audit --baseline` prints how many on stderr. An old entry can never suppress more than it did. Remove or rotate those credentials, then regenerate the baseline with `acd audit --json > .acd-baseline.json`. A baseline whose `fingerprintVersion` is newer than this `acd` reads is rejected with a baseline error. Credential alerts uploaded as SARIF get new fingerprints, so code scanning may open them again once.
+- `loadBaseline` returns a `BaselineFingerprints`, a `Set` of fingerprints that also counts repeated entries; `applyBaseline` still accepts any `Set`, and counts each of its fingerprints once.
+
 ## [1.2.2] - 2026-12-19
 
 ### Security

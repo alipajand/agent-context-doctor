@@ -75,6 +75,21 @@ No instruction file yet? `acd init` writes a starter `AGENTS.md` and never overw
 - **Configurable** with `.acdrc` and inline suppressions for reviewed findings.
 - **Safe on untrusted repositories:** no symlinked directories followed, no files over 1 MiB read, writes confined to the audited repository ([SECURITY.md](SECURITY.md)).
 
+## Baseline
+
+Record today's findings once and fail only on new ones:
+
+```bash
+acd audit --json > .acd-baseline.json   # commit this file
+acd audit --baseline .acd-baseline.json --fail-on high
+```
+
+Findings are matched by fingerprint: category, file, message, and evidence, without the line number, so edits elsewhere in a file do not make old findings look new. Each finding recorded in the baseline matches at most one current finding, so a finding that appears more often than before is new.
+
+Credentials are masked to their visible prefix, so two different tokens in one file can read the same (`GITHUB_TOKEN=ghp_************`). Their fingerprints therefore also count their position among the credential findings in that file that read alike. Nothing computed from the credential's value goes into reports, ids, or fingerprints: no hash, and no length, since a mask is always twelve `*`. A new credential cannot hide behind a recorded one: the run reports it as new and `--fail-on` fails. When the new credential is added above a recorded one that reads the same, `acd` cannot tell which of the two is new, so it may mark the recorded one as new instead; either way the count of new findings is right.
+
+**Upgrading from 1.2.2 or earlier.** Credential fingerprints changed, and reports now record `"fingerprintVersion": 2`. A baseline without that field still matches every finding that does not involve a credential, but its credential entries are ignored: those findings are reported as new once, and `acd` says so on stderr. Remove or rotate the credentials, then regenerate the baseline with `acd audit --json > .acd-baseline.json`. A baseline with a newer `fingerprintVersion` than this `acd` reads is rejected. See [CI usage](docs/CI.md) for workflows.
+
 ## Limitations
 
 `acd` matches patterns; it does not understand meaning. Treat its output as signals, not certainty.

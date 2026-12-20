@@ -1,0 +1,405 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { auditRepo } from '../src/audit/auditRepo.js'
+import {
+  applyBaseline,
+  BaselineError,
+  fingerprintIssue,
+  loadBaseline,
+} from '../src/audit/baseline.js'
+import { toJsonReport } from '../src/report/jsonReport.js'
+import { toMarkdownReport } from '../src/report/markdownReport.js'
+import { toSarifReport } from '../src/report/sarifReport.js'
+import { toGithubAnnotations } from '../src/report/githubReport.js'
+import type { AuditResult, ContextIssue } from '../src/types.js'
+import {
+  fakeBody,
+  githubToken,
+  legacyRepoFiles,
+  mcpConfig,
+  stripeKey,
+  writeFiles,
+} from './fixtures/credentialRepo.js'
+
+const TSX = path.resolve('node_modules/.bin/tsx')
+const CLI_SRC = path.resolve('src/cli.ts')
+// Each CLI run starts tsx, which is slow on a loaded machine.
+const CLI_TIMEOUT = 60_000
+const LEGACY_BASELINE = path.resolve('tests/fixtures/baseline-1.2.2.json')
+
+function runCli(args: string[]): SpawnSyncReturns<string> {
+  return spawnSync(TSX, [CLI_SRC, ...args], { encoding: 'utf-8' })
+}
+
+const isCredential = (issue: ContextIssue): boolean =>
+  issue.category === 'secrets' || issue.id.startsWith('agent-config-secret-')
+
+let repo: string
+let baselineFile: string
+
+beforeEach(async () => {
+  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-cred-baseline-'))
+  baselineFile = path.join(repo, 'baseline.json')
+})
+
+afterEach(async () => {
+  await fs.rm(repo, { recursive: true, force: true })
+})
+
+async function writeBaseline(): Promise<void> {
+  await fs.writeFile(baselineFile, toJsonReport(await auditRepo(repo)))
+}
+
+async function auditAgainstBaseline(): Promise<AuditResult> {
+  return applyBaseline(await auditRepo(repo), await loadBaseline(baselineFile), baselineFile)
+}
+
+const agents = (...lines: string[]): Record<string, string> => ({
+  'AGENTS.md': ['# Agents', '', ...lines, ''].join('\n'),
+})
+
+describe('credential fingerprints', () => {
+  it('differ for credentials that mask alike in one file', async () => {
+    await writeFiles(
+      repo,
+      agents(`GITHUB_TOKEN=${githubToken(1)}`, `GITHUB_TOKEN=${githubToken(2)}`),
+    )
+    const secrets = (await auditRepo(repo)).issues.filter((i) => i.category === 'secrets')
+    expect(secrets.map((i) => i.evidence)).toEqual([
+      'GITHUB_TOKEN=ghp_************',
+      'GITHUB_TOKEN=ghp_************',
+    ])
+    expect(new Set(secrets.map((i) => i.fingerprint)).size).toBe(2)
+  })
+
+  it('differ for about 200 MCP servers whose evidence is fully masked', async () => {
+    const keys = Array.from({ length: 200 }, (_, i) => stripeKey(100 + i))
+    await writeFiles(repo, { '.mcp.json': mcpConfig(keys) })
+    const secrets = (await auditRepo(repo)).issues.filter(isCredential)
+    expect(secrets).toHaveLength(200)
+    expect(new Set(secrets.map((i) => i.evidence))).toEqual(new Set(['************']))
+    expect(new Set(secrets.map((i) => i.fingerprint)).size).toBe(200)
+  })
+
+  it('do not depend on the credential value', async () => {
+    const audit = async (token: string, password: string, keys: string[]): Promise<string> => {
+      await writeFiles(repo, {
+        ...agents(`GITHUB_TOKEN=${token}`, `password = ${password}`),
+        '.mcp.json': mcpConfig(keys),
+      })
+      const result = await auditRepo(repo)
+      return JSON.stringify(
+        result.issues.map(({ id, evidence, fingerprint }) => [id, evidence, fingerprint]),
+      )
+    }
+    const first = await audit(githubToken(1), 'Pa55' + fakeBody(1, 6), [
+      stripeKey(7, 20),
+      stripeKey(8, 40),
+    ])
+    // Same visible prefixes, different values and lengths.
+    const second = await audit(githubToken(2), 'Pa55' + fakeBody(2, 30), [
+      stripeKey(9, 16),
+      stripeKey(10, 64),
+    ])
+    expect(second).toBe(first)
+  })
+})
+
+describe('baseline matching with credentials', () => {
+  it('reports a credential added after a baselined one as new', async () => {
+    await writeFiles(repo, agents(`GITHUB_TOKEN=${githubToken(1)}`))
+    await writeBaseline()
+    await writeFiles(
+      repo,
+      agents(`GITHUB_TOKEN=${githubToken(1)}`, `GITHUB_TOKEN=${githubToken(2)}`),
+    )
+    const result = await auditAgainstBaseline()
+    const secrets = result.issues.filter((i) => i.category === 'secrets')
+    expect(secrets.map((i) => [i.line, i.inBaseline ?? false])).toEqual([
+      [3, true],
+      [4, false],
+    ])
+  })
+
+  it('reports one new credential when it is added before a baselined one', async () => {
+    await writeFiles(repo, agents(`GITHUB_TOKEN=${githubToken(1)}`))
+    await writeBaseline()
+    await writeFiles(
+      repo,
+      agents(`GITHUB_TOKEN=${githubToken(2)}`, `GITHUB_TOKEN=${githubToken(1)}`),
+    )
+    const result = await auditAgainstBaseline()
+    const secrets = result.issues.filter((i) => i.category === 'secrets')
+    expect(secrets.filter((i) => !i.inBaseline)).toHaveLength(1)
+    expect(secrets.filter((i) => i.inBaseline)).toHaveLength(1)
+  })
+
+  it(
+    'fails the CLI run when a new credential hides behind a baselined one',
+    async () => {
+      await writeFiles(repo, agents(`GITHUB_TOKEN=${githubToken(1)}`))
+      await fs.writeFile(baselineFile, runCli(['audit', repo, '--json']).stdout)
+      const unchanged = runCli(['audit', repo, '--baseline', baselineFile, '--fail-on', 'high'])
+      expect(unchanged.status).toBe(0)
+
+      await writeFiles(
+        repo,
+        agents(`GITHUB_TOKEN=${githubToken(2)}`, `GITHUB_TOKEN=${githubToken(1)}`),
+      )
+      const run = runCli(['audit', repo, '--baseline', baselineFile, '--format', 'sarif'])
+      const sarif = JSON.parse(run.stdout) as {
+        runs: Array<{ results: Array<{ ruleId: string; baselineState: string }> }>
+      }
+      const states = sarif.runs[0].results
+        .filter((r) => r.ruleId === 'secrets')
+        .map((r) => r.baselineState)
+        .sort()
+      expect(states).toEqual(['new', 'unchanged'])
+      const gate = runCli(['audit', repo, '--baseline', baselineFile, '--fail-on', 'high'])
+      expect(gate.status).toBe(1)
+    },
+    CLI_TIMEOUT,
+  )
+
+  it('reports one new MCP server key among about 200 fully masked ones', async () => {
+    const keys = Array.from({ length: 199 }, (_, i) => stripeKey(100 + i))
+    await writeFiles(repo, { '.mcp.json': mcpConfig(keys) })
+    await writeBaseline()
+    await writeFiles(repo, { '.mcp.json': mcpConfig([stripeKey(999), ...keys]) })
+    const result = await auditAgainstBaseline()
+    const secrets = result.issues.filter(isCredential)
+    expect(secrets).toHaveLength(200)
+    expect(secrets.filter((i) => !i.inBaseline)).toHaveLength(1)
+  })
+
+  it('keeps every finding known when nothing changed', async () => {
+    await writeFiles(repo, legacyRepoFiles())
+    await writeBaseline()
+    const result = await auditAgainstBaseline()
+    expect(result.baseline?.new).toBe(0)
+    expect(result.issues.every((i) => i.inBaseline)).toBe(true)
+  })
+})
+
+describe('count-aware baseline matching', () => {
+  const finding = (overrides: Partial<ContextIssue> = {}): ContextIssue => {
+    const issue: ContextIssue = {
+      id: 'risky-high-AGENTS.md-3-skip tests',
+      severity: 'high',
+      category: 'risky-language',
+      file: 'AGENTS.md',
+      line: 3,
+      message: 'Risky instruction: "skip tests"',
+      recommendation: 'Remove it.',
+      evidence: 'Skip tests.',
+      ...overrides,
+    }
+    return { ...issue, fingerprint: fingerprintIssue(issue) }
+  }
+  const report = (issues: ContextIssue[]): AuditResult => ({
+    repoPath: '/repo',
+    files: [],
+    summary: { fileCount: 1, issueCount: issues.length, high: 0, medium: 0, low: 0 },
+    score: { total: 80, max: 100, grade: 'good' },
+    issues,
+  })
+
+  it('lets each baseline entry suppress at most one finding', async () => {
+    await fs.writeFile(baselineFile, toJsonReport(report([finding(), finding({ line: 9 })])))
+    const baseline = await loadBaseline(baselineFile)
+    const same = applyBaseline(report([finding(), finding({ line: 9 })]), baseline, 'b')
+    expect(same.baseline).toEqual({ path: 'b', known: 2, new: 0 })
+    const grown = applyBaseline(
+      report([finding(), finding({ line: 9 }), finding({ line: 20 })]),
+      baseline,
+      'b',
+    )
+    expect(grown.baseline).toEqual({ path: 'b', known: 2, new: 1 })
+    expect(grown.issues.map((i) => i.inBaseline ?? false)).toEqual([true, true, false])
+  })
+
+  it('treats each member of a plain set as one entry', () => {
+    const applied = applyBaseline(
+      report([finding(), finding({ line: 9 })]),
+      new Set([finding().fingerprint ?? '']),
+      'b',
+    )
+    expect(applied.baseline).toEqual({ path: 'b', known: 1, new: 1 })
+  })
+})
+
+describe('issue ids', () => {
+  it('are unique when one line quotes two different credentials', async () => {
+    const [a, b] = [githubToken(1), githubToken(2)]
+    await writeFiles(repo, {
+      'package.json': '{"scripts":{"test":"vitest"}}\n',
+      ...agents(
+        `See [one](docs/${a}.md) and [two](docs/${b}.md).`,
+        `Run \`npm run ${a}\` or \`npm run ${b}\`.`,
+      ),
+    })
+    const result = await auditRepo(repo)
+    const ids = result.issues.map((i) => i.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toContain('broken-references-AGENTS.md-3-docs/ghp_************.md')
+    expect(ids).toContain('broken-references-AGENTS.md-3-docs/ghp_************.md-2')
+    expect(ids).toContain('command-alignment-AGENTS.md-4-ghp_************')
+    expect(ids).toContain('command-alignment-AGENTS.md-4-ghp_************-2')
+  })
+
+  it(
+    'are unique in --json output',
+    async () => {
+      const files = legacyRepoFiles()
+      await writeFiles(repo, {
+        ...files,
+        'AGENTS.md': `${files['AGENTS.md']}Run \`npm run ${githubToken(3)}\` or \`npm run ${githubToken(4)}\` or \`npm run ${githubToken(5)}\`.\n`,
+        '.mcp.json': mcpConfig(Array.from({ length: 70 }, (_, i) => stripeKey(i))),
+      })
+      const result = JSON.parse(runCli(['audit', repo, '--json']).stdout) as AuditResult
+      const ids = result.issues.map((i) => i.id)
+      expect(ids.length).toBeGreaterThan(70)
+      expect(new Set(ids).size).toBe(ids.length)
+    },
+    CLI_TIMEOUT,
+  )
+})
+
+describe('fingerprints without credentials', () => {
+  // Values written by 1.2.2; baselines that record these findings must keep matching.
+  it('are unchanged from 1.2.2', async () => {
+    await writeFiles(repo, legacyRepoFiles())
+    const pinned = Object.fromEntries(
+      (await auditRepo(repo)).issues
+        .filter((i) => !isCredential(i))
+        .map((i) => [i.id, i.fingerprint]),
+    )
+    expect(pinned).toEqual({
+      'broken-references-AGENTS.md-6-docs/missing.md': '04ef3f933e9bddb3',
+      'risky-high-AGENTS.md-4-skip tests': 'c071b7b21dd5f32b',
+      'reporting-missing-AGENTS.md': 'fd5093eb9906984f',
+    })
+  })
+
+  it.each([
+    ['bad-context', 'risky-high-AGENTS.md-12-skip tests', '249b15fb39e0044f'],
+    ['bad-context', 'placeholder-AGENTS.md-4', '96c8f598a6c1687a'],
+    ['bad-context', 'contradiction-tests', 'bc1b0aa44daef511'],
+    ['bad-context', 'frontmatter-.cursor/rules/project.mdc', '7da5f17668ff31cc'],
+    ['good-context', 'broken-references-AGENTS.md-9-src/', '2da15eb86f063d41'],
+  ])('are unchanged from 1.2.2 for examples/%s (%s)', async (example, id, fingerprint) => {
+    const result = await auditRepo(path.resolve('examples', example))
+    expect(result.issues.find((i) => i.id === id)?.fingerprint).toBe(fingerprint)
+  })
+})
+
+describe('baselines written by 1.2.2', () => {
+  it('still match findings without credentials and report credentials as new', async () => {
+    await writeFiles(repo, legacyRepoFiles())
+    const baseline = await loadBaseline(LEGACY_BASELINE)
+    expect(baseline.legacyCredentialEntries).toBe(5)
+    const result = applyBaseline(await auditRepo(repo), baseline, LEGACY_BASELINE)
+    const credentials = result.issues.filter(isCredential)
+    const others = result.issues.filter((i) => !isCredential(i))
+    expect(credentials).toHaveLength(5)
+    expect(credentials.every((i) => !i.inBaseline)).toBe(true)
+    expect(others).toHaveLength(3)
+    expect(others.every((i) => i.inBaseline)).toBe(true)
+    expect(result.baseline).toMatchObject({ known: 3, new: 5 })
+  })
+
+  it(
+    'make the CLI say why credential findings are new',
+    async () => {
+      await writeFiles(repo, legacyRepoFiles())
+      const run = runCli(['audit', repo, '--baseline', LEGACY_BASELINE, '--json'])
+      expect(run.status).toBe(0)
+      expect(run.stderr).toContain('5 credential findings')
+      expect(run.stderr).toContain('regenerate')
+      expect((JSON.parse(run.stdout) as AuditResult).baseline).toMatchObject({ known: 3, new: 5 })
+      const gate = runCli(['audit', repo, '--baseline', LEGACY_BASELINE, '--fail-on', 'high'])
+      expect(gate.status).toBe(1)
+    },
+    CLI_TIMEOUT,
+  )
+
+  it(
+    'stop being reported once the baseline is regenerated',
+    async () => {
+      await writeFiles(repo, legacyRepoFiles())
+      await fs.writeFile(baselineFile, runCli(['audit', repo, '--json']).stdout)
+      const run = runCli(['audit', repo, '--baseline', baselineFile, '--fail-on', 'high'])
+      expect(run.status).toBe(0)
+      expect(run.stderr).not.toContain('credential findings')
+    },
+    CLI_TIMEOUT,
+  )
+})
+
+describe('fingerprintVersion', () => {
+  it('is recorded in reports', async () => {
+    await writeFiles(repo, legacyRepoFiles())
+    expect((await auditRepo(repo)).fingerprintVersion).toBe(2)
+  })
+
+  it.each([
+    ['newer than this acd reads', 3, 'newer than this acd reads'],
+    ['not a whole number', 1.5, 'invalid "fingerprintVersion"'],
+    ['not a number', '2', 'invalid "fingerprintVersion"'],
+  ])('rejects a baseline whose version is %s', async (_label, version, message) => {
+    await fs.writeFile(baselineFile, JSON.stringify({ issues: [], fingerprintVersion: version }))
+    await expect(loadBaseline(baselineFile)).rejects.toThrow(BaselineError)
+    await expect(loadBaseline(baselineFile)).rejects.toThrow(message)
+  })
+
+  it('keeps credential entries of a version 2 baseline', async () => {
+    await writeFiles(repo, legacyRepoFiles())
+    await writeBaseline()
+    const baseline = await loadBaseline(baselineFile)
+    expect(baseline.legacyCredentialEntries).toBe(0)
+    expect(baseline.size).toBe(8)
+  })
+})
+
+describe('credential confidentiality', () => {
+  it('keeps every credential out of JSON, SARIF, Markdown, annotations, and baselines', async () => {
+    const secrets = [
+      githubToken(1),
+      githubToken(2),
+      stripeKey(11),
+      ...Array.from({ length: 70 }, (_, i) => stripeKey(200 + i)),
+    ]
+    const password = 'Pa55' + fakeBody(3, 12)
+    await writeFiles(repo, {
+      'package.json': '{"scripts":{"test":"vitest"}}\n',
+      ...agents(
+        `GITHUB_TOKEN=${secrets[0]}`,
+        `GITHUB_TOKEN=${secrets[1]}`,
+        `password = ${password}`,
+        `Run \`npm run ${secrets[0]}\` or \`npm run ${secrets[1]}\`.`,
+      ),
+      '.mcp.json': mcpConfig(secrets.slice(2)),
+    })
+    await writeBaseline()
+    const result = await auditAgainstBaseline()
+    const outputs = [
+      await fs.readFile(baselineFile, 'utf-8'),
+      toJsonReport(result),
+      toSarifReport(result, repo),
+      toMarkdownReport(result),
+      toGithubAnnotations(result, repo),
+    ]
+    expect(result.issues.filter((i) => i.category === 'secrets')).toHaveLength(4)
+    for (const secret of secrets) {
+      for (let i = 0; i + 5 <= secret.length; i++) {
+        const window = secret.slice(i, i + 5)
+        for (const output of outputs) expect(output).not.toContain(window)
+      }
+    }
+    // A generic assignment keeps its first four characters visible, as before.
+    for (const output of outputs) expect(output).not.toContain(password.slice(3))
+  })
+})
