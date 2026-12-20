@@ -565,6 +565,24 @@
         "README.md": "# r\n"
       },
       "expected": ["AGENTS.md:5 PH"]
+    },
+    {
+      "name": "required-after-alternative-same-line",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRead `config.yml` or `config.yaml`, then always edit `config.yml`.\n",
+        "README.md": "# r\n",
+        "config.yaml": "x"
+      },
+      "expected": ["AGENTS.md:3 config.yml"]
+    },
+    {
+      "name": "required-before-alternative-same-line",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEdit `config.yml`; tools read `config.yml` or `config.yaml`.\n",
+        "README.md": "# r\n",
+        "config.yaml": "x"
+      },
+      "expected": ["AGENTS.md:3 config.yml"]
     }
   ]
 }

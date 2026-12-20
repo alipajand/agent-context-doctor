@@ -430,7 +430,7 @@ function inlineAlternatives(
  */
 export function extractFileReferences(content: string): FileReference[] {
   const refs: FileReference[] = []
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   let inFence = false
   const repositories = linkedRepositories(content)
   let groups = 0
@@ -454,8 +454,14 @@ export function extractFileReferences(content: string): FileReference[] {
     const target = normalizeTarget(raw, link)
     if (!target) return
     const key = `${line}:${target}`
-    if (seen.has(key)) return
-    seen.add(key)
+    const earlier = seen.get(key)
+    if (earlier !== undefined) {
+      // A plain mention of the same target on the line makes it required, so an
+      // alternative that exists no longer satisfies it.
+      if (alternatives === undefined) delete refs[earlier].alternatives
+      return
+    }
+    seen.set(key, refs.length)
     refs.push({
       target,
       line,
