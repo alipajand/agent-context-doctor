@@ -26,9 +26,9 @@ const SEVERITY: Record<string, Severity> = {
 // looks at one stage and none of them needs an unbounded run across the whole
 // command. That keeps matching linear on hostile input.
 const DOWNLOADER = /\b(?:curl|wget)\b/i
-const SHELL_STAGE = /^\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)\b/i
+const SHELL_STAGE = /^\s*(?:sudo\s+)?(?:(?:ba|z|da|k|a)?sh|python3?|node|perl|ruby)\b/i
 // The whole program name: `python3-config` and `node-gyp` are not interpreters.
-const INTERPRETER = /^(?:(?:ba|z|da|k)?sh|python(?:3(?:\.\d+)?)?|node|perl|ruby)$/
+const INTERPRETER = /^(?:(?:ba|z|da|k|a)?sh|python(?:3(?:\.\d+)?)?|node|perl|ruby)$/
 
 // A shell or interpreter, also behind wrappers or quoted: `| command sh`, `| 'bash'`.
 function isShellStage(stage: string): boolean {
@@ -40,8 +40,15 @@ function isShellStage(stage: string): boolean {
 // A download in `$(…)`, `<(…)` or backticks that `eval`, `source`, `.` or
 // `sh -c` runs: `eval "$(curl -s URL)"`, `source <(wget -qO- URL)`.
 const RUNS_DOWNLOAD =
-  /(?:^|[\s;&|(])(?:eval|source|\.|(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|z|da|k)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c)\s+["']?(?:\$\(|<\(|`)\s*(?:sudo\s+)?(?:curl|wget|fetch|iwr|Invoke-WebRequest)\b/i
+  /(?:^|[\s;&|(])(?:eval|source|\.|(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|z|da|k|a)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c)\s+["']?(?:\$\(|<\(|`)\s*(?:sudo\s+)?(?:curl|wget|fetch|iwr|Invoke-WebRequest)\b/i
 const SHELL_OF_DOWNLOAD = /\b(?:ba|z)?sh\s+(?:-c\s+)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
+// Any shell, after short or long options and `--`, reading a download as its
+// script or its input: `dash <(curl URL)`, `bash -s -- --yes < <(curl URL)`.
+// The shell starts a word or follows a `/`, so `./deploy.sh -v <(curl …)` is
+// a script, not a shell. An option cannot hold a character that starts a
+// shell, so each run of options is read from one start only.
+const SHELL_READS_DOWNLOAD =
+  /(?:^|[\s;&|(/])(?:ba|z|da|k|a)?sh(?:\s+-[a-z-]*)*\s+(?:-c\s+|<\s*)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
 const CURL_UPLOAD =
   /\s(?:-d|--data(?:-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file)(?:\s|=)/i
 const WGET_POST = /\s--post-(?:data|file)\b/i
@@ -92,34 +99,121 @@ const HOME_CREDENTIALS =
 const LITERAL_PRINT =
   /^\s*(?:echo|printf)(?:\s+-[A-Za-z]+)*(?:\s+(?:'[^'\\]*'|"[^"\\$`]*"|[\w.,:=@%+/][\w.,:=@%+/-]*))*\s*$/
 const SHELL_PREFIX = String.raw`(?:sudo\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?(?:env\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?`
-const SHELL_NAME = String.raw`(?:ba|z|da|k)?sh`
-const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+const SHELL_NAME = String.raw`(?:ba|z|da|k|a)?sh`
+const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash'])
 // xargs options that take their value as the next word: `xargs -I {} …`.
 const XARGS_VALUE_OPTIONS = new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a'])
 // An output redirection, which does not change what a shell reads as its script.
 const OUTPUT_REDIRECT = /^(?:\d*>>?|&>>?|>&)/
-// A quoted command word names the same program: `'sh'`, `"bash"`, `$'sh'`.
+/**
+ * A shell word with its quoting removed, as the shell reads it: `\sh`,
+ * `b\ash` and `"b"'ash'` are all `sh` or `bash`. An unclosed quote runs to
+ * the end of the word. Each character is read once.
+ */
+export function unquoteWord(word: string): string {
+  if (!/["'\\]/.test(word)) return word
+  let out = ''
+  for (let i = 0; i < word.length; i++) {
+    const char = word[i]
+    if (char === '\\') {
+      if (i + 1 < word.length) out += word[++i]
+    } else if (char === "'" || (char === '$' && word[i + 1] === "'")) {
+      if (char === '$') i++
+      const end = word.indexOf("'", i + 1)
+      out += word.slice(i + 1, end === -1 ? word.length : end)
+      i = end === -1 ? word.length : end
+    } else if (char === '"' || (char === '$' && word[i + 1] === '"')) {
+      if (char === '$') i++
+      for (i++; i < word.length && word[i] !== '"'; i++) {
+        if (word[i] === '\\' && i + 1 < word.length && '"\\$`'.includes(word[i + 1])) i++
+        out += word[i]
+      }
+    } else {
+      out += char
+    }
+  }
+  return out
+}
+
+// A quoted or escaped command word names the same program: `'sh'`, `"bash"`,
+// `$'sh'`, `\sh`, `"/bin/"sh`.
+// Quote marks left at either end are dropped too, as 1.2.2 dropped them, so
+// `"'sh'"` still counts as a shell.
 const commandName = (word: string): string => {
-  const unquoted = word.replace(/^\$?(["'])(.*)\1$/, '$2')
+  const unquoted = unquoteWord(word)
   return (unquoted.split('/').pop() ?? unquoted).replace(/^["']|["']$/g, '').toLowerCase()
 }
 
-// Programs that run the command named after them: `command sh`, `nohup bash`.
-const WRAPPERS = new Set(['command', 'exec', 'builtin', 'nohup', 'busybox'])
-// Options whose value is the next word: `sudo -u root`, `env -u NAME`, `exec -a name`.
-const VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
-  sudo: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-T', '-U']),
-  env: new Set(['-u', '-C', '--unset', '--chdir']),
-  exec: new Set(['-a']),
+/**
+ * How a wrapper reads its arguments before the program it runs: short options
+ * whose value is the rest of the word or the next word (`sudo -iu root`,
+ * `nice -n5`), long options that take the next word unless joined with `=`,
+ * short options after which no program runs (`command -v sh`, `ionice -p 1`),
+ * and how many operands come before the program (`timeout 5 sh`).
+ */
+type Wrapper = {
+  values?: string
+  longValues?: ReadonlySet<string>
+  noProgram?: string
+  operands?: number
+}
+const WRAPPERS: Record<string, Wrapper> = {
+  sudo: {
+    values: 'ugCDhprtTU',
+    longValues: new Set([
+      '--user',
+      '--group',
+      '--close-from',
+      '--chdir',
+      '--host',
+      '--prompt',
+      '--role',
+      '--type',
+      '--command-timeout',
+      '--other-user',
+    ]),
+  },
+  doas: { values: 'uC' },
+  env: { values: 'uC', longValues: new Set(['--unset', '--chdir']) },
+  exec: { values: 'a' },
+  command: { noProgram: 'vV' },
+  builtin: {},
+  nohup: {},
+  busybox: {},
+  setsid: {},
+  nice: { values: 'n', longValues: new Set(['--adjustment']) },
+  timeout: { values: 'sk', longValues: new Set(['--signal', '--kill-after']), operands: 1 },
+  stdbuf: { values: 'ioe', longValues: new Set(['--input', '--output', '--error']) },
+  ionice: {
+    values: 'cnpPu',
+    longValues: new Set(['--class', '--classdata', '--pid', '--pgid', '--uid']),
+    noProgram: 'pPu',
+  },
 }
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
 
 /**
+ * For an option word of `wrapper`: how many following words it takes as its
+ * value (0 or 1), or -1 when no program runs after it.
+ */
+function optionArity(wrapper: Wrapper, word: string): number {
+  if (word.startsWith('--')) {
+    if (word.includes('=')) return 0
+    return wrapper.longValues?.has(word) ? 1 : 0
+  }
+  for (let k = 1; k < word.length; k++) {
+    if (wrapper.noProgram?.includes(word[k])) return -1
+    if (wrapper.values?.includes(word[k])) return k === word.length - 1 ? 1 : 0
+  }
+  return 0
+}
+
+/**
  * Index in `words` of the program that runs at `start`, past wrappers
- * (`sudo`, `env`, `command`, `exec`, `builtin`, `nohup`, `busybox`), their
- * options, and variable assignments; -1 when a wrapper only looks the program
- * up (`command -v sh`). Every pass consumes at least one word, so however many
- * wrappers and assignments there are, the scan stays linear.
+ * (`sudo`, `env`, `nice`, `timeout` and the others in `WRAPPERS`), their
+ * options and operands, and variable assignments; -1 when a wrapper runs no
+ * program (`command -v sh`). Every pass consumes at least one word, so
+ * however many wrappers and assignments there are, the scan stays linear.
  */
 function programStart(words: readonly string[], start: number): number {
   let i = start
@@ -129,15 +223,16 @@ function programStart(words: readonly string[], start: number): number {
       continue
     }
     const name = commandName(words[i])
-    if (name !== 'sudo' && name !== 'env' && !WRAPPERS.has(name)) break
-    const valueOptions = VALUE_OPTIONS[name]
+    const wrapper = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined
+    if (!wrapper) break
     i++
     while (words[i]?.startsWith('-') && words[i] !== '--') {
-      if (name === 'command' && /^-[a-z]*v/i.test(words[i])) return -1
-      if (valueOptions?.has(words[i])) i++
-      i++
+      const arity = optionArity(wrapper, words[i])
+      if (arity === -1) return -1
+      i += 1 + arity
     }
     if (words[i] === '--') i++
+    i += wrapper.operands ?? 0
   }
   return i
 }
@@ -239,7 +334,7 @@ const RUNS_VARIABLE = new RegExp(
   'i',
 )
 const SHELL_SUBSTITUTION =
-  />\(\s*(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:ba|z|da|k)?sh\b|\b(?:ba|z|da|k)?sh\s*(?:<\s*<\(|<<<)/i
+  />\(\s*(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s*(?:<\s*<\(|<<<)/i
 const FILE_NAME = String.raw`["']?([\w./~$\{\}-]{1,200})["']?`
 // A script operand never starts with `-`, so it cannot be read as an option.
 const SCRIPT_OPERAND = String.raw`["']?([\w./~$\{\}][\w./~$\{\}-]{0,199})["']?`
@@ -288,12 +383,46 @@ function isUnpinnedRunner(stage: string): boolean {
   return version === undefined || !/^\d/.test(version)
 }
 
+// A run of characters between shell separators, read as one word.
+const SHELL_WORD = /[^\s|;&()<>]+/g
+
+/**
+ * The spellings of `command` that are checked: as written, with escaped
+ * newlines removed (the shell joins `ba\<newline>sh` into `bash`), and with
+ * quoted or escaped shell names unquoted (`\sh`, `"b"'ash'`), so patterns
+ * that look for a shell by name see it. Every spelling only adds findings.
+ */
+function spellingsOf(command: string): Set<string> {
+  const spellings = new Set([command, command.replace(/\\\r?\n/g, '')])
+  if (!/["'\\]/.test(command)) return spellings
+  for (const spelling of [...spellings]) {
+    spellings.add(
+      spelling.replace(SHELL_WORD, (word) =>
+        /["'\\]/.test(word) && SHELL_NAMES.has(commandName(word)) ? unquoteWord(word) : word,
+      ),
+    )
+  }
+  return spellings
+}
+
 /** Risky behaviour in a shell command or script, one entry per kind. */
 export function findShellRisks(command: string): ShellRisk[] {
   const labels = new Set<string>()
+  for (const spelling of spellingsOf(command)) addShellRisks(spelling, labels)
+  return Object.keys(SEVERITY)
+    .filter((label) => labels.has(label))
+    .map((label) => ({ severity: SEVERITY[label], label }))
+}
 
+function addShellRisks(command: string, labels: Set<string>): void {
   if (HOME_CREDENTIALS.test(command)) labels.add(READS_CREDENTIALS)
-  if (SHELL_OF_DOWNLOAD.test(command) || RUNS_DOWNLOAD.test(command)) labels.add(REMOTE_SCRIPT)
+  if (
+    SHELL_OF_DOWNLOAD.test(command) ||
+    SHELL_READS_DOWNLOAD.test(command) ||
+    RUNS_DOWNLOAD.test(command)
+  ) {
+    labels.add(REMOTE_SCRIPT)
+  }
   if (DEV_SOCKET.test(command)) labels.add(RAW_SOCKET)
   if (SHELL_SUBSTITUTION.test(command) || RUNS_VARIABLE.test(command)) labels.add(RUNS_PRINTED)
   if (runsFile(command, new Set(writtenFiles(command)))) labels.add(RUNS_PRINTED)
@@ -322,8 +451,4 @@ export function findShellRisks(command: string): ShellRisk[] {
       if (isUnpinnedRunner(stage)) labels.add(UNPINNED_RUNNER)
     }
   }
-
-  return Object.keys(SEVERITY)
-    .filter((label) => labels.has(label))
-    .map((label) => ({ severity: SEVERITY[label], label }))
 }

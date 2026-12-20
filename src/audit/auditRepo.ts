@@ -42,6 +42,7 @@ import {
   checkFrontmatterHooks,
   declaresFrontmatterHooks,
   frontmatterHooks,
+  MAX_FRONTMATTER_HOOKS,
 } from './checks/claudeArtifacts.js'
 import { scriptsRunBy } from './checks/claudeSettings.js'
 import { IGNORE_DIRS } from '../fs/findFiles.js'
@@ -537,7 +538,9 @@ async function makeTargetsFor(
   const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
   const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
   const byRef = new Map<string, ReadonlySet<string> | null>()
-  const key = (ref: MakeReference): string => `${ref.line}\0${ref.script}\0${ref.raw}`
+  // `cd ui && make lint && cd api && make lint` runs the same command in two
+  // directories, so each invocation is looked up by where it is.
+  const key = (ref: MakeReference): string => `${ref.line}\0${ref.column}`
   for (const ref of refs) {
     let targets: ReadonlySet<string> | null
     if (ref.dirs.length > 0) {
@@ -608,10 +611,16 @@ const MAX_PLUGIN_HOOK_FILES = 200
 
 /**
  * A plugin's `hooks/hooks.json` and the SKILL.md files of plugin skills,
- * anywhere in the repository. Symlinked directories are not entered, and
+ * anywhere in the repository, and a finding for each cap that left some of
+ * them unread. Symlinked directories are not entered, and
  * `.claude/hooks/hooks.json`, which Claude Code does not read, is left out.
  */
-async function findPluginHookFiles(repoPath: string, extraIgnore: string[]): Promise<string[]> {
+async function findPluginHookFiles(
+  repoPath: string,
+  extraIgnore: string[],
+): Promise<{ files: string[]; capped: ContextIssue[] }> {
+  // The whole tree is listed, as instruction files are, so files past the
+  // depth cap are known and reported instead of silently missing.
   const found = await glob(['**/hooks/hooks.json', '**/skills/*/SKILL.md'], {
     cwd: repoPath,
     ignore: [...IGNORE_DIRS, ...extraIgnore],
@@ -620,13 +629,54 @@ async function findPluginHookFiles(repoPath: string, extraIgnore: string[]): Pro
     followSymbolicLinks: true,
     fs: reportSymlinksWithoutFollowing,
     expandDirectories: false,
-    deep: MAX_PLUGIN_HOOK_DEPTH,
   })
-  return found
+  const all = found
     .map(toPosix)
     .filter((rel) => rel !== '.claude/hooks/hooks.json')
     .sort()
-    .slice(0, MAX_PLUGIN_HOOK_FILES)
+  const shallow = all.filter((rel) => rel.split('/').length - 1 <= MAX_PLUGIN_HOOK_DEPTH)
+  const files = shallow.slice(0, MAX_PLUGIN_HOOK_FILES)
+  const capped: ContextIssue[] = []
+  const tooDeep = all.find((rel) => rel.split('/').length - 1 > MAX_PLUGIN_HOOK_DEPTH)
+  if (tooDeep !== undefined) {
+    capped.push(
+      pluginCapIssue(
+        tooDeep,
+        `${all.length - shallow.length} plugin hook file(s) more than ${MAX_PLUGIN_HOOK_DEPTH} directories deep were not audited`,
+      ),
+    )
+  }
+  if (shallow.length > files.length) {
+    capped.push(
+      pluginCapIssue(
+        shallow[files.length],
+        `More than ${MAX_PLUGIN_HOOK_FILES} plugin hook files; the hooks of the other ${shallow.length - files.length} were not audited`,
+      ),
+    )
+  }
+  return { files, capped }
+}
+
+function pluginCapIssue(file: string, message: string): ContextIssue {
+  return {
+    id: `agent-config-plugin-hook-cap-${file}`,
+    severity: 'medium',
+    category: 'agent-config',
+    file,
+    message,
+    recommendation:
+      'Review the hooks of the files that were not audited by hand, or audit their plugin directories on their own.',
+  }
+}
+
+/**
+ * The plugin directory of a skill found as `<plugin>/skills/<name>/SKILL.md`:
+ * `<plugin>`, or `.` at the repository root. Read from path segments, so a
+ * skill named `dev-skills` does not end the plugin path early.
+ */
+export function pluginRootOfSkill(rel: string): string {
+  const segments = rel.split('/')
+  return segments.slice(0, Math.max(0, segments.length - 3)).join('/') || '.'
 }
 
 // Guidance a file delegates to is read up to this many characters in total,
@@ -901,17 +951,23 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     const declared: DeclaredHook[] = []
     for (const { path: filePath, content } of fileContents) {
       if (!declaresFrontmatterHooks(toPosix(filePath))) continue
-      for (const hook of frontmatterHooks(content)) declared.push({ ...hook, declaredIn: filePath })
+      for (const hook of frontmatterHooks(content).slice(0, MAX_FRONTMATTER_HOOKS)) {
+        declared.push({ ...hook, declaredIn: filePath })
+      }
     }
     const contextPaths = new Set(fileContents.map((f) => toPosix(f.path)))
-    for (const rel of await findPluginHookFiles(absoluteRepo, opts.ignoreFiles ?? [])) {
-      if (contextPaths.has(rel)) continue
+    const pluginHookFiles = await findPluginHookFiles(absoluteRepo, opts.ignoreFiles ?? [])
+    issues.push(...pluginHookFiles.capped)
+    for (const rel of pluginHookFiles.files) {
+      // Hooks the loop above already took from an instruction file are not
+      // read again; any other plugin skill, instruction file or not, is.
+      if (contextPaths.has(rel) && declaresFrontmatterHooks(rel)) continue
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
       if (rel.endsWith('SKILL.md')) {
         issues.push(...filterSuppressedIssues(rel, content, checkFrontmatterHooks(rel, content)))
-        const pluginRoot = rel.slice(0, Math.max(0, rel.lastIndexOf('skills/') - 1)) || '.'
-        for (const hook of frontmatterHooks(content)) {
+        const pluginRoot = pluginRootOfSkill(rel)
+        for (const hook of frontmatterHooks(content).slice(0, MAX_FRONTMATTER_HOOKS)) {
           declared.push({ ...hook, declaredIn: rel, pluginRoot })
         }
       } else {

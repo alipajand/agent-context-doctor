@@ -17,6 +17,7 @@ import {
   type ConfigFinding as Finding,
 } from './claudeSettings.js'
 import { findShellRisks } from './shellRisk.js'
+import { hookCommandLines, type JsonPath } from './jsonLocations.js'
 
 /** Agent configuration files checked by `checkAgentConfig`, relative to the repo root. */
 export const AGENT_CONFIG_FILES = [
@@ -578,6 +579,12 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
   const textLineOf = createLineLookup(lines)
   const lineOf = (needle: string | undefined): number | undefined =>
     textLineOf(needle) ?? (needle === undefined ? undefined : lineByValue.get(needle))
+  let located: ((path: JsonPath) => number | undefined) | undefined
+  const lineOfFinding = (finding: Finding): number | undefined => {
+    if (finding.path === undefined) return lineOf(finding.needle)
+    located ??= hookCommandLines(content)
+    return located(finding.path) ?? lineOf(finding.needle)
+  }
 
   // Values found in the text as well as through JSON.parse, so a value that
   // a duplicate key hides is masked too, and escaped keys and values are
@@ -642,7 +649,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
   }
   const issues: ContextIssue[] = []
   findings.forEach((finding, i) => {
-    const line = lineOf(finding.needle)
+    const line = lineOfFinding(finding)
     if (
       finding.secret === true &&
       line !== undefined &&
@@ -671,7 +678,9 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
  * [ { "hooks": [ { "command" } ] } ] } }`), or null when the file does not
  * have that shape, so an unrelated `hooks.json` is left alone.
  */
-export function pluginHookCommands(content: string): { event: string; command: string }[] | null {
+export function pluginHookCommands(
+  content: string,
+): { event: string; command: string; path?: JsonPath }[] | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(stripJsonComments(content))
@@ -680,41 +689,25 @@ export function pluginHookCommands(content: string): { event: string; command: s
   }
   const hooks = asRecord(asRecord(parsed)?.hooks)
   if (!hooks) return null
-  return settingsCommands({ hooks }).map(({ source, command }) => ({
+  return settingsCommands({ hooks }).map(({ source, command, path }) => ({
     event: source.replace(/ hook$/, ''),
     command,
+    ...(path ? { path } : {}),
   }))
 }
 
 /** Risky commands in a plugin's `hooks/hooks.json`, which run like hooks in settings. */
 export function checkPluginHooks(filePath: string, content: string): ContextIssue[] {
   const commands = pluginHookCommands(content) ?? []
-  const lines = content.split('\n')
-  const lineOf = createLineLookup(lines)
-  // JSON.parse keeps keys in document order, so the n-th declaration of a
-  // command is its n-th occurrence: two hooks that run the same command are
-  // each reported at their own line.
-  const occurrences = new Map<string, number[]>()
-  if (commands.length > 0) {
-    lines.forEach((text, idx) => {
-      for (const literal of quotedStrings(text)) {
-        const list = occurrences.get(literal)
-        if (list) list.push(idx + 1)
-        else occurrences.set(literal, [idx + 1])
-      }
-    })
-  }
-  const used = new Map<string, number>()
-  const declarationLine = (command: string): number | undefined => {
-    const literal = JSON.stringify(command)
-    const n = used.get(literal) ?? 0
-    used.set(literal, n + 1)
-    return occurrences.get(literal)?.[n] ?? lineOf(command)
-  }
+  const lineOf = createLineLookup(content.split('\n'))
+  // Each hook is reported where its own `command` property is written, not
+  // at a comment or another property that holds the same text.
+  const located = commands.length > 0 ? hookCommandLines(content) : () => undefined
   const issues: ContextIssue[] = []
-  for (const { event, command } of commands) {
+  for (const { event, command, path } of commands) {
     const risks = findShellRisks(command)
-    const line = declarationLine(command)
+    if (risks.length === 0) continue
+    const line = (path ? located(path) : undefined) ?? lineOf(command)
     for (const risk of risks) {
       issues.push({
         id: `agent-config-${filePath}-${issues.length}`,

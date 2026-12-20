@@ -4,6 +4,7 @@ import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
+import { readYaml, type YamlEntry, type YamlNode } from './yamlSubset.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
 
@@ -220,9 +221,38 @@ export function declaresFrontmatterHooks(rel: string): boolean {
   return RUNS_SHELL.test(rel) || SUBAGENT.test(rel)
 }
 
+const UNREAD_RECOMMENDATION =
+  'Write frontmatter hooks as plain YAML mappings and lists, and review every hook command and the scripts it runs by hand.'
+
 function frontmatterHookFindings(content: string): LineFinding[] {
   const findings: LineFinding[] = []
-  for (const { event, command, line } of frontmatterHooks(content)) {
+  const { hooks, tooDeep, unread } = readFrontmatterHooks(content)
+  if (tooDeep) {
+    findings.push({
+      line: 1,
+      severity: 'medium',
+      message: 'Frontmatter is too deeply nested to audit; hooks in the deepest part were not read',
+      recommendation: UNREAD_RECOMMENDATION,
+    })
+  }
+  if (unread.length > 0) {
+    findings.push({
+      line: unread[0],
+      severity: 'medium',
+      message: `Frontmatter hooks have ${unread.length === 1 ? 'a row' : `${unread.length} rows`} that could not be read, so a hook there may not be audited`,
+      recommendation: UNREAD_RECOMMENDATION,
+    })
+  }
+  if (hooks.length > MAX_FRONTMATTER_HOOKS) {
+    findings.push({
+      line: hooks[MAX_FRONTMATTER_HOOKS].line,
+      severity: 'medium',
+      message: `Frontmatter declares more than ${MAX_FRONTMATTER_HOOKS} hook commands; the scripts of the rest were not followed`,
+      recommendation:
+        'Keep frontmatter to the hooks the file needs, and review the scripts of the remaining hooks by hand.',
+    })
+  }
+  for (const { event, command, line } of hooks) {
     for (const risk of findShellRisks(command)) {
       findings.push({
         line,
@@ -238,7 +268,8 @@ function frontmatterHookFindings(content: string): LineFinding[] {
 
 export type FrontmatterHook = { event: string; command: string; line: number }
 
-const MAX_FRONTMATTER_HOOKS = 200
+/** Scripts are followed for this many of a file's frontmatter hooks; every command is still checked. */
+export const MAX_FRONTMATTER_HOOKS = 200
 
 /**
  * A YAML scalar at the start of `text`: double- or single-quoted, or plain up
@@ -329,21 +360,104 @@ function blockScalar(lines: string[], at: number, end: number, style: string): s
 
 /**
  * Hook commands in a leading YAML frontmatter block, under a top-level
- * `hooks:` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
- * or flow style. Only the shape Claude Code reads is parsed.
+ * `hooks` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
+ * or flow style, with quoted keys and aliases. Every `command` under an event
+ * counts, wherever it is nested. Commands the earlier line-by-line reader
+ * finds on lines the YAML reading has none for are kept, so malformed YAML
+ * that it read is still checked.
  */
 export function frontmatterHooks(content: string): FrontmatterHook[] {
+  return readFrontmatterHooks(content).hooks
+}
+
+type FrontmatterReading = {
+  hooks: FrontmatterHook[]
+  tooDeep: boolean
+  /** Lines under `hooks` that the YAML reading passed over. */
+  unread: number[]
+}
+
+function readFrontmatterHooks(content: string): FrontmatterReading {
   const fm = parseFrontmatter(content)
-  if (!fm || fm.endLine === -1) return []
+  if (!fm || fm.endLine === -1) return { hooks: [], tooDeep: false, unread: [] }
   const lines = content.split('\n')
-  const end = fm.endLine - 1
+  const { root, tooDeep, unread } = readYaml(lines.slice(1, fm.endLine - 1), 2)
+  const parsed = yamlHooks(root)
+  const parsedLines = new Set(parsed.map((hook) => hook.line))
+  // An alias the YAML reading could not resolve is not a command to run.
+  const unparsed = lineHooks(lines, fm.endLine).filter(
+    (hook) => !parsedLines.has(hook.line) && !/^\*\S*$/.test(hook.command),
+  )
+  const hooks = [...parsed, ...unparsed].sort((a, b) => a.line - b.line)
+  return { hooks, tooDeep, unread: unreadUnderHooks(root, unread) }
+}
+
+// Every top-level `hooks` key: a parser that keeps the last of duplicate keys
+// would run hooks the first one does not have.
+function hooksEntries(root: YamlNode): YamlEntry[] {
+  return root.kind === 'map' ? root.entries.filter((entry) => entry.key === 'hooks') : []
+}
+
+// Entries and unread rows both come in line order, so one pass pairs them.
+function unreadUnderHooks(root: YamlNode, unread: number[]): number[] {
+  if (root.kind !== 'map' || unread.length === 0) return []
+  const ranges: { start: number; end: number }[] = []
+  root.entries.forEach((entry, i) => {
+    if (entry.key === 'hooks') {
+      ranges.push({ start: entry.line, end: root.entries[i + 1]?.line ?? Infinity })
+    }
+  })
+  const found: number[] = []
+  let at = 0
+  for (const line of unread) {
+    while (at < ranges.length && ranges[at].end <= line) at++
+    if (at < ranges.length && line > ranges[at].start) found.push(line)
+  }
+  return found
+}
+
+function yamlHooks(root: YamlNode): FrontmatterHook[] {
+  const hooks: FrontmatterHook[] = []
+  // Aliases share nodes, so one node can be named any number of times; each
+  // is walked once, for the first event that reaches it, which keeps the walk
+  // linear in the frontmatter however the anchors are nested.
+  const walked = new Set<YamlNode>()
+  const events = hooksEntries(root).flatMap(({ value }) =>
+    value.kind === 'map' ? value.entries : [],
+  )
+  for (const { key: event, value } of events) {
+    const pending: YamlNode[] = [value]
+    while (pending.length > 0) {
+      const node = pending.pop() ?? { kind: 'null' }
+      if (walked.has(node)) continue
+      walked.add(node)
+      if (node.kind === 'seq') {
+        for (let i = node.items.length - 1; i >= 0; i--) pending.push(node.items[i])
+      } else if (node.kind === 'map') {
+        for (let i = node.entries.length - 1; i >= 0; i--) {
+          const entry = node.entries[i]
+          if (entry.key !== 'command' || entry.value.kind !== 'scalar') {
+            pending.push(entry.value)
+          } else if (entry.value.value.trim() !== '') {
+            hooks.push({ event, command: entry.value.value, line: entry.line })
+          }
+        }
+      }
+    }
+  }
+  return hooks
+}
+
+/** The hook commands the line-by-line reader of 1.2.1 finds. */
+function lineHooks(lines: string[], endLine: number): FrontmatterHook[] {
+  const end = endLine - 1
   const start = lines.findIndex((l, i) => i > 0 && i < end && /^hooks\s*:\s*(?:#.*)?\r?$/.test(l))
   if (start === -1) return []
 
   const hooks: FrontmatterHook[] = []
   let event: string | undefined
   let eventIndent = -1
-  for (let i = start + 1; i < end && hooks.length < MAX_FRONTMATTER_HOOKS; i++) {
+  for (let i = start + 1; i < end; i++) {
     const line = lines[i].replace(/\r$/, '')
     if (line.trim() === '' || /^\s*#/.test(line)) continue
     const indent = line.length - line.trimStart().length
@@ -432,12 +546,21 @@ export function checkClaudeScript(
       for (const file of writtenFiles(lines[i])) written.add(file)
     }
     if (end > start && !/^\s*#/.test(lines[start])) {
-      const joined = lines
-        .slice(start, end + 1)
+      const continued = lines.slice(start, end + 1)
+      const joined = continued
         .map((line, k) => (k === 0 ? line : line.trim()).replace(/\\\s*$/, ''))
         .join(' ')
-      for (const risk of risksOf(joined)) {
-        if (!shown.has(risk.label)) report(start, risk.label, risk.severity)
+      // The shell removes an escaped newline without adding a space, so
+      // `ba\<newline>sh` runs `bash`; both joins are checked.
+      const asShell = continued.reduce((text, line) =>
+        /\\\r?$/.test(text) ? text.replace(/\\\r?$/, '') + line : `${text} ${line}`,
+      )
+      const risks = [...risksOf(joined), ...(asShell === joined ? [] : risksOf(asShell))]
+      for (const risk of risks) {
+        if (!shown.has(risk.label)) {
+          report(start, risk.label, risk.severity)
+          shown.add(risk.label)
+        }
       }
     }
     start = end + 1

@@ -649,7 +649,7 @@ describe('cd lookup cost (#115 review)', () => {
     expect(scripts.length + makes.length).toBeGreaterThan(1_700_000)
     const start = Date.now()
     expect(extractCommands(scripts)).toHaveLength(54_000)
-    expect(extractMakeTargets(makes)).toHaveLength(32_000)
+    expect(extractMakeTargets(makes)).toHaveLength(64_000)
     expect(Date.now() - start).toBeLessThan(5_000)
   })
 })

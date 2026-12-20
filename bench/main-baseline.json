@@ -3172,6 +3172,176 @@
     "review115-env-20-assignments": [],
     "review115-wrappers-and-assignments": [],
     "review115-download-env-20-assignments": [],
-    "review115-twelve-wrappers": []
+    "review115-twelve-wrappers": [],
+    "issue118-hook-script-shells": [],
+    "issue118-settings-pipe-timeout": [],
+    "issue118-settings-pipe-nice": [],
+    "issue118-settings-pipe-sudo-iu": [],
+    "issue118-settings-pipe-doas": [],
+    "issue118-settings-pipe-escaped": [],
+    "issue118-settings-pipe-split-quotes": [],
+    "issue118-settings-pipe-busybox-ash": [],
+    "issue118-settings-pipe-split-newline": [],
+    "issue118-agent-frontmatter-flow": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue118-agent-frontmatter-event-flow": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue118-agent-frontmatter-quoted-keys": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue118-agent-frontmatter-alias": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue122-skill-frontmatter-inline-mapping": [
+      {
+        "file": ".claude/skills/s/SKILL.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue122-plugin-skill-root-segments": [],
+    "issue122-plugin-skill-both-passes": [
+      {
+        "file": "prompts/demo/skills/check/SKILL.md",
+        "category": "risky-language",
+        "line": 6,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue122-plugin-hooks-jsonc-comment": [],
+    "issue122-hook-script-split-word": [],
+    "review126-frontmatter-past-cap": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-past-deep-subtree": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-escaped-keys": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-key-properties": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      },
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 12,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-alias-key": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-explicit-keys": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 9,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      },
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 10,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-verbatim-tag": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-settings-shell-reads-download": [],
+    "review126-frontmatter-deep-plain-quotes": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      },
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-deep-plain-quote-in-hooks": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-settings-shell-long-options": []
   }
 }

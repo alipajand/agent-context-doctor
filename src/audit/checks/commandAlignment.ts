@@ -187,6 +187,29 @@ function isCodeLine(line: string, inFence: boolean): boolean {
 }
 
 /**
+ * True when the manager at `index` of a line is the subject of a sentence
+ * ("pnpm warns about peer dependencies."): the word after it is a verb or
+ * noun of prose, and it is not in code (a fence, a code span, or a `$ `
+ * prompt). A line that starts with the manager reads as a command unless it
+ * reads as a sentence: it ends like one, or a prose word follows (`pnpm uses
+ * a store`), so a bare `pnpm warns` line is still a command.
+ */
+function proseSubject(
+  line: string,
+  index: number,
+  parsed: ParsedCommand,
+  tokens: readonly string[],
+  inFence: boolean,
+  insideCodeSpan: (index: number) => boolean,
+): boolean {
+  if (!PROSE_FOLLOWERS.has(parsed.command.toLowerCase())) return false
+  if (inFence || insideCodeSpan(index) || /^\s*\$\s+/.test(line)) return false
+  if (!isCodeLine(line, false)) return true
+  const next = tokens[parsed.commandIndex + 1]?.toLowerCase()
+  return /[.!?]\s*$/.test(line) || (next !== undefined && PROSE_WORDS.has(next))
+}
+
+/**
  * Extract package-manager script references. Built-in commands, flags,
  * workspace-targeted invocations (whose scripts live in another package), and
  * prose such as "use pnpm for everything" are not reported as scripts.
@@ -194,8 +217,10 @@ function isCodeLine(line: string, inFence: boolean): boolean {
 export function extractCommands(content: string): ExtractedCommand[] {
   const results: ExtractedCommand[] = []
   const seen = new Set<string>()
+  const lines = content.split('\n')
+  const fenced = fencedLines(lines)
 
-  content.split('\n').forEach((line, idx) => {
+  lines.forEach((line, idx) => {
     const insideCodeSpan = createCodeSpanTest(line)
     let changes: DirectoryChange[] | undefined
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
@@ -218,9 +243,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
         !viaRun &&
         // "the pnpm docs command" names a command, whatever the word.
         !afterArticle &&
-        PROSE_FOLLOWERS.has(command.toLowerCase()) &&
-        !insideCodeSpan(match.index) &&
-        !isCodeLine(line, false)
+        proseSubject(line, match.index, parsed, tokens, fenced.has(idx), insideCodeSpan)
       ) {
         continue
       }
@@ -337,9 +360,12 @@ function scopedToManager(line: string, pm: PackageManager): boolean {
  */
 export function extractPackageManagerInvocations(content: string): PackageManagerInvocation[] {
   const results: PackageManagerInvocation[] = []
+  const lines = content.split('\n')
+  const fenced = fencedLines(lines)
 
-  content.split('\n').forEach((line, idx) => {
+  lines.forEach((line, idx) => {
     const seen = new Set<PackageManager>()
+    let insideCodeSpan: ((index: number) => boolean) | undefined
     const scoped = new Map<PackageManager, boolean>()
     let examined = 0
     for (const match of line.matchAll(/(?<![\w@./-])(pnpm|npm|yarn|bun)(?=[ \t])/g)) {
@@ -362,6 +388,9 @@ export function extractPackageManagerInvocations(content: string): PackageManage
           !PROSE_WORDS.has(command.toLowerCase()) &&
           (pm !== 'npm' || NPM_SHORTHAND_SCRIPTS.has(command)))
       if (!commits) continue
+      insideCodeSpan ??= createCodeSpanTest(line)
+      const prose = proseSubject(line, match.index, parsed, tokens, fenced.has(idx), insideCodeSpan)
+      if (!viaRun && prose) continue
 
       const before = line.slice(Math.max(0, match.index - MAX_ALTERNATIVE_CONTEXT), match.index)
       if (ALTERNATIVE_BEFORE.test(before)) continue
@@ -447,6 +476,8 @@ export type MakeReference = ExtractedCommand & {
    * starts; undefined otherwise.
    */
   sessionDir?: string
+  /** Where on the line the command starts, which tells two equal commands on one line apart. */
+  column: number
 }
 
 // Words after "make" in prose: "make sure", "make it worthwhile".
@@ -462,6 +493,7 @@ const CHANGE_DIRECTORY = /(?:^|[\s`;&(|])cd\s+(?:--\s+)?["']?([\w.@-][\w.@/-]{0,
 const CODE_DIRECTORY = /`(\.?[\w@-][\w.@-]*(?:\/[\w.@-]+)*\/?)`/g
 const MAX_DIRS_PER_LINE = 8
 const OUTSIDE_DIRECTORY = /`\.\.\/[\w.@-]|(?:^|[\s`;&(|])cd\s+["']?\.\.\//
+const NAMES_SIBLING = /`\.\.\/[\w.@-]/
 
 function directoriesOn(line: string): string[] {
   const dirs = new Set<string>()
@@ -485,14 +517,66 @@ function codeDirectoriesOn(line: string): string[] {
   return dirs.filter((dir) => dir !== '' && dir !== '.')
 }
 
-type DirectoryChange = { index: number; dir: string }
+/** A `cd` on a line: where it starts, the directory, and where its effect ends. */
+type DirectoryChange = { index: number; dir: string; end: number }
 
-/** The first `cd` commands on a line, where each starts and the directory it names. */
+// What may follow a `(` that starts a subshell: a command word.
+const COMMAND_START = /[\w$./~]/
+
+/**
+ * For each position of `line`, where the innermost subshell around it ends:
+ * the index of the `)` that closes the `(` before it, or the line's length
+ * outside any subshell or in one left open. Only a `(` that a command
+ * follows, outside quotes, and inside a code span when the line has any,
+ * starts a subshell, so "(`cd ui`)" in prose and `echo "("` do not. One pass
+ * with a stack.
+ */
+function subshellEnds(line: string): (index: number) => number {
+  const closeOf = new Map<number, number>()
+  const open: number[] = []
+  const inCode = line.includes('`') ? createCodeSpanTest(line) : () => true
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i]
+    if (char === "'" || char === '"') {
+      const end = line.indexOf(char, i + 1)
+      if (end === -1) break
+      i = end
+    } else if (char === '(') {
+      let next = i + 1
+      while (line[next] === ' ' || line[next] === '\t') next++
+      // -1 marks a parenthesis that is not a subshell, so its `)` still pairs.
+      open.push(COMMAND_START.test(line[next] ?? '') && inCode(i) ? i : -1)
+    } else if (char === ')' && open.length > 0) {
+      const start = open.pop() ?? -1
+      if (start !== -1) closeOf.set(start, i)
+    }
+  }
+  const starts = [...closeOf.keys()].sort((a, b) => a - b)
+  return (index) => {
+    let end = line.length
+    // Subshells nest, so the innermost one around `index` is the last opened
+    // before it that closes after it.
+    for (const start of starts) {
+      if (start >= index) break
+      const close = closeOf.get(start) ?? line.length
+      if (close > index) end = close
+    }
+    return end
+  }
+}
+
+/**
+ * The first `cd` commands on a line, where each starts, the directory it
+ * names, and where it stops applying: a `cd` in a subshell (`(cd ui) && …`,
+ * `$(cd ui && pwd)`) only moves the commands inside it.
+ */
 function directoryChangesOn(line: string): DirectoryChange[] {
   const changes: DirectoryChange[] = []
+  let endOf: ((index: number) => number) | undefined
   for (const m of line.matchAll(CHANGE_DIRECTORY)) {
     if (changes.length >= MAX_DIRS_PER_LINE) break
-    changes.push({ index: m.index, dir: m[1] })
+    endOf ??= line.includes('(') ? subshellEnds(line) : () => line.length
+    changes.push({ index: m.index, dir: m[1], end: endOf(m.index + 1) })
   }
   return changes
 }
@@ -510,6 +594,7 @@ function changedDirectoryBefore(
   let dir: string | undefined
   for (const change of changes) {
     if (change.index >= index) break
+    if (change.end < index) continue
     dir = path.posix.normalize(path.posix.join(dir ?? '', change.dir)).replace(/\/+$/, '')
   }
   return dir === '.' ? '' : dir
@@ -585,11 +670,20 @@ export function extractMakeTargets(content: string): MakeReference[] {
       // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot
       // be checked; a command before the sibling is named still can.
       const outside = line.search(OUTSIDE_DIRECTORY)
+      const sibling = outside === -1 ? -1 : line.search(NAMES_SIBLING)
       const insideCodeSpan = createCodeSpanTest(line)
       let changes: DirectoryChange[] | undefined
-      for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
+      // The words of one command: they end at a shell operator, so a `make`
+      // after `&&` or `)` is a command of its own.
+      for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"&|;()<>]+){1,4})/g)) {
         if (!codeLine && !insideCodeSpan(match.index)) continue
-        if (outside !== -1 && outside < match.index) continue
+        if (outside !== -1 && outside < match.index) {
+          // `cd ui && … && cd ../api && make lint` stays in the repository.
+          changes ??= directoryChangesOn(line)
+          const to = changedDirectoryBefore(changes, match.index)
+          const escapes = to === undefined || to === '..' || to.startsWith('../')
+          if (escapes || (sibling !== -1 && sibling < match.index)) continue
+        }
         const tokens = match[1].trim().split(/\s+/)
         let i = 0
         while (i < tokens.length && tokens[i].startsWith('-')) {
@@ -604,7 +698,13 @@ export function extractMakeTargets(content: string): MakeReference[] {
         changes ??= directoryChangesOn(line)
         const changedTo = changedDirectoryBefore(changes, match.index)
         const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
-        const ref: MakeReference = { script: target, raw: match[0].trim(), line: idx + 1, dirs }
+        const ref: MakeReference = {
+          script: target,
+          raw: match[0].trim(),
+          line: idx + 1,
+          dirs,
+          column: match.index,
+        }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
         else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)
