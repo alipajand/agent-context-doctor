@@ -193,6 +193,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
 
   content.split('\n').forEach((line, idx) => {
     const insideCodeSpan = createCodeSpanTest(line)
+    let changes: DirectoryChange[] | undefined
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
       const pm = match[1] as PackageManager
       const after = line.slice(match.index + match[0].length)
@@ -227,7 +228,8 @@ export function extractCommands(content: string): ExtractedCommand[] {
       const key = `${command}:${idx + 1}`
       if (seen.has(key)) continue
       seen.add(key)
-      const dir = changedDirectoryBefore(line, match.index)
+      changes ??= directoryChangesOn(line)
+      const dir = changedDirectoryBefore(changes, match.index)
       results.push({
         script: command,
         raw: `${pm} ${tokens.join(' ')}`.trim(),
@@ -469,18 +471,32 @@ function codeDirectoriesOn(line: string): string[] {
   return dirs.filter((dir) => dir !== '' && dir !== '.')
 }
 
-/**
- * Where a command at `index` of `line` runs, from the `cd` commands before it
- * on the line, taken in order (`cd ui && make a && cd .. && make b` runs `b`
- * where the line starts): the directory, '' for where the line starts, or
- * undefined when the line has no `cd` before the command.
- */
-function changedDirectoryBefore(line: string, index: number): string | undefined {
-  let dir: string | undefined
-  let seen = 0
+type DirectoryChange = { index: number; dir: string }
+
+/** The first `cd` commands on a line, where each starts and the directory it names. */
+function directoryChangesOn(line: string): DirectoryChange[] {
+  const changes: DirectoryChange[] = []
   for (const m of line.matchAll(CHANGE_DIRECTORY)) {
-    if (m.index >= index || ++seen > MAX_DIRS_PER_LINE) break
-    dir = path.posix.normalize(path.posix.join(dir ?? '', m[1])).replace(/\/+$/, '')
+    if (changes.length >= MAX_DIRS_PER_LINE) break
+    changes.push({ index: m.index, dir: m[1] })
+  }
+  return changes
+}
+
+/**
+ * Where a command at `index` of a line runs, from the `cd` commands before it
+ * on the line (`directoryChangesOn`), taken in order (`cd ui && make a && cd
+ * .. && make b` runs `b` where the line starts): the directory, '' for where
+ * the line starts, or undefined when the line has no `cd` before the command.
+ */
+function changedDirectoryBefore(
+  changes: readonly DirectoryChange[],
+  index: number,
+): string | undefined {
+  let dir: string | undefined
+  for (const change of changes) {
+    if (change.index >= index) break
+    dir = path.posix.normalize(path.posix.join(dir ?? '', change.dir)).replace(/\/+$/, '')
   }
   return dir === '.' ? '' : dir
 }
@@ -556,6 +572,7 @@ export function extractMakeTargets(content: string): MakeReference[] {
       // be checked; a command before the sibling is named still can.
       const outside = line.search(OUTSIDE_DIRECTORY)
       const insideCodeSpan = createCodeSpanTest(line)
+      let changes: DirectoryChange[] | undefined
       for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
         if (!codeLine && !insideCodeSpan(match.index)) continue
         if (outside !== -1 && outside < match.index) continue
@@ -570,7 +587,8 @@ export function extractMakeTargets(content: string): MakeReference[] {
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         if (tokens.slice(0, i).some((t) => t === '-C' || t === '--directory')) continue
         // A `cd` later on the line does not move this command.
-        const changedTo = changedDirectoryBefore(line, match.index)
+        changes ??= directoryChangesOn(line)
+        const changedTo = changedDirectoryBefore(changes, match.index)
         const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
         const ref: MakeReference = { script: target, raw: match[0].trim(), line: idx + 1, dirs }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir

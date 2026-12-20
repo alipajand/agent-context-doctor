@@ -641,3 +641,15 @@ describe('command order and nested packages (#114)', () => {
     expect(await found()).toEqual([])
   })
 })
+
+describe('cd lookup cost (#115 review)', () => {
+  it('reads the cd commands of a line once, however many commands it holds', () => {
+    const scripts = Array.from({ length: 54_000 }, (_, i) => `npm run s${i}`).join(' ; ')
+    const makes = `\`\`\`sh\n${Array.from({ length: 64_000 }, (_, i) => `make t${i}`).join(' ; ')}\n\`\`\``
+    expect(scripts.length + makes.length).toBeGreaterThan(1_700_000)
+    const start = Date.now()
+    expect(extractCommands(scripts)).toHaveLength(54_000)
+    expect(extractMakeTargets(makes)).toHaveLength(32_000)
+    expect(Date.now() - start).toBeLessThan(5_000)
+  })
+})
