@@ -402,11 +402,33 @@ export function pluginHookCommands(content: string): { event: string; command: s
 /** Risky commands in a plugin's `hooks/hooks.json`, which run like hooks in settings. */
 export function checkPluginHooks(filePath: string, content: string): ContextIssue[] {
   const commands = pluginHookCommands(content) ?? []
-  const lineOf = createLineLookup(content.split('\n'))
+  const lines = content.split('\n')
+  const lineOf = createLineLookup(lines)
+  // JSON.parse keeps keys in document order, so the n-th declaration of a
+  // command is its n-th occurrence: two hooks that run the same command are
+  // each reported at their own line.
+  const occurrences = new Map<string, number[]>()
+  if (commands.length > 0) {
+    lines.forEach((text, idx) => {
+      for (const literal of quotedStrings(text)) {
+        const list = occurrences.get(literal)
+        if (list) list.push(idx + 1)
+        else occurrences.set(literal, [idx + 1])
+      }
+    })
+  }
+  const used = new Map<string, number>()
+  const declarationLine = (command: string): number | undefined => {
+    const literal = JSON.stringify(command)
+    const n = used.get(literal) ?? 0
+    used.set(literal, n + 1)
+    return occurrences.get(literal)?.[n] ?? lineOf(command)
+  }
   const issues: ContextIssue[] = []
   for (const { event, command } of commands) {
-    for (const risk of findShellRisks(command)) {
-      const line = lineOf(command)
+    const risks = findShellRisks(command)
+    const line = declarationLine(command)
+    for (const risk of risks) {
       issues.push({
         id: `agent-config-${filePath}-${issues.length}`,
         severity: risk.severity,
