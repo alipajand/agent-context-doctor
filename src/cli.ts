@@ -115,6 +115,14 @@ function resolveOutputOrExit(repoPath: string, output: string, allowOutside: boo
   }
 }
 
+// A reader that stops early (`acd audit --json | head`) closes the pipe. That is not an error:
+// writing stops and the exit code already set is kept, instead of an unhandled EPIPE stack trace.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') throw err
+  })
+}
+
 const program = new Command()
 
 program

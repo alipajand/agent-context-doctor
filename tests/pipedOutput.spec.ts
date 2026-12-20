@@ -4,7 +4,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-const TSX = path.resolve('node_modules/.bin/tsx')
+// tsx's own entry run by this Node.js, so the test needs no shell and also runs on Windows.
+const TSX_CLI = path.resolve('node_modules/tsx/dist/cli.mjs')
 const CLI_SRC = path.resolve('src/cli.ts')
 
 interface Run {
@@ -17,7 +18,9 @@ interface Run {
 // pipe fills and the CLI's writes become asynchronous, as with a slow `| consumer`.
 function runSlowReader(args: string[]): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(TSX, [CLI_SRC, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [TSX_CLI, CLI_SRC, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     const out: Buffer[] = []
     const err: Buffer[] = []
     child.stdout.pause()
@@ -77,6 +80,29 @@ describe('output to a pipe', () => {
     expect(run.stderr).toMatch(/is below --min-score 100/)
     expect(() => JSON.parse(run.stdout)).not.toThrow()
   }, 60_000)
+
+  for (const failOn of [[], ['--fail-on', 'low']]) {
+    it(`keeps exit code ${failOn.length ? 1 : 0} without a stack trace when the reader closes early`, async () => {
+      const run = await new Promise<Run>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          [TSX_CLI, CLI_SRC, 'audit', repo, '--format', 'json', ...failOn],
+          {
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        )
+        const err: Buffer[] = []
+        child.stdout.once('data', () => child.stdout.destroy())
+        child.stderr.on('data', (chunk: Buffer) => err.push(chunk))
+        child.on('error', reject)
+        child.on('close', (code) =>
+          resolve({ code, stdout: '', stderr: Buffer.concat(err).toString('utf-8') }),
+        )
+      })
+      expect(run.code).toBe(failOn.length ? 1 : 0)
+      expect(run.stderr).toBe('')
+    }, 60_000)
+  }
 
   it('keeps exit code 1 for a config error, with nothing on stdout', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-piped-cfg-'))
