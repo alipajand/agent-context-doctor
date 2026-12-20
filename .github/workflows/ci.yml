@@ -1,4 +1,5 @@
 name: CI
+# ci-kit validation
 
 # Planned with ci-kit (.github/ci-kit.json). "CI result" is the one check to require: it fails
 # unless every job ran as the plan required, so a job skipped by mistake can't pass.
