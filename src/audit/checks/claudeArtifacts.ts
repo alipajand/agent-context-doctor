@@ -63,13 +63,13 @@ export function injectedCommands(content: string): { command: string; line: numb
   const commands: { command: string; line: number }[] = []
   // A CRLF file leaves `\r` on each line, which the fence patterns reject.
   const lines = content.split(/\r?\n/)
-  let block: { start: number; body: string[] } | null = null
+  let block: { start: number; fence: string; body: string[] } | null = null
   let fence: string | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (block) {
-      if (/^\s*```\s*$/.test(line)) {
+      if (closesFence(line, block.fence)) {
         commands.push({ command: block.body.join('\n'), line: block.start })
         block = null
       } else {
@@ -77,22 +77,25 @@ export function injectedCommands(content: string): { command: string; line: numb
       }
       continue
     }
+    if (fence !== null) {
+      if (closesFence(line, fence)) fence = null
+      continue
+    }
     const opener = FENCE_OPENER.exec(line)
     if (opener) {
-      if (fence === null && opener[2].trim() === '!') {
-        block = { start: i + 1, body: [] }
-      } else if (fence === null) {
+      if (opener[2].trim() === '!') {
+        block = { start: i + 1, fence: opener[1], body: [] }
+      } else {
         fence = opener[1]
-      } else if (line.trim().startsWith(fence)) {
-        fence = null
       }
       continue
     }
-    if (fence !== null) continue
     for (const match of line.matchAll(/!`([^`\n]+)`/g)) {
       commands.push({ command: match[1], line: i + 1 })
     }
   }
+  // An unclosed block still runs to the end of the file, so its body is checked.
+  if (block) commands.push({ command: block.body.join('\n'), line: block.start })
   return commands
 }
 
@@ -269,6 +272,15 @@ function yamlScalar(text: string, flow: boolean): string | null {
 // lookahead does not backtrack), so a long run of backticks before a carriage
 // return is not rescanned.
 export const FENCE_OPENER = /^\s*(?=(```+|~~~+))\1(.*)$/
+
+// CommonMark: a fence closes only on a line of the same character, at least as
+// long as the opener, with nothing after it but white space.
+function closesFence(line: string, fence: string): boolean {
+  const trimmed = line.trim()
+  if (trimmed.length < fence.length) return false
+  for (const char of trimmed) if (char !== fence[0]) return false
+  return true
+}
 
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
 

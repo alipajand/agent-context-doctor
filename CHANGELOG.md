@@ -16,6 +16,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 ### Fixed
 
 - A command or skill file saved with CRLF line endings no longer hides its ```` ```! ```` blocks, so a download piped into a shell there is reported at high, as it is with LF endings.
+- A ```` ```! ```` or ```` ~~~! ```` block, and an ordinary code fence, close only on a bare fence line of the same character at least as long as the opener, as in CommonMark. A line such as ```` ```js ```` inside a fence no longer ends it, and an injected block that is never closed is checked to the end of the file instead of being skipped.
 
 ## [1.2.1] - 2026-12-19
 
