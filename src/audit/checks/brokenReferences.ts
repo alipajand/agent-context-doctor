@@ -27,8 +27,10 @@ const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
 // Path segments that stand for a name rather than being one: naming templates
 // (`NNNN-title.md`), illustrative names (`my-post/`, `ComponentName/`,
 // `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
-const TEMPLATE_SEGMENT =
-  /^(?:.*(?:N{3,}|X{3,}|YYYY).*|my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?)$/
+// The line-terminator check runs once up front, so `.*` is not tried at every
+// split of a long run of `N` before a carriage return.
+export const TEMPLATE_SEGMENT =
+  /^(?:(?=.*$).*?(?:NNN|XXX|YYYY)|my[-_].+$|(?:foo|bar|baz)$|Component(?:Name)?(?:\.\w+)?$)/
 // In an explicit link the author wrote a real target, so an upper-case name
 // such as `CI_CD/` is a directory there, not a variable.
 const VARIABLE_SEGMENT = /^[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]$/

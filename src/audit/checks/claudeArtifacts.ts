@@ -61,14 +61,15 @@ function unquote(value: string): string {
  */
 export function injectedCommands(content: string): { command: string; line: number }[] {
   const commands: { command: string; line: number }[] = []
-  const lines = content.split('\n')
-  let block: { start: number; body: string[] } | null = null
+  // A CRLF file leaves `\r` on each line, which the fence patterns reject.
+  const lines = content.split(/\r?\n/)
+  let block: { start: number; fence: string; body: string[] } | null = null
   let fence: string | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (block) {
-      if (/^\s*```\s*$/.test(line)) {
+      if (closesFence(line, block.fence)) {
         commands.push({ command: block.body.join('\n'), line: block.start })
         block = null
       } else {
@@ -76,22 +77,25 @@ export function injectedCommands(content: string): { command: string; line: numb
       }
       continue
     }
-    const opener = /^\s*(```+|~~~+)(.*)$/.exec(line)
+    if (fence !== null) {
+      if (closesFence(line, fence)) fence = null
+      continue
+    }
+    const opener = FENCE_OPENER.exec(line)
     if (opener) {
-      if (fence === null && opener[2].trim() === '!') {
-        block = { start: i + 1, body: [] }
-      } else if (fence === null) {
+      if (opener[2].trim() === '!') {
+        block = { start: i + 1, fence: opener[1], body: [] }
+      } else {
         fence = opener[1]
-      } else if (line.trim().startsWith(fence)) {
-        fence = null
       }
       continue
     }
-    if (fence !== null) continue
     for (const match of line.matchAll(/!`([^`\n]+)`/g)) {
       commands.push({ command: match[1], line: i + 1 })
     }
   }
+  // An unclosed block still runs to the end of the file, so its body is checked.
+  if (block) commands.push({ command: block.body.join('\n'), line: block.start })
   return commands
 }
 
@@ -261,7 +265,45 @@ function yamlScalar(text: string, flow: boolean): string | null {
   }
   if (!flow && /^[|>][-+]?\s*(?:#.*)?$/.test(text)) return null
   const plain = flow ? text.split(/[,}]/)[0] : text
-  return plain.replace(/(?:^|\s+)#.*$/, '').trim()
+  return withoutComment(plain).trim()
+}
+
+// A fence line: the fence and the text after it. The fence is matched once (a
+// lookahead does not backtrack), so a long run of backticks before a carriage
+// return is not rescanned.
+export const FENCE_OPENER = /^\s*(?=(```+|~~~+))\1(.*)$/
+
+// CommonMark: a fence closes only on a line of the same character, at least as
+// long as the opener, with nothing after it but white space.
+function closesFence(line: string, fence: string): boolean {
+  const trimmed = line.trim()
+  if (trimmed.length < fence.length) return false
+  for (const char of trimmed) if (char !== fence[0]) return false
+  return true
+}
+
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
+
+/**
+ * `text` without a trailing `# comment`, as
+ * `text.replace(/(?:^|\s+)#.*$/, '')` removes it: the first `#` that starts
+ * the text or follows white space, with no line terminator after it, and the
+ * white space before it. The expression rescans a long run of spaces, or of
+ * ` #` before a line terminator, from each start.
+ */
+export function withoutComment(text: string): string {
+  let last = -1
+  for (let i = text.length - 1; i >= 0 && last === -1; i--) {
+    if (LINE_TERMINATOR.test(text[i])) last = i
+  }
+  for (let hash = text.indexOf('#', last + 1); hash !== -1; hash = text.indexOf('#', hash + 1)) {
+    if (hash === 0) return ''
+    if (!/\s/.test(text[hash - 1])) continue
+    let start = hash - 1
+    while (start > 0 && /\s/.test(text[start - 1])) start--
+    return text.slice(0, start)
+  }
+  return text
 }
 
 /** The lines of a block scalar after the key on `lines[at]`, as YAML reads them. */

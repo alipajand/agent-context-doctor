@@ -1,0 +1,234 @@
+import { describe, it, expect } from 'vitest'
+import { allowRuleFindings, withoutTrailingWildcards } from '../src/audit/checks/claudeSettings.js'
+import {
+  extractMakeTargets,
+  extractPackageManagerInvocations,
+  withoutTrailingPunctuation,
+} from '../src/audit/checks/commandAlignment.js'
+import {
+  FENCE_OPENER,
+  frontmatterHooks,
+  injectedCommands,
+  withoutComment,
+} from '../src/audit/checks/claudeArtifacts.js'
+import { LIST_ITEM } from '../src/audit/checks/placeholderContent.js'
+import { TEMPLATE_SEGMENT } from '../src/audit/checks/brokenReferences.js'
+import { checkRiskyLanguage, pipedDownloads } from '../src/audit/checks/riskyLanguage.js'
+import { findShellRisks, homeRemovalOptions } from '../src/audit/checks/shellRisk.js'
+
+// Each rewrite is compared with the expression it replaced, kept only here:
+// those expressions take quadratic time or worse on hostile input.
+const OLD = {
+  wildcards: /(?::\*|\s*\*)+\s*$/,
+  punctuation: /[.,;:)!?]+$/,
+  comment: /(?:^|\s+)#.*$/,
+  fence: /^\s*(```+|~~~+)(.*)$/,
+  listItem: /^\s*(?:(?:and|or|nor)\s+)?(?:TODO|TBD|FIXME|XXX|HACK)?\s*$/i,
+  template: /^(?:.*(?:N{3,}|X{3,}|YYYY).*|my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?)$/,
+  pipe: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/gi,
+  rmHome: /\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?(?=\s|$)/,
+}
+
+// mulberry32: a small seeded generator, so a failure can be replayed.
+function random(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const CASES = 5_000
+const SPACES = [' ', '\t', '\n', '\r', ' ', ' ']
+
+function strings(seed: number, pieces: readonly string[], maxPieces = 16): string[] {
+  const next = random(seed)
+  return Array.from({ length: CASES }, () => {
+    let text = ''
+    const length = Math.floor(next() * maxPieces)
+    for (let i = 0; i < length; i++) text += pieces[Math.floor(next() * pieces.length)]
+    return text
+  })
+}
+
+describe('linear rewrites match the expressions they replace', () => {
+  it(`withoutTrailingWildcards on ${CASES} rules`, () => {
+    for (const text of strings(1, ['*', ':', ':*', 'a', 'x y', ...SPACES])) {
+      expect(withoutTrailingWildcards(text), JSON.stringify(text)).toBe(
+        text.replace(OLD.wildcards, ''),
+      )
+    }
+  })
+
+  it(`withoutTrailingPunctuation on ${CASES} tokens`, () => {
+    for (const text of strings(2, [...'.,;:)!?(a-', ' '])) {
+      expect(withoutTrailingPunctuation(text), JSON.stringify(text)).toBe(
+        text.replace(OLD.punctuation, ''),
+      )
+    }
+  })
+
+  it(`withoutComment on ${CASES} values`, () => {
+    for (const text of strings(3, ['#', ' #', 'a', '"', 'x#y', ...SPACES])) {
+      expect(withoutComment(text), JSON.stringify(text)).toBe(text.replace(OLD.comment, ''))
+    }
+  })
+
+  it(`FENCE_OPENER on ${CASES} lines`, () => {
+    for (const text of strings(4, ['`', '```', '~', '~~~', 'a', '!', ...SPACES])) {
+      expect(FENCE_OPENER.exec(text)?.slice(0, 3), JSON.stringify(text)).toEqual(
+        OLD.fence.exec(text)?.slice(0, 3),
+      )
+    }
+  })
+
+  it(`LIST_ITEM on ${CASES} list parts`, () => {
+    for (const text of strings(5, [
+      'and',
+      'OR',
+      'nor',
+      'TODO',
+      'tbd',
+      'Fixme',
+      'XXX',
+      'hack',
+      'a',
+      'n',
+      ...SPACES,
+    ])) {
+      expect(LIST_ITEM.test(text), JSON.stringify(text)).toBe(OLD.listItem.test(text))
+    }
+  })
+
+  it(`TEMPLATE_SEGMENT on ${CASES} path segments`, () => {
+    const pieces = [
+      'N',
+      'NN',
+      'X',
+      'Y',
+      'YYYY',
+      'my',
+      '-',
+      '_',
+      'foo',
+      'bar',
+      'baz',
+      'Component',
+      'Name',
+      '.vue',
+      '.',
+      'a',
+      ...SPACES,
+    ]
+    for (const text of strings(6, pieces, 8)) {
+      expect(TEMPLATE_SEGMENT.test(text), JSON.stringify(text)).toBe(OLD.template.test(text))
+    }
+  })
+
+  it(`pipedDownloads on ${CASES} lines`, () => {
+    const pieces = [
+      'curl',
+      'WGET',
+      'xcurl',
+      ' ',
+      '|',
+      '| ',
+      'sh',
+      'bash',
+      'zsh',
+      'sudo ',
+      'shx',
+      '-',
+      'a',
+      '\n',
+      '\t',
+    ]
+    for (const text of strings(7, pieces, 20)) {
+      const expected = [...text.matchAll(OLD.pipe)].map((m) => [m.index, m[0]])
+      expect(
+        [...pipedDownloads(text)].map((m) => [m.index, m[0]]),
+        JSON.stringify(text),
+      ).toEqual(expected)
+    }
+  })
+
+  it(`homeRemovalOptions on ${CASES} commands`, () => {
+    const pieces = [
+      'rm',
+      'xrm',
+      '-rm',
+      '/rm',
+      '-',
+      '-rf',
+      '--',
+      '-r',
+      '/',
+      '~',
+      '~/',
+      '$HOME',
+      '${HOME}/',
+      '*',
+      '"',
+      "'",
+      'a',
+      ';',
+      ...SPACES,
+    ]
+    for (const text of strings(8, pieces, 14)) {
+      expect(homeRemovalOptions(text), JSON.stringify(text)).toBe(
+        OLD.rmHome.exec(text)?.[1] ?? null,
+      )
+    }
+  })
+})
+
+// Each input is about 1 MiB, the read cap, shaped to make the replaced
+// expression backtrack: at 100,000 characters the old code took from 7 s to
+// over 2 minutes on each. The budget leaves room for a heavily loaded machine.
+const MIB = 1024 * 1024
+const run = (text: string, n = MIB) => text.repeat(Math.ceil(n / text.length))
+const frontmatter = (command: string) =>
+  [
+    '---',
+    'hooks:',
+    '  PreToolUse:',
+    '    - hooks:',
+    '        - type: command',
+    `          command: ${command}`,
+    '---',
+    '',
+  ].join('\n')
+
+describe('checks on hostile input stay linear', () => {
+  it.each<[string, () => unknown]>([
+    ['a Bash rule ending in many wildcards', () => allowRuleFindings(`Bash(echo ${run('*')}!)`)],
+    ['a Bash rule ending in spaced wildcards', () => allowRuleFindings(`Bash(echo${run(' *')}!)`)],
+    [
+      'a package manager token of punctuation',
+      () => extractPackageManagerInvocations(`Run \`pnpm ${run(',')}a\`.`),
+    ],
+    [
+      'a make target of punctuation',
+      () => extractMakeTargets(`\`\`\`\nmake ${run(',')}a\n\`\`\`\n`),
+    ],
+    ['a fence of backticks before a carriage return', () => injectedCommands(`${run('`')}\r\n`)],
+    [
+      'a hook command with a long run of spaces',
+      () => frontmatterHooks(frontmatter(`a${run(' ')}x`)),
+    ],
+    // The callers bound these inputs (a 120-character window, 512-character
+    // targets, lines without a line terminator), so they are timed directly.
+    ['a comment run before a line separator', () => withoutComment(`a${run(' #')}\u2028`)],
+    ['a list part of spaces', () => LIST_ITEM.test(`${run(' ')}!`)],
+    ['a template segment before a carriage return', () => TEMPLATE_SEGMENT.test(`${run('N')}\r`)],
+    ['a line of downloaders and no pipe', () => checkRiskyLanguage('AGENTS.md', run('curl '))],
+    ['rm options that each contain rm', () => findShellRisks(run('rm -'))],
+  ])('%s', (_name, check) => {
+    const started = performance.now()
+    check()
+    expect(performance.now() - started).toBeLessThan(5_000)
+  })
+})

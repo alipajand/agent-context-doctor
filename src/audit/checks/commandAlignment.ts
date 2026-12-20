@@ -150,17 +150,21 @@ function parseInvocation(tokens: string[]): ParsedCommand | null {
   return { command, commandIndex: i - 1, viaRun, workspaceScoped }
 }
 
+// `token` without the punctuation that ends it, as
+// `token.replace(/[.,;:)!?]+$/, '')` would remove it but without rescanning a
+// long run of punctuation from each of its characters.
+export function withoutTrailingPunctuation(token: string): string {
+  let end = token.length
+  while (end > 0 && '.,;:)!?'.includes(token[end - 1])) end--
+  return token.slice(0, end)
+}
+
 // Text after a package manager's name up to the next command boundary: another
 // package manager, a shell separator, or the end of an inline code span.
 function commandSegment(rest: string): string[] {
   const end = rest.search(/[`'"]|;|&&|\|\||\||\b(?:pnpm|npm|yarn|bun)\b/)
   const segment = end === -1 ? rest : rest.slice(0, end)
-  return segment
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 8)
-    .map((token) => token.replace(/[.,;:)!?]+$/, ''))
+  return segment.trim().split(/\s+/).filter(Boolean).slice(0, 8).map(withoutTrailingPunctuation)
 }
 
 // Offset in `rest` just past the token at `index`, as commandSegment returns
@@ -591,7 +595,7 @@ export function extractMakeTargets(content: string): MakeReference[] {
         while (i < tokens.length && tokens[i].startsWith('-')) {
           i += ['-C', '-f', '--directory', '--file'].includes(tokens[i]) ? 2 : 1
         }
-        const target = tokens[i]?.replace(/[.,;:!?)]+$/, '')
+        const target = tokens[i] === undefined ? undefined : withoutTrailingPunctuation(tokens[i])
         if (!target || target.includes('=') || !TOKEN.test(target)) continue
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue

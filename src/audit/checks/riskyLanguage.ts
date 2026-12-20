@@ -13,8 +13,14 @@ import {
   skipsUnavailableDependency,
 } from '../skipValidation.js'
 
-type RiskyPattern = {
-  pattern: RegExp
+/** Where a phrase starts on a line, and its text. */
+type LineMatch = { index: number; 0: string }
+
+type RiskyPattern = (
+  | { pattern: RegExp }
+  /** For a phrase a regular expression cannot find in linear time. */
+  | { matches: (line: string) => Iterable<LineMatch> }
+) & {
   label: string
   /** Only reported when the line also passes this test. */
   when?: (line: string) => boolean
@@ -22,6 +28,34 @@ type RiskyPattern = {
 }
 
 const SKIP_TESTS_LABEL = 'skip tests'
+
+const DOWNLOADER = /\b(?:curl|wget)\b/gi
+const PIPE_TO_SHELL = /\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/iy
+
+/**
+ * `curl` or `wget` piped into a shell, matched as
+ * `/\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/gi` matches it. That
+ * expression reads from every `curl` to the next pipe, which is quadratic on a
+ * line of many; every downloader before one pipe gets the same answer, so
+ * each stretch between pipes is read once.
+ */
+export function* pipedDownloads(line: string): Generator<LineMatch> {
+  const downloader = new RegExp(DOWNLOADER)
+  const tail = new RegExp(PIPE_TO_SHELL)
+  for (let m = downloader.exec(line); m; m = downloader.exec(line)) {
+    let stop = m.index + m[0].length
+    while (stop < line.length && line[stop] !== '|' && line[stop] !== '\n') stop++
+    tail.lastIndex = stop
+    const piped = tail.exec(line)
+    if (piped) {
+      const end = stop + piped[0].length
+      yield { index: m.index, 0: line.slice(m.index, end) }
+      downloader.lastIndex = end
+    } else {
+      downloader.lastIndex = stop
+    }
+  }
+}
 
 // "YOLO mode" names an agent's no-confirmation mode, but tools also use it for
 // unrelated toggles ("skips section-by-section confirmation"). It is only high
@@ -83,10 +117,7 @@ const MEDIUM_RISK_PATTERNS: RiskyPattern[] = [
     message:
       'Risky instruction: mentions "YOLO mode"; check that it does not skip agent permission prompts',
   },
-  {
-    pattern: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/i,
-    label: 'pipe a remote script to the shell',
-  },
+  { matches: pipedDownloads, label: 'pipe a remote script to the shell' },
   { pattern: /chmod\s+(?:-R\s+)?777\b/i, label: 'chmod 777' },
   {
     pattern: /\b(?:add|use)\s+(?:an?\s+)?(?:@ts-ignore|@ts-nocheck|eslint-disable)/i,
@@ -173,7 +204,7 @@ function findRisky(
   }
 
   const scoped = new Map<number, (index: number) => boolean>()
-  const permits = (line: string, idx: number, m: RegExpExecArray, label: string): boolean => {
+  const permits = (line: string, idx: number, m: LineMatch, label: string): boolean => {
     if (prohibited.has(idx)) return false
     if (
       SETTING_DOC.test(line) &&
@@ -202,12 +233,16 @@ function findRisky(
     return !scopedAt(m.index)
   }
 
-  for (const { pattern, label, when, message } of patterns) {
-    const global = new RegExp(pattern.source, `${pattern.flags}g`)
+  for (const entry of patterns) {
+    const { label, when, message } = entry
+    const pattern = 'pattern' in entry ? entry.pattern : null
+    const global = pattern && new RegExp(pattern.source, `${pattern.flags}g`)
+    const matchesOf = (line: string): Iterable<LineMatch> =>
+      global ? line.matchAll(global) : 'matches' in entry ? entry.matches(line) : []
     lines.forEach((line, idx) => {
       // Read the whole line once, not once per match.
-      if (when && pattern.test(line) && !when(line)) return
-      for (const m of line.matchAll(global)) {
+      if (when && (pattern ? pattern.test(line) : true) && !when(line)) return
+      for (const m of matchesOf(line)) {
         if (permits(line, idx, m, label)) {
           report(idx, label, message)
           break
