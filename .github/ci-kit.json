@@ -11,7 +11,10 @@
         "package.json",
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
-        "tsconfig.json"
+        "tsconfig.json",
+        "README.md",
+        "LICENSE",
+        "SECURITY.md"
       ]
     }
   },
@@ -34,9 +37,6 @@
     "docs/**",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
-    "README.md",
-    "SECURITY.md",
-    "LICENSE",
     ".env.example",
     ".gitignore",
     ".vscode/**",
