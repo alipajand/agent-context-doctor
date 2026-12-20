@@ -140,3 +140,5 @@ These rules keep detection where a narrower reading would hide a stale path, at 
 - `broken-references` reads the `.gitignore` files of the root and of the directories above an instruction file; `.git/info/exclude` and global excludes are not consulted. Delegation follows references to context files and `@imports`, not plain Markdown links to other documentation.
 - `broken-references` still reports some paths that exist only at run time, live in another repository or a dependency, or are written as prose, and `risky-language` reports prohibitions written as more than a bare action, so large repositories, and repositories with nested projects, can score lower than they should. Read the individual findings before gating on the score. [#103](https://github.com/alipajand/agent-context-doctor/issues/103) tracks these cases.
 - It checks how instructions are *written*, not whether an agent will follow them or whether the resulting code is correct. Human review still matters.
+
+ci-kit validation.
