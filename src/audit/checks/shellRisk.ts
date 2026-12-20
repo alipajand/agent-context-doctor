@@ -614,6 +614,22 @@ function isStdinShell({ program }: Stage): boolean {
 }
 
 /**
+ * What a stage feeds a shell reading stdin through process substitution or a
+ * here string (`sudo -s < <(curl URL)`, `su <<< "$X"`), or null. The pattern
+ * checks find these by the shell's name; this also finds a shell that a
+ * wrapper starts (`sudo -s`, `doas -s`, `su`, `chroot /`).
+ */
+function fedToShell({ text, words, program }: Stage): string | null {
+  for (let j = 1; j < program.length; j++) {
+    const word = program[j]
+    if (!(word === '<' && program[j + 1]?.startsWith('<(')) && !word.startsWith('<<<')) continue
+    if (!isStdinShell({ text, words, program: program.slice(0, j) })) return null
+    return program.slice(j).join(' ')
+  }
+  return null
+}
+
+/**
  * For an `xargs` stage that runs a shell, the words of the script it gives
  * `sh -c` (empty when the input is the script); otherwise null. A shell with
  * no script and no `-c` (`xargs sh`) takes its options and script from the
@@ -900,6 +916,8 @@ function addShellRisks(command: string, labels: Set<string>): void {
       if (stdinShellLater && !LITERAL_PRINT.test(stage) && !DOWNLOADER.test(stage)) {
         labels.add(RUNS_PRINTED)
       }
+      const fed = fedToShell(stages[i])
+      if (fed !== null) labels.add(DOWNLOADER.test(fed) ? REMOTE_SCRIPT : RUNS_PRINTED)
       stdinShellLater ||= isStdinShell(stages[i]) || xargsRunsInput(stages[i])
       shellLater ||= isShellStage(stages[i]) || xargsShellScript(stages[i]) !== null
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
