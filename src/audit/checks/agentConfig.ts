@@ -4,6 +4,7 @@ import {
   checkSecrets,
   hasPrivateKeyHeader,
   MAX_VALUES_PER_LINE,
+  maskLine,
   maskWholeLine,
   secretValuesOn,
 } from './secrets.js'
@@ -113,6 +114,39 @@ function credentialFindings(where: string, entries: Record<string, unknown> | nu
       secret: true,
     })
   }
+  return findings
+}
+
+// A flag whose value is a credential: `--api-key`, `--github-token`. A name
+// that goes on (`--token-file`, `--password-stdin`) says where the credential
+// is read from instead.
+const CREDENTIAL_FLAG =
+  /^--?(?:[\w-]*[-_])?(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|auth[-_]?token|private[-_]?key)$/i
+
+// A path or another flag after a credential flag is not the credential.
+function isArgumentCredential(value: string): boolean {
+  return !/^[-./~]/.test(value) && isLiteralCredential(value)
+}
+
+function argumentCredentialFindings(where: string, args: unknown): Finding[] {
+  if (!Array.isArray(args)) return []
+  const findings: Finding[] = []
+  args.forEach((arg, i) => {
+    if (typeof arg !== 'string') return
+    const equals = arg.indexOf('=')
+    const flag = equals === -1 ? arg : arg.slice(0, equals)
+    if (flag.length > 64 || !CREDENTIAL_FLAG.test(flag)) return
+    const value: unknown = equals === -1 ? args[i + 1] : arg.slice(equals + 1)
+    if (typeof value !== 'string' || !isArgumentCredential(value)) return
+    findings.push({
+      severity: 'high',
+      message: `${where} hardcodes a credential in "${flag}"`,
+      recommendation:
+        'Pass the credential through an environment variable (for example "${env:API_KEY}") instead of a command-line argument, and rotate the exposed value.',
+      needle: value,
+      secret: true,
+    })
+  })
   return findings
 }
 
@@ -323,6 +357,7 @@ function mcpServerFindings(name: string, server: Record<string, unknown>): Findi
   const findings: Finding[] = [
     ...credentialFindings(`MCP server "${name}"`, asRecord(server.env)),
     ...credentialFindings(`MCP server "${name}"`, asRecord(server.headers)),
+    ...argumentCredentialFindings(`MCP server "${name}"`, server.args),
   ]
   const command =
     typeof server.command === 'string' ? (server.command.split(/[\\/]/).pop() ?? '') : ''
@@ -607,6 +642,16 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
     ]),
   ]
   const masksFor = createMaskLookup(credentials)
+  // Credentials this check reports itself, under their key or flag, so the
+  // secrets patterns do not report them again as a bare assignment.
+  const reportedHere = new Set([
+    ...findings.flatMap((finding) =>
+      finding.secret === true && finding.needle
+        ? [finding.needle, withoutAuthScheme(finding.needle)]
+        : [],
+    ),
+    ...members.filter(isConfiguredCredential).map((member) => withoutAuthScheme(member.value)),
+  ])
   // Built once per line: many findings can quote the same long line.
   const evidenceByLine = new Map<number, string>()
   const evidenceAt = (line: number): string => {
@@ -619,7 +664,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
     return evidence
   }
 
-  const secretIssues = checkSecrets(filePath, decoded).map((issue) =>
+  const secretIssues = checkSecrets(filePath, decoded, reportedHere).map((issue) =>
     asConfigSecretIssue({
       ...issue,
       ...(issue.line !== undefined &&
@@ -637,7 +682,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
   const countedOnLine = (line: number, needle: string): boolean => {
     let detected = detectedByLine.get(line)
     if (!detected) {
-      detected = secretValuesOn(decodedLines[line - 1] ?? '')
+      detected = secretValuesOn(decodedLines[line - 1] ?? '', reportedHere)
       detectedByLine.set(line, detected)
     }
     const text = decodedLines[line - 1] ?? ''
@@ -665,7 +710,12 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
       category: 'agent-config',
       file: filePath,
       ...(line ? { line, evidence: evidenceAt(line) } : {}),
-      message: finding.message,
+      // A message can quote an argument, such as the package it runs, that
+      // is a credential passed in an unusual position.
+      message:
+        credentials.length === 0
+          ? finding.message
+          : maskLine(finding.message, masksFor(finding.message)),
       recommendation: finding.recommendation,
     })
   })

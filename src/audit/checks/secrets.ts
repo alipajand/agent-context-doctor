@@ -19,6 +19,13 @@ type SecretPattern = {
    * of its characters stay visible, even when it starts like a token.
    */
   generic?: boolean
+  /**
+   * Whether 1.3.1 reported this match. A match it did not report is left to
+   * the token pattern when its value starts with a token format, and to the
+   * caller when the caller reports the value itself, so every finding 1.3.1
+   * made keeps the message that earlier baselines recorded.
+   */
+  reportedBefore?: (match: RegExpMatchArray, line: string) => boolean
 }
 
 // Generic assignments only count when the value looks like a credential:
@@ -26,6 +33,19 @@ type SecretPattern = {
 function looksLikeCredential(value: string): boolean {
   return /[A-Za-z]/.test(value) && /\d/.test(value) && !/[()[\]]/.test(value)
 }
+
+// Names that hold a credential. A name can close a longer one joined by an
+// underscore (DB_PASSWORD, GITHUB_TOKEN), but not open one: `token_file` and
+// `password-stdin` name where a credential is read from.
+const CREDENTIAL_NAME =
+  'password|passwd|secret|token|api[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key'
+
+// The names, and the form, that the assignment pattern matched before #135.
+const NAME_REPORTED_BEFORE =
+  /^(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)$/i
+
+// A flag's value never starts like a path, another flag, or a variable.
+const ARGUMENT_VALUE = '[^\\s"\'`,;./~$-][^\\s"\'`,;]{7,}'
 
 // Well-known credential formats. All are anchored on distinctive prefixes so
 // ordinary prose does not match.
@@ -55,12 +75,34 @@ const SECRET_PATTERNS: SecretPattern[] = [
   },
   {
     label: 'credential assignment',
-    pattern:
-      /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b\s*[:=]\s*["']?([^\s"'`,;]{8,})/gi,
+    // `name=value`, `name: value`, and a quoted JSON or YAML key.
+    pattern: new RegExp(
+      `(?:\\b|(?<=_))(${CREDENTIAL_NAME})\\b(["']?)\\s*[:=]\\s*["']?([^\\s"'\`,;]{8,})`,
+      'gi',
+    ),
+    severity: 'medium',
+    group: 3,
+    looksReal: looksLikeCredential,
+    generic: true,
+    reportedBefore: (match, line) =>
+      NAME_REPORTED_BEFORE.test(match[1] ?? '') &&
+      match[2] === '' &&
+      line[(match.index ?? 0) - 1] !== '_',
+  },
+  {
+    label: 'credential argument',
+    // `--api-key value`, and `"--api-key", "value"` in a JSON array. Each
+    // segment of the flag ends at a dash or underscore, so the segments split
+    // only one way and a long flag is read once.
+    pattern: new RegExp(
+      `(?:^|(?<=[\\s"'\`(\\[]))--?(?:[A-Za-z0-9]+[-_])*(?:${CREDENTIAL_NAME})(?:\\s+["']?|["']\\s*,\\s*["'])(${ARGUMENT_VALUE})`,
+      'gi',
+    ),
     severity: 'medium',
     group: 1,
     looksReal: looksLikeCredential,
     generic: true,
+    reportedBefore: () => false,
   },
 ]
 
@@ -104,7 +146,10 @@ function maskWord(word: string): string {
 
 type LineScan = { redacted: string; labels: string[]; severity: Severity | null; matches: number }
 type LineSecrets = {
+  /** Every value to mask. */
   values: Set<string>
+  /** The values the line's finding counts. */
+  reported: Set<string>
   /** Values a token format matched; they keep their fixed prefix. */
   tokens: Set<string>
   /** Where each private key header ends; what follows it is key material. */
@@ -135,9 +180,10 @@ export function maskEveryWord(line: string): string {
   return line.replace(/\S{8,}/g, maskWord)
 }
 
-function findSecrets(line: string): LineSecrets {
+function findSecrets(line: string, reportedElsewhere?: ReadonlySet<string>): LineSecrets {
   const values = new Set<string>()
   const tokens = new Set<string>()
+  const reported = new Set<string>()
   const headerEnds: number[] = []
   let matches = 0
   const labels: string[] = []
@@ -151,20 +197,25 @@ function findSecrets(line: string): LineSecrets {
     looksReal,
     shown = false,
     generic = false,
+    reportedBefore,
   } of SECRET_PATTERNS) {
     for (const match of line.matchAll(pattern)) {
       const value = match[group]
       if (!value || PLACEHOLDER.test(value)) continue
       if (looksReal && !looksReal(value)) continue
+      const isNew = reportedBefore !== undefined && !reportedBefore(match, line)
+      if (isNew && TOKEN_AT_START.test(value)) continue
+      if (!shown) values.add(value)
+      if (isNew && reportedElsewhere?.has(value)) continue
       matches++
       if (shown) headerEnds.push(match.index + match[0].length)
-      else values.add(value)
+      else reported.add(value)
       if (!shown && !generic) tokens.add(value)
       if (!labels.includes(label)) labels.push(label)
       if (severity !== 'high') severity = patternSeverity
     }
   }
-  return { values, tokens, headerEnds, matches, labels, severity }
+  return { values, tokens, reported, headerEnds, matches, labels, severity }
 }
 
 const PRIVATE_KEY_HEADER = new RegExp(
@@ -178,9 +229,16 @@ export function hasPrivateKeyHeader(text: string): boolean {
   return PRIVATE_KEY_HEADER.test(text)
 }
 
-/** The credentials the patterns find on `line`, however many there are. */
-export function secretValuesOn(line: string): ReadonlySet<string> {
-  return findSecrets(line).values
+/**
+ * The credentials the patterns report on `line`, however many there are,
+ * leaving out a name's or flag's value in `reportedElsewhere` as
+ * `checkSecrets` does.
+ */
+export function secretValuesOn(
+  line: string,
+  reportedElsewhere?: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return findSecrets(line, reportedElsewhere).reported
 }
 
 type Span = { start: number; end: number; token: boolean }
@@ -264,8 +322,8 @@ export function maskWholeLine(line: string): string {
   return maskWord(line)
 }
 
-function scanLine(line: string): LineScan {
-  const found = findSecrets(line)
+function scanLine(line: string, reportedElsewhere?: ReadonlySet<string>): LineScan {
+  const found = findSecrets(line, reportedElsewhere)
   return {
     redacted: maskFound(line, found, []),
     labels: found.labels,
@@ -286,11 +344,21 @@ export function redactSecrets(text: string): string {
     .join('\n')
 }
 
-export function checkSecrets(filePath: string, content: string): ContextIssue[] {
+/**
+ * `reportedElsewhere` lists credentials that the caller reports itself, such
+ * as configured credentials in agent configuration. A name's or flag's value
+ * in it is masked but not reported again, unless 1.3.1 reported it; token
+ * formats are always reported.
+ */
+export function checkSecrets(
+  filePath: string,
+  content: string,
+  reportedElsewhere?: ReadonlySet<string>,
+): ContextIssue[] {
   const issues: ContextIssue[] = []
 
   content.split('\n').forEach((line, idx) => {
-    const { redacted: redactedLine, labels, severity, matches } = scanLine(line)
+    const { redacted: redactedLine, labels, severity, matches } = scanLine(line, reportedElsewhere)
     if (severity === null) return
     // Every match counts, repeats included, so the number reveals neither a
     // value nor whether two are equal. It tells apart a line that gains a

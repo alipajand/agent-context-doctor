@@ -9,6 +9,7 @@ import {
   BaselineError,
   BaselineFingerprints,
   fingerprintIssue,
+  isCredentialFinding,
   loadBaseline,
 } from '../src/audit/baseline.js'
 import { checkAgentConfig } from '../src/audit/checks/agentConfig.js'
@@ -866,5 +867,89 @@ describe('agent configuration that hides credentials from a plain text search', 
     const config = result.issues.filter((i) => i.file === '.mcp.json')
     expect(config.map((i) => i.message)).not.toContain('Agent configuration file is not valid JSON')
     expect(config.find((i) => i.message.includes('without a pinned version'))?.line).toBe(3)
+  })
+})
+
+describe('credentials under bare names and in arguments (#135, #127)', () => {
+  const argsConfig = (servers: Record<string, string[]>): string =>
+    `${JSON.stringify(
+      {
+        mcpServers: Object.fromEntries(
+          Object.entries(servers).map(([name, args]) => [name, { command: 'npx', args }]),
+        ),
+      },
+      null,
+      2,
+    )}\n`
+  const files = (values: string[]): Record<string, string> => ({
+    ...agents(
+      `TODO token=${values[0]}`,
+      `export API_TOKEN="${values[1]}"`,
+      `Start it with \`serve --api-key ${values[2]}\`.`,
+    ),
+    '.mcp.json': argsConfig({
+      a: ['a-mcp@1.0.0', '--api-key', values[3]],
+      b: ['b-mcp@1.0.0', `--token=${values[4]}`],
+    }),
+  })
+  const values = (seed: number, length: number): string[] =>
+    Array.from({ length: 5 }, (_, i) => 'q7' + fakeBody(seed * 10 + i, length))
+
+  it('are credential findings whose fingerprints do not depend on the value', async () => {
+    const audit = async (vals: string[]): Promise<string> => {
+      await writeFiles(repo, files(vals))
+      const result = await auditRepo(repo)
+      expect(result.issues.filter(isCredential)).toHaveLength(5)
+      for (const issue of result.issues.filter(isCredential)) {
+        expect(isCredentialFinding(issue)).toBe(true)
+      }
+      return JSON.stringify(
+        result.issues.map(({ id, message, evidence, fingerprint }) => [
+          id,
+          message,
+          evidence,
+          fingerprint,
+        ]),
+      )
+    }
+    expect(await audit(values(2, 30))).toBe(await audit(values(1, 10)))
+  })
+
+  it('are new when added after baselined ones', async () => {
+    await writeFiles(repo, files(values(1, 12)))
+    await writeBaseline()
+    const more = files(values(1, 12))
+    more['AGENTS.md'] = more['AGENTS.md'].replace(
+      '# Agents\n',
+      `# Agents\n\ntoken: ${'q7' + fakeBody(77, 12)}\n`,
+    )
+    // A server added before the others leaves their lines as they were.
+    more['.mcp.json'] = more['.mcp.json'].replace(
+      '"mcpServers": {\n',
+      `"mcpServers": {\n    "c": { "command": "npx", "args": ["c-mcp@1.0.0", "--password", "${'q7' + fakeBody(78, 12)}"] },\n`,
+    )
+    await writeFiles(repo, more)
+    const result = await auditAgainstBaseline()
+    const fresh = result.issues.filter((i) => isCredential(i) && !i.inBaseline)
+    expect(fresh.map((i) => i.file).sort()).toEqual(['.mcp.json', 'AGENTS.md'])
+  })
+
+  it('never reach JSON, SARIF, Markdown, annotations, or baselines', async () => {
+    const vals = values(3, 14)
+    await writeFiles(repo, files(vals))
+    await writeBaseline()
+    const result = await auditAgainstBaseline()
+    const outputs = [
+      await fs.readFile(baselineFile, 'utf-8'),
+      toJsonReport(result),
+      toSarifReport(result, repo),
+      toMarkdownReport(result),
+      toGithubAnnotations(result, repo),
+    ]
+    for (const value of vals) {
+      for (let i = 0; i + 5 <= value.length; i++) {
+        for (const output of outputs) expect(output).not.toContain(value.slice(i, i + 5))
+      }
+    }
   })
 })

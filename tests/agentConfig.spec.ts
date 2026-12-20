@@ -412,3 +412,93 @@ describe('checkPluginHooks lines (#115 review)', () => {
     ])
   })
 })
+
+describe('checkAgentConfig — credentials in MCP server arguments (#127)', () => {
+  // Matches no token format, so only the flag before it marks it as a credential.
+  const credential = 'Zq81mm' + 'PLxk2a'
+  const pretty = (args: unknown[]) =>
+    json({ mcpServers: { svc: { command: 'npx', args: ['svc-mcp@1.0.0', ...args] } } })
+  const oneLine = (args: unknown[]) =>
+    `{"mcpServers": {"svc": {"command": "npx", "args": ${JSON.stringify(['svc-mcp@1.0.0', ...args])}}}}`
+  const isCredential = (i: { id: string; message: string }) =>
+    i.id.startsWith('agent-config-secret-') || i.message.includes(' hardcodes a credential in "')
+
+  it.each([
+    [['--api-key', credential], '--api-key'],
+    [['--token', credential], '--token'],
+    [['--password', credential], '--password'],
+    [['--client-secret', credential], '--client-secret'],
+    [['--github_token', credential], '--github_token'],
+    [[`--token=${credential}`], '--token'],
+    [['-token', credential], '-token'],
+  ])('reports and masks %j', (args, flag) => {
+    for (const content of [pretty(args), oneLine(args)]) {
+      const issues = checkAgentConfig('.mcp.json', content)
+      expect(issues.filter(isCredential)).toEqual([
+        expect.objectContaining({
+          severity: 'high',
+          category: 'agent-config',
+          message: `MCP server "svc" hardcodes a credential in "${flag}"`,
+        }),
+      ])
+      expect(JSON.stringify(issues)).not.toContain(credential)
+    }
+  })
+
+  it('keeps reporting `--api-key=` as the assignment 1.3.1 reported', () => {
+    for (const content of [
+      pretty([`--api-key=${credential}`]),
+      oneLine([`--api-key=${credential}`]),
+    ]) {
+      const issues = checkAgentConfig('.mcp.json', content)
+      expect(issues.filter(isCredential).map((i) => [i.severity, i.message])).toEqual([
+        ['medium', 'Possible credential assignment in agent configuration'],
+      ])
+      expect(JSON.stringify(issues)).not.toContain(credential)
+    }
+  })
+
+  it.each([
+    [['--token-file', '/run/secrets/token']],
+    [['--api-key', '$API_KEY']],
+    [['--api-key', '${API_KEY}']],
+    [['--api-key', '${env:API_KEY}']],
+    [['--api-key=${API_KEY}']],
+    [['--password-stdin']],
+    [['--token', '<your-token>']],
+    [['--token', 'your-token-here']],
+    [['--api-key', 'changeme-please1']],
+    [['--max-tokens', '4096']],
+    [['--secret', './secret.txt']],
+    [['--secret', '/etc/svc/secret.key']],
+    [['--token', '--verbose']],
+    [['--token']],
+    [['--token', 42]],
+  ])('does not report %j', (args) => {
+    for (const content of [pretty(args), oneLine(args)]) {
+      expect(checkAgentConfig('.mcp.json', content).filter(isCredential)).toEqual([])
+    }
+  })
+
+  it('masks the credential in every finding of the file', () => {
+    // Unpinned and on one line, so the unpinned-package finding quotes the
+    // line that holds the credential.
+    const content = `{"mcpServers": {"svc": {"command": "npx", "args": ["svc-mcp", "--api-key", "${credential}"]}, "other": {"command": "npx", "args": ["--token", "${credential}", "other-mcp"]}}}`
+    const issues = checkAgentConfig('.mcp.json', content)
+    expect(issues.some((i) => i.message.includes('without a pinned version'))).toBe(true)
+    expect(issues.filter(isCredential)).toHaveLength(2)
+    expect(JSON.stringify(issues)).not.toContain(credential)
+  })
+
+  it('keeps a configured credential under a credential-named key as its own finding', () => {
+    const issues = checkAgentConfig(
+      '.mcp.json',
+      json({
+        mcpServers: { svc: { command: 'node', args: ['s.js'], env: { API_TOKEN: credential } } },
+      }),
+    )
+    expect(issues.filter(isCredential).map((i) => [i.severity, i.message])).toEqual([
+      ['high', 'MCP server "svc" hardcodes a credential in "API_TOKEN"'],
+    ])
+  })
+})

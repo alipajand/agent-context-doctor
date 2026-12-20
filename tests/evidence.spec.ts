@@ -94,3 +94,16 @@ describe('getLineEvidence — repeated and long input', () => {
     expect(getLineEvidence(`{"a":"${values.join('","')}"}`, 1, values)).toBe('************')
   })
 })
+
+describe('getLineEvidence with credentials under bare names (#135)', () => {
+  const credential = 'abc' + 'ABC123456'
+
+  it('masks the value wherever a check quotes the line', async () => {
+    const { checkPlaceholderContent } = await import('../src/audit/checks/placeholderContent.js')
+    const content = `# Agents\n\nTODO token=${credential}\n`
+    expect(getLineEvidence(content, 3)).toBe('TODO token=************')
+    const [issue] = checkPlaceholderContent('AGENTS.md', content)
+    expect(issue.evidence).toBe('TODO token=************')
+    expect(issue.message).toBe('Placeholder content detected: "TODO token=************"')
+  })
+})
