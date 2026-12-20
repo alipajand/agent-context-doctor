@@ -728,3 +728,101 @@ describe('match counts', () => {
     expect(await audit(githubToken(1))).toBe(await audit(githubToken(2)))
   })
 })
+
+describe('agent configuration that hides credentials from a plain text search', () => {
+  const literal = 'Pq' + fakeBody(31, 10) + '7z'
+  const token = githubToken(32)
+  const server = (env: string, args = '"pkg"'): string =>
+    `{"mcpServers":{"a":{"command":"npx","args":[${args}],"env":{${env}}}}}\n`
+  const hex = (char: string): string => char.charCodeAt(0).toString(16).padStart(4, '0')
+
+  async function outputsFor(mcp: string): Promise<{ texts: string[]; result: AuditResult }> {
+    await writeFiles(repo, { '.mcp.json': mcp })
+    await writeBaseline()
+    const result = await auditAgainstBaseline()
+    const texts = [
+      await fs.readFile(baselineFile, 'utf-8'),
+      toJsonReport(result),
+      toSarifReport(result, repo),
+      toMarkdownReport(result),
+      toGithubAnnotations(result, repo),
+    ]
+    return { texts, result }
+  }
+
+  function expectHidden(texts: string[], ...secrets: string[]): void {
+    for (const secret of secrets) {
+      for (let i = 0; i + 5 <= secret.length; i++) {
+        for (const text of texts) expect(text).not.toContain(secret.slice(i, i + 5))
+      }
+    }
+  }
+
+  it.each([
+    [
+      'a \\u escape in a generic value',
+      `"API_KEY":"${literal.slice(0, 4)}\\u${hex(literal[4])}${literal.slice(5)}"`,
+    ],
+    [
+      'an escaped slash in a generic value',
+      `"API_KEY":"${literal.slice(0, 4)}\\/${literal.slice(4)}"`,
+    ],
+    [
+      'mixed escapes in a generic value',
+      `"API_KEY":"\\u${hex(literal[0])}${literal.slice(1, 6)}\\/${literal.slice(6, 9)}\\u${hex(literal[9])}${literal.slice(10)}"`,
+    ],
+  ])('masks and reports %s', async (_label, env) => {
+    const { texts, result } = await outputsFor(server(env))
+    expectHidden(texts, literal, literal.slice(5), literal.slice(10))
+    expect(result.issues.filter(isCredential).length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['in env', server(`"GITHUB_TOKEN":"gh\\u0070_${token.slice(4)}"`)],
+    ['in args', server('"X":"y"', `"pkg","--token","ghp\\u005f${token.slice(4)}"`)],
+  ])('masks and reports an escaped token %s', async (_label, mcp) => {
+    const { texts, result } = await outputsFor(mcp)
+    expectHidden(texts, token.slice(4))
+    expect(
+      result.issues.filter((i) => isCredential(i) && i.message.includes('GitHub token')),
+    ).toHaveLength(1)
+  })
+
+  it.each([
+    ['a later number', server(`"API_KEY":"${literal}","API_KEY":123`)],
+    ['a later object', server(`"API_KEY":"${literal}","API_KEY":{"v":1}`)],
+    [
+      'a duplicate server',
+      `{"mcpServers":{"a":{"command":"npx","args":["pkg"],"env":{"API_KEY":"${literal}"}},"a":{"command":"npx","args":["pkg"]}}}\n`,
+    ],
+    [
+      'a duplicate env',
+      `{"mcpServers":{"a":{"command":"npx","args":["pkg"],"env":{"API_KEY":"${literal}"},"env":{}}}}\n`,
+    ],
+    [
+      'a duplicate mcpServers',
+      `{"mcpServers":{"a":{"command":"npx","args":["pkg"],"env":{"API_KEY":"${literal}"}}},"mcpServers":{}}\n`,
+    ],
+  ])('reports a credential hidden by %s', async (_label, mcp) => {
+    const { texts, result } = await outputsFor(mcp)
+    expectHidden(texts, literal)
+    expect(
+      result.issues.filter(
+        (i) => i.message === 'MCP server "a" hardcodes a credential in "API_KEY"',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('scans a file that is not valid JSON for credentials', async () => {
+    const { texts, result } = await outputsFor(
+      `{"mcpServers":{"a":{"command":"node","env":{"GITHUB_TOKEN":"${token}"}}}} oops\n`,
+    )
+    expectHidden(texts, token.slice(4))
+    const messages = result.issues.filter((i) => i.file === '.mcp.json').map((i) => i.message)
+    expect(messages).toContain('Agent configuration file is not valid JSON')
+    expect(messages).toContain('Possible GitHub token in agent configuration')
+    expect(
+      result.issues.filter((i) => i.file === '.mcp.json' && i.severity === 'high'),
+    ).toHaveLength(1)
+  })
+})
