@@ -3,7 +3,15 @@ import type { ContextIssue, Severity } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
-import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
+import {
+  downloadedFiles,
+  findShellRisks,
+  REMOTE_SCRIPT,
+  runsDownloadedFile,
+  runsFile,
+  RUNS_PRINTED,
+  writtenFiles,
+} from './shellRisk.js'
 import { readYaml, type YamlEntry, type YamlNode } from './yamlSubset.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
@@ -509,6 +517,7 @@ export function checkClaudeScript(
   const issues: ContextIssue[] = []
   const lines = content.split('\n')
   const written = new Set<string>()
+  const downloaded = new Set<string>()
   const report = (index: number, label: string, severity: ContextIssue['severity']) => {
     issues.push({
       id: `agent-config-${filePath.replace(/\\/g, '/')}-${index + 1}-${label}`,
@@ -528,6 +537,9 @@ export function checkClaudeScript(
     if (runsFile(command, written) && !risks.some((r) => r.label === RUNS_PRINTED)) {
       risks.push({ severity: 'high', label: RUNS_PRINTED })
     }
+    if (runsDownloadedFile(command, downloaded) && !risks.some((r) => r.label === REMOTE_SCRIPT)) {
+      risks.push({ severity: 'high', label: REMOTE_SCRIPT })
+    }
     return risks
   }
 
@@ -544,6 +556,7 @@ export function checkClaudeScript(
         shown.add(risk.label)
       }
       for (const file of writtenFiles(lines[i])) written.add(file)
+      for (const file of downloadedFiles(lines[i])) downloaded.add(file)
     }
     if (end > start && !/^\s*#/.test(lines[start])) {
       const continued = lines.slice(start, end + 1)

@@ -3342,6 +3342,12 @@
         "severity": "medium"
       }
     ],
-    "review126-settings-shell-long-options": []
+    "review126-settings-shell-long-options": [],
+    "issue128-hook-script-forms": [],
+    "issue128-hook-script-generated-text": [],
+    "issue128-settings-download-then-run": [],
+    "issue128-settings-pipe-sudo-s": [],
+    "issue128-command-download-then-run": [],
+    "issue128-agent-frontmatter-interpreter": []
   }
 }

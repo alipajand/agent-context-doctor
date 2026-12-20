@@ -8,6 +8,19 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Security
+
+- `agent-config` reports more ways a hook, a status line, a command's `` !`…` `` line or a hook script runs downloaded code or generated text ([#128](https://github.com/alipajand/agent-context-doctor/issues/128)). Each is read from the words of the command, the same way as the forms 1.3.x reports, and is reported at the severity of the comparable form, high:
+  - A download saved to a file and later run by the same command, or by a later line of a hook script: `curl -fsSLo f URL && sh f`, `wget -O f URL && sh f`, `curl -O URL/i.sh && sh i.sh`, `wget URL/i.sh && bash i.sh`, `wget -P dir URL`, `curl URL > f`, then `sh f`, `bash -e -- f`, `. f`, `python3 f`, `./f` or `chmod +x f && ./f`. The file is matched by the name as written; a file run under another name (`cd /tmp && sh i.sh`) is not matched.
+  - A shell started by switching user or root when a download or generated text is piped into it: `sudo -s`, `sudo -i`, `doas -s`, `sudo su`, `su`, `su -c sh`, `su -c 'bash -s'`, `runuser -u x -- sh`, `chroot / sh`, `chroot /`, `script -qc sh`, `script -q /dev/null`. Followed by another program (`sudo -i make`, `su -c make`, `chroot / make`) they are not shells.
+  - `env -S"sh -x"` and `env --split-string='sh -x'`, and `xargs sh` with no `-c` and no script, which takes its options and script from the input.
+  - Shells named indirectly: `$SHELL`, `"$SHELL"`, `${SHELL:-/bin/sh}`, `$(which sh)`, `` `command -v bash` ``, and ANSI-C quoting, which is now decoded as bash decodes it (`$'\x73h'`, `$'\163h'`, `$'\u0073h'` are `sh`).
+  - `time sh`, `(sh)`, `( sh )`, `{ sh; }`, `! sh`, and a command after `if`, `then`, `do`, `else`, `elif`, `while` or `until`.
+  - `mksh`, `tcsh`, `csh`, `fish`, `pwsh` and `powershell` as shells everywhere a shell is checked, and `toybox sh`. `fish_indent`, `fisher` and `shellcheck` are not shells.
+  - Python, Node.js, Perl and Ruby given a download as their script, input or code: `python3 <(curl …)`, `python3 - < <(curl …)`, `node -e "$(curl …)"`, `node <<< "$(curl …)"`, `perl -e "$(curl …)"`, `ruby -e "$(curl …)"`.
+
+  Still not reported: a shell named by any other command substitution or variable (`$(echo sh)`, `$(printf '\x73h')`, `$SH`, `$BASH`), a shell inside a subshell or group that also runs other commands (`curl … | (cd /tmp && sh)`), a downloaded file run under a different path or after it is moved or unpacked, and downloads by tools other than `curl` and `wget`. A `su` or `script` command string nested more than four levels deep is read as a shell instead of being followed further. Matching stays linear on hostile input.
+
 ## [1.3.1] - 2026-12-20
 
 ### Fixed
