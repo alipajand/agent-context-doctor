@@ -61,7 +61,8 @@ function unquote(value: string): string {
  */
 export function injectedCommands(content: string): { command: string; line: number }[] {
   const commands: { command: string; line: number }[] = []
-  const lines = content.split('\n')
+  // A CRLF file leaves `\r` on each line, which the fence patterns reject.
+  const lines = content.split(/\r?\n/)
   let block: { start: number; body: string[] } | null = null
   let fence: string | null = null
 
