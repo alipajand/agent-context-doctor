@@ -445,8 +445,11 @@ const BLOCK_HEADER = /^[|>](?:[1-9][-+]?|[-+][1-9]?)?$/
 function readValue(r: Reader, col: number, parentIndent: number, depth: number): YamlNode {
   const line = r.lines[r.row]
   const char = line[col]
-  if (char === '*') {
-    const name = line.slice(col + 1, nameEnd(line, col + 1))
+  // An alias followed by more text is not valid YAML; it is read as plain
+  // text, as the line-by-line reader read it.
+  const aliasEnd = char === '*' ? nameEnd(line, col + 1) : -1
+  if (aliasEnd !== -1 && atLineEnd(line, skipBlanks(line, aliasEnd))) {
+    const name = line.slice(col + 1, aliasEnd)
     r.row++
     return r.anchors.get(name) ?? NULL
   }

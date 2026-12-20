@@ -187,6 +187,29 @@ function isCodeLine(line: string, inFence: boolean): boolean {
 }
 
 /**
+ * True when the manager at `index` of a line is the subject of a sentence
+ * ("pnpm warns about peer dependencies."): the word after it is a verb or
+ * noun of prose, and it is not in code (a fence, a code span, or a `$ `
+ * prompt). A line that starts with the manager reads as a command unless it
+ * reads as a sentence: it ends like one, or a prose word follows (`pnpm uses
+ * a store`), so a bare `pnpm warns` line is still a command.
+ */
+function proseSubject(
+  line: string,
+  index: number,
+  parsed: ParsedCommand,
+  tokens: readonly string[],
+  inFence: boolean,
+  insideCodeSpan: (index: number) => boolean,
+): boolean {
+  if (!PROSE_FOLLOWERS.has(parsed.command.toLowerCase())) return false
+  if (inFence || insideCodeSpan(index) || /^\s*\$\s+/.test(line)) return false
+  if (!isCodeLine(line, false)) return true
+  const next = tokens[parsed.commandIndex + 1]?.toLowerCase()
+  return /[.!?]\s*$/.test(line) || (next !== undefined && PROSE_WORDS.has(next))
+}
+
+/**
  * Extract package-manager script references. Built-in commands, flags,
  * workspace-targeted invocations (whose scripts live in another package), and
  * prose such as "use pnpm for everything" are not reported as scripts.
@@ -194,8 +217,10 @@ function isCodeLine(line: string, inFence: boolean): boolean {
 export function extractCommands(content: string): ExtractedCommand[] {
   const results: ExtractedCommand[] = []
   const seen = new Set<string>()
+  const lines = content.split('\n')
+  const fenced = fencedLines(lines)
 
-  content.split('\n').forEach((line, idx) => {
+  lines.forEach((line, idx) => {
     const insideCodeSpan = createCodeSpanTest(line)
     let changes: DirectoryChange[] | undefined
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
@@ -218,9 +243,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
         !viaRun &&
         // "the pnpm docs command" names a command, whatever the word.
         !afterArticle &&
-        PROSE_FOLLOWERS.has(command.toLowerCase()) &&
-        !insideCodeSpan(match.index) &&
-        !isCodeLine(line, false)
+        proseSubject(line, match.index, parsed, tokens, fenced.has(idx), insideCodeSpan)
       ) {
         continue
       }
@@ -337,9 +360,12 @@ function scopedToManager(line: string, pm: PackageManager): boolean {
  */
 export function extractPackageManagerInvocations(content: string): PackageManagerInvocation[] {
   const results: PackageManagerInvocation[] = []
+  const lines = content.split('\n')
+  const fenced = fencedLines(lines)
 
-  content.split('\n').forEach((line, idx) => {
+  lines.forEach((line, idx) => {
     const seen = new Set<PackageManager>()
+    let insideCodeSpan: ((index: number) => boolean) | undefined
     const scoped = new Map<PackageManager, boolean>()
     let examined = 0
     for (const match of line.matchAll(/(?<![\w@./-])(pnpm|npm|yarn|bun)(?=[ \t])/g)) {
@@ -362,6 +388,9 @@ export function extractPackageManagerInvocations(content: string): PackageManage
           !PROSE_WORDS.has(command.toLowerCase()) &&
           (pm !== 'npm' || NPM_SHORTHAND_SCRIPTS.has(command)))
       if (!commits) continue
+      insideCodeSpan ??= createCodeSpanTest(line)
+      const prose = proseSubject(line, match.index, parsed, tokens, fenced.has(idx), insideCodeSpan)
+      if (!viaRun && prose) continue
 
       const before = line.slice(Math.max(0, match.index - MAX_ALTERNATIVE_CONTEXT), match.index)
       if (ALTERNATIVE_BEFORE.test(before)) continue
@@ -490,17 +519,36 @@ function codeDirectoriesOn(line: string): string[] {
 /** A `cd` on a line: where it starts, the directory, and where its effect ends. */
 type DirectoryChange = { index: number; dir: string; end: number }
 
+// What may follow a `(` that starts a subshell: a command word.
+const COMMAND_START = /[\w$./~]/
+
 /**
  * For each position of `line`, where the innermost subshell around it ends:
  * the index of the `)` that closes the `(` before it, or the line's length
- * outside any subshell or in one left open. One pass with a stack.
+ * outside any subshell or in one left open. Only a `(` that a command
+ * follows, outside quotes, and inside a code span when the line has any,
+ * starts a subshell, so "(`cd ui`)" in prose and `echo "("` do not. One pass
+ * with a stack.
  */
 function subshellEnds(line: string): (index: number) => number {
   const closeOf = new Map<number, number>()
   const open: number[] = []
+  const inCode = line.includes('`') ? createCodeSpanTest(line) : () => true
   for (let i = 0; i < line.length; i++) {
-    if (line[i] === '(') open.push(i)
-    else if (line[i] === ')' && open.length > 0) closeOf.set(open.pop() ?? 0, i)
+    const char = line[i]
+    if (char === "'" || char === '"') {
+      const end = line.indexOf(char, i + 1)
+      if (end === -1) break
+      i = end
+    } else if (char === '(') {
+      let next = i + 1
+      while (line[next] === ' ' || line[next] === '\t') next++
+      // -1 marks a parenthesis that is not a subshell, so its `)` still pairs.
+      open.push(COMMAND_START.test(line[next] ?? '') && inCode(i) ? i : -1)
+    } else if (char === ')' && open.length > 0) {
+      const start = open.pop() ?? -1
+      if (start !== -1) closeOf.set(start, i)
+    }
   }
   const starts = [...closeOf.keys()].sort((a, b) => a - b)
   return (index) => {

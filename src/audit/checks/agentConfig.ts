@@ -17,7 +17,7 @@ import {
   type ConfigFinding as Finding,
 } from './claudeSettings.js'
 import { findShellRisks } from './shellRisk.js'
-import { jsonStringLines, type JsonPath } from './jsonLocations.js'
+import { hookCommandLines, type JsonPath } from './jsonLocations.js'
 
 /** Agent configuration files checked by `checkAgentConfig`, relative to the repo root. */
 export const AGENT_CONFIG_FILES = [
@@ -582,7 +582,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
   let located: ((path: JsonPath) => number | undefined) | undefined
   const lineOfFinding = (finding: Finding): number | undefined => {
     if (finding.path === undefined) return lineOf(finding.needle)
-    located ??= jsonStringLines(content)
+    located ??= hookCommandLines(content)
     return located(finding.path) ?? lineOf(finding.needle)
   }
 
@@ -702,7 +702,7 @@ export function checkPluginHooks(filePath: string, content: string): ContextIssu
   const lineOf = createLineLookup(content.split('\n'))
   // Each hook is reported where its own `command` property is written, not
   // at a comment or another property that holds the same text.
-  const located = commands.length > 0 ? jsonStringLines(content) : () => undefined
+  const located = commands.length > 0 ? hookCommandLines(content) : () => undefined
   const issues: ContextIssue[] = []
   for (const { event, command, path } of commands) {
     const risks = findShellRisks(command)

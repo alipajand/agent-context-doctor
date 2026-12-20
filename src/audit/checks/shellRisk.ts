@@ -115,7 +115,8 @@ export function unquoteWord(word: string): string {
       const end = word.indexOf("'", i + 1)
       out += word.slice(i + 1, end === -1 ? word.length : end)
       i = end === -1 ? word.length : end
-    } else if (char === '"') {
+    } else if (char === '"' || (char === '$' && word[i + 1] === '"')) {
+      if (char === '$') i++
       for (i++; i < word.length && word[i] !== '"'; i++) {
         if (word[i] === '\\' && i + 1 < word.length && '"\\$`'.includes(word[i + 1])) i++
         out += word[i]
@@ -129,9 +130,11 @@ export function unquoteWord(word: string): string {
 
 // A quoted or escaped command word names the same program: `'sh'`, `"bash"`,
 // `$'sh'`, `\sh`, `"/bin/"sh`.
+// Quote marks left at either end are dropped too, as 1.2.2 dropped them, so
+// `"'sh'"` still counts as a shell.
 const commandName = (word: string): string => {
   const unquoted = unquoteWord(word)
-  return (unquoted.split('/').pop() ?? unquoted).toLowerCase()
+  return (unquoted.split('/').pop() ?? unquoted).replace(/^["']|["']$/g, '').toLowerCase()
 }
 
 /**

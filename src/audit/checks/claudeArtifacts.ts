@@ -328,10 +328,6 @@ function blockScalar(lines: string[], at: number, end: number, style: string): s
   return style.includes('-') ? text : `${text}\n`
 }
 
-// Nodes visited when collecting hook commands; aliases can name a node many
-// times over, so this bounds the walk however the anchors are nested.
-const MAX_HOOK_NODES = 10_000
-
 /**
  * Hook commands in a leading YAML frontmatter block, under a top-level
  * `hooks` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
@@ -360,26 +356,25 @@ function yamlHooks(frontmatter: string[]): FrontmatterHook[] {
   const events = root.entries.find((entry) => entry.key === 'hooks')?.value
   if (events?.kind !== 'map') return []
   const hooks: FrontmatterHook[] = []
-  const seen = new Set<string>()
-  let budget = MAX_HOOK_NODES
+  // Aliases share nodes, so one node can be named any number of times; each
+  // is walked once, for the first event that reaches it, which keeps the walk
+  // linear in the frontmatter however the anchors are nested.
+  const walked = new Set<YamlNode>()
   for (const { key: event, value } of events.entries) {
     const pending: YamlNode[] = [value]
-    while (pending.length > 0 && budget-- > 0 && hooks.length < MAX_FRONTMATTER_HOOKS) {
+    while (pending.length > 0 && hooks.length < MAX_FRONTMATTER_HOOKS) {
       const node = pending.pop() ?? { kind: 'null' }
+      if (walked.has(node)) continue
+      walked.add(node)
       if (node.kind === 'seq') {
         for (let i = node.items.length - 1; i >= 0; i--) pending.push(node.items[i])
       } else if (node.kind === 'map') {
         for (let i = node.entries.length - 1; i >= 0; i--) {
           const entry = node.entries[i]
-          if (entry.key === 'command' && entry.value.kind === 'scalar') {
-            const command = entry.value.value
-            const id = `${entry.line}\0${event}\0${command}`
-            if (command.trim() !== '' && !seen.has(id)) {
-              seen.add(id)
-              hooks.push({ event, command, line: entry.line })
-            }
-          } else {
+          if (entry.key !== 'command' || entry.value.kind !== 'scalar') {
             pending.push(entry.value)
+          } else if (entry.value.value.trim() !== '') {
+            hooks.push({ event, command: entry.value.value, line: entry.line })
           }
         }
       }
