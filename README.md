@@ -13,11 +13,11 @@ Agents follow whatever their instruction files tell them. A file full of `TODO` 
 
 ## Installation
 
-`acd` is not on npm yet; it will be published as `@alipajand/agent-context-doctor`. The unscoped `agent-context-doctor` package on npm is an unrelated project. Until then, run the `v1.2.0` release from GitHub, pinned to its commit (npm 11 or later):
+`acd` is not on npm yet; it will be published as `@alipajand/agent-context-doctor`. The unscoped `agent-context-doctor` package on npm is an unrelated project. Until then, run the `v1.2.1` release from GitHub, pinned to its commit (npm 11 or later):
 
 ```bash
 npx --yes --allow-git=all \
-  --package=github:alipajand/agent-context-doctor#da51cbd1f2251c1f04df9e1a0722478de9dbb3c0 \
+  --package=github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 \
   -- acd audit
 ```
 
