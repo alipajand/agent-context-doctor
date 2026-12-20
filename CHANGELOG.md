@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
 ### Security
 
 - A credential added to a file can no longer hide behind a baselined one. Credentials are masked and fingerprints leave out line numbers, so different credentials in one file with the same detector, prefix, and line text shared a fingerprint: two `GITHUB_TOKEN=ghp_…` lines in `AGENTS.md`, or every key of a `.mcp.json` with about 200 servers whose keys share `sk_live_`, whose evidence is fully masked. With `--baseline`, recording one made the others known, so `--fail-on` passed and SARIF called them unchanged. A credential added to a line that already held a recorded one was also missed, because one finding covers the whole line: past the 160 characters of evidence, on a minified `.mcp.json`, or on a fully masked line. Now ([#98](https://github.com/alipajand/agent-context-doctor/issues/98)):
@@ -265,7 +267,8 @@ These changes come from a regression corpus of 15 pinned public repositories wit
 - Dependabot config for automated dependency updates
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.1.1...v1.2.0
