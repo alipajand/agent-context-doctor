@@ -825,4 +825,46 @@ describe('agent configuration that hides credentials from a plain text search', 
       result.issues.filter((i) => i.file === '.mcp.json' && i.severity === 'high'),
     ).toHaveLength(1)
   })
+
+  const second = githubToken(33)
+  const escaped = (value: string): string =>
+    `${value.slice(0, 2)}\\u${hex(value[2])}${value.slice(3)}`
+
+  it.each([
+    [
+      'an escaped and a plain token in a file missing its last brace',
+      `{"mcpServers":{"a":{"command":"node","env":{"GITHUB_TOKEN":"${escaped(token)}","BACKUP_TOKEN":"${second}"}}}\n`,
+    ],
+    [
+      'an escaped token in a file that does not parse',
+      `{"env":{"GITHUB_TOKEN":"${escaped(token)}"} oops\n`,
+    ],
+    [
+      'an escaped token next to a comment that breaks the file',
+      `{"mcpServers":{"a":{"command":"npx","args":["pkg"],"env":{"A":"c:\\\\","GITHUB_TOKEN":"${escaped(token)}"} // tail "${second}}}}\n`,
+    ],
+  ])('reports and hides %s', async (_label, mcp) => {
+    const { texts, result } = await outputsFor(mcp)
+    expectHidden(texts, token.slice(4), second.slice(4))
+    const messages = result.issues.filter((i) => i.file === '.mcp.json').map((i) => i.message)
+    expect(messages).toContain('Agent configuration file is not valid JSON')
+    expect(messages.some((m) => m.startsWith('Possible GitHub token'))).toBe(true)
+  })
+
+  it('hides an escaped token used as a key', async () => {
+    const { texts, result } = await outputsFor(server(`"${escaped(token)}":"x1234567"`))
+    expectHidden(texts, token.slice(4))
+    expect(result.issues.filter((i) => i.message.startsWith('Possible GitHub token'))).toHaveLength(
+      1,
+    )
+  })
+
+  it('reads a configuration file that starts with a byte order mark', async () => {
+    const { result } = await outputsFor(
+      '\uFEFF{\n  "mcpServers": {\n    "a": { "command": "npx", "args": ["pkg"] }\n  }\n}\n',
+    )
+    const config = result.issues.filter((i) => i.file === '.mcp.json')
+    expect(config.map((i) => i.message)).not.toContain('Agent configuration file is not valid JSON')
+    expect(config.find((i) => i.message.includes('without a pinned version'))?.line).toBe(3)
+  })
 })

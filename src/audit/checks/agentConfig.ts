@@ -4,6 +4,7 @@ import {
   checkSecrets,
   hasPrivateKeyHeader,
   MAX_VALUES_PER_LINE,
+  maskWholeLine,
   secretValuesOn,
 } from './secrets.js'
 import {
@@ -224,11 +225,11 @@ function scanJsonStrings(text: string): { strings: StringLiteral[]; members: Str
       }
       if (typeof value !== 'string') continue
       const literal: StringLiteral = { value, raw: text.slice(start + 1, i), start, end: i, line }
+      strings.push(literal)
       if (top?.object && !top.afterColon) {
         top.pendingIndex = top.keys.push(value) - 1
         continue
       }
-      strings.push(literal)
       if (top?.object && top.pendingIndex !== -1) {
         members.push({
           ...literal,
@@ -513,15 +514,36 @@ function asConfigSecretIssue(issue: ContextIssue): ContextIssue {
   }
 }
 
-export function checkAgentConfig(filePath: string, content: string): ContextIssue[] {
+export function checkAgentConfig(filePath: string, file: string): ContextIssue[] {
+  // JSON.parse rejects a byte order mark; dropping it keeps every line number.
+  const content = file.charCodeAt(0) === 0xfeff ? file.slice(1) : file
+  // Read from the text first: the scan tolerates broken input, so escapes are
+  // decoded for the secrets patterns whether or not the file parses.
+  const { strings, members } = scanJsonStrings(content)
+  const lines = content.split('\n')
+  // The secrets patterns run on the text with escapes decoded, so a token
+  // written as `gh\u0070_…` is found; evidence still quotes the line as
+  // written, with every spelling of each credential masked.
+  const decoded = decodedText(content, strings)
+  const decodedLines = decoded === content ? lines : decoded.split('\n')
+
   let parsed: unknown
   try {
     parsed = JSON.parse(stripJsonComments(content))
   } catch {
     // A file that does not parse is still read by people and some tools, so
-    // credentials in it are reported from the text as written.
+    // credentials in it are reported. Which quotes pair up in broken text is
+    // a guess, so the evidence hides the whole line.
+    const secretIssues = checkSecrets(filePath, decoded).map((issue) =>
+      asConfigSecretIssue({
+        ...issue,
+        ...(issue.line !== undefined
+          ? { evidence: getLineEvidence(maskWholeLine(lines[issue.line - 1] ?? ''), 1) }
+          : {}),
+      }),
+    )
     return [
-      ...checkSecrets(filePath, content).map(asConfigSecretIssue),
+      ...secretIssues,
       {
         id: `agent-config-invalid-${filePath}`,
         severity: 'low',
@@ -547,15 +569,8 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
     const server = asRecord(value)
     if (server) findings.push(...mcpServerFindings(name, server))
   }
-  const { strings, members } = scanJsonStrings(content)
   findings.push(...shadowedCredentialFindings(members, settings))
 
-  const lines = content.split('\n')
-  // The secrets patterns run on the text with escapes decoded, so a token
-  // written as `gh\u0070_…` is found; evidence still quotes the line as
-  // written, with every spelling of each credential masked.
-  const decoded = decodedText(content, strings)
-  const decodedLines = decoded === content ? lines : decoded.split('\n')
   const lineByValue = new Map<string, number>()
   for (const literal of strings) {
     if (!lineByValue.has(literal.value)) lineByValue.set(literal.value, literal.line)
@@ -565,7 +580,8 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
     textLineOf(needle) ?? (needle === undefined ? undefined : lineByValue.get(needle))
 
   // Values found in the text as well as through JSON.parse, so a value that
-  // a duplicate key hides is masked too.
+  // a duplicate key hides is masked too, and escaped keys and values are
+  // masked as written.
   const credentials = [
     ...new Set([
       ...findings.flatMap((finding) =>
