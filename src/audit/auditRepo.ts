@@ -11,9 +11,11 @@ import {
   checkMakeTargets,
   checkPackageManagerAlignment,
   extractChangedDirectories,
+  extractCommands,
   extractMakeTargets,
   extractNamedDirectories,
   type MakeReference,
+  missingScriptIssue,
   parseMakeIncludes,
   parseMakeTargets,
 } from './checks/commandAlignment.js'
@@ -30,16 +32,26 @@ import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
   checkAgentConfig,
+  checkPluginHooks,
   claudeSettingsScripts,
+  pluginHookCommands,
 } from './checks/agentConfig.js'
-import { checkClaudeArtifact, checkClaudeScript } from './checks/claudeArtifacts.js'
+import {
+  checkClaudeArtifact,
+  checkClaudeScript,
+  checkFrontmatterHooks,
+  declaresFrontmatterHooks,
+  frontmatterHooks,
+} from './checks/claudeArtifacts.js'
+import { scriptsRunBy } from './checks/claudeSettings.js'
+import { IGNORE_DIRS } from '../fs/findFiles.js'
 import { checkFrontmatter } from './checks/frontmatter.js'
 import { createPackageManagerLookup } from './packageManager.js'
 import { isWithin } from '../fs/safePath.js'
 import fs from 'node:fs/promises'
 import { computeScore } from './score.js'
 import { readTextFile } from '../fs/readTextFile.js'
-import { readPackageScripts } from '../fs/readPackageJson.js'
+import { readPackageScripts, type PackageJsonScripts } from '../fs/readPackageJson.js'
 import { readRepoFile } from '../fs/readRepoFile.js'
 import { glob } from 'tinyglobby'
 import { reportSymlinksWithoutFollowing } from '../fs/glob.js'
@@ -175,13 +187,23 @@ async function isGitignored(
   candidate: string,
   isDirectory: boolean,
 ): Promise<boolean> {
-  for (const dir of ancestorDirs(filePath)) {
-    if (dir !== '' && !candidate.startsWith(`${dir}/`)) continue
-    const rel = dir === '' ? candidate : candidate.slice(dir.length + 1)
-    const decision = (await context.gitignoreFor(dir)).decides(rel, isDirectory)
-    if (decision !== undefined) return decision
+  const dirs = ancestorDirs(filePath)
+  const decide = async (target: string, isDir: boolean): Promise<boolean | undefined> => {
+    for (const dir of dirs) {
+      if (dir !== '' && !target.startsWith(`${dir}/`)) continue
+      const rel = dir === '' ? target : target.slice(dir.length + 1)
+      const decision = (await context.gitignoreFor(dir)).decides(rel, isDir)
+      if (decision !== undefined) return decision
+    }
+    return undefined
   }
-  return false
+  // Git does not descend into an ignored directory, so a deeper `!negation`
+  // cannot re-include anything below a directory a parent .gitignore excludes.
+  const segments = candidate.split('/')
+  for (let k = 1; k < segments.length; k++) {
+    if ((await decide(segments.slice(0, k).join('/'), true)) === true) return true
+  }
+  return (await decide(candidate, isDirectory)) === true
 }
 
 /**
@@ -437,6 +459,81 @@ async function makeTargetsFor(
   return (ref) => byRef.get(key(ref)) ?? null
 }
 
+/**
+ * Where an explicit `cd <dir>` leads, from the file's directory and from the
+ * root, without dropping segments: `cd ../ui` keeps its `..`, and a path that
+ * leaves the repository is not replaced by a directory inside it.
+ */
+function changedDirectoryCandidates(dir: string, fileDir: string): string[] {
+  const dirs = new Set<string>()
+  for (const base of [fileDir === '.' ? '' : fileDir, '']) {
+    const resolved = path.posix.normalize(path.posix.join(base, dir))
+    if (resolved === '..' || resolved.startsWith('../') || path.posix.isAbsolute(resolved)) continue
+    dirs.add(resolved === '.' ? '' : resolved)
+  }
+  return [...dirs]
+}
+
+/**
+ * In a repository without a root package.json, commands that a `cd` on the
+ * same line moves into a package (`cd ui && npm run test`) checked against
+ * that package's scripts. The first directory the name can mean that holds a
+ * package.json decides; a command with none is left alone.
+ */
+async function nestedScriptIssues(
+  filePath: string,
+  content: string,
+  readScripts: (dir: string) => Promise<PackageJsonScripts | null>,
+): Promise<{ script: string; issue: ContextIssue }[]> {
+  const fileDir = path.posix.dirname(toPosix(filePath))
+  const issues: { script: string; issue: ContextIssue }[] = []
+  for (const cmd of extractCommands(content)) {
+    if (cmd.dir === undefined) continue
+    for (const dir of changedDirectoryCandidates(cmd.dir, fileDir)) {
+      const scripts = await readScripts(dir)
+      if (scripts === null) continue
+      if (!Object.hasOwn(scripts, cmd.script)) {
+        const packageJson = path.posix.join(dir, 'package.json')
+        issues.push({
+          script: cmd.script,
+          issue: missingScriptIssue(filePath, content, cmd, packageJson),
+        })
+      }
+      break
+    }
+  }
+  return issues
+}
+
+type DeclaredHook = { event: string; command: string; declaredIn: string; pluginRoot?: string }
+
+// Plugin files that declare hooks are looked for this deep, and at most this many are read.
+const MAX_PLUGIN_HOOK_DEPTH = 8
+const MAX_PLUGIN_HOOK_FILES = 200
+
+/**
+ * A plugin's `hooks/hooks.json` and the SKILL.md files of plugin skills,
+ * anywhere in the repository. Symlinked directories are not entered, and
+ * `.claude/hooks/hooks.json`, which Claude Code does not read, is left out.
+ */
+async function findPluginHookFiles(repoPath: string, extraIgnore: string[]): Promise<string[]> {
+  const found = await glob(['**/hooks/hooks.json', '**/skills/*/SKILL.md'], {
+    cwd: repoPath,
+    ignore: [...IGNORE_DIRS, ...extraIgnore],
+    dot: true,
+    onlyFiles: true,
+    followSymbolicLinks: true,
+    fs: reportSymlinksWithoutFollowing,
+    expandDirectories: false,
+    deep: MAX_PLUGIN_HOOK_DEPTH,
+  })
+  return found
+    .map(toPosix)
+    .filter((rel) => rel !== '.claude/hooks/hooks.json')
+    .sort()
+    .slice(0, MAX_PLUGIN_HOOK_FILES)
+}
+
 // Guidance a file delegates to is read up to this many characters in total,
 // which keeps the joined text far below the engine's string length limit.
 const MAX_STRUCTURAL_CHARS = 4 * 1024 * 1024
@@ -476,6 +573,18 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   }
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
+  const nestedScriptsCache = new Map<string, Promise<PackageJsonScripts | null>>()
+  const readNestedScripts = (dir: string): Promise<PackageJsonScripts | null> => {
+    let scripts = nestedScriptsCache.get(dir)
+    if (!scripts) {
+      scripts =
+        dir === ''
+          ? Promise.resolve(null)
+          : readPackageScripts(absoluteRepo, path.posix.join(dir, 'package.json'))
+      nestedScriptsCache.set(dir, scripts)
+    }
+    return scripts
+  }
 
   const issues: ContextIssue[] = []
 
@@ -626,6 +735,11 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         if (!inPackage) {
           fileIssues.push(...checkCommandsWithoutPackageJson(filePath, content))
         }
+        fileIssues.push(
+          ...(await nestedScriptIssues(filePath, content, readNestedScripts))
+            .filter((issue) => !allowedScripts.has(issue.script))
+            .map((issue) => issue.issue),
+        )
       }
       fileIssues.push(
         ...checkMakeTargets(
@@ -666,15 +780,60 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   // Agent configuration (permissions, MCP servers) lives in JSON files that
   // are not instruction text, so it is read separately from context files.
   if (!disabled.has('agent-config')) {
+    const auditedScripts = new Set<string>()
     for (const rel of AGENT_CONFIG_FILES) {
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
       issues.push(...checkAgentConfig(rel, content))
       if (rel !== '.claude/settings.json') continue
       for (const script of claudeSettingsScripts(content)) {
+        auditedScripts.add(script)
         const scriptContent = await readRepoFile(absoluteRepo, script)
         if (scriptContent !== '') {
           issues.push(...checkClaudeScript(script, scriptContent))
+        }
+      }
+    }
+
+    // Hooks declared in subagent, skill and command frontmatter (reported
+    // with the file) and in plugins run too, and so do the scripts they name.
+    const declared: DeclaredHook[] = []
+    for (const { path: filePath, content } of fileContents) {
+      if (!declaresFrontmatterHooks(toPosix(filePath))) continue
+      for (const hook of frontmatterHooks(content)) declared.push({ ...hook, declaredIn: filePath })
+    }
+    const contextPaths = new Set(fileContents.map((f) => toPosix(f.path)))
+    for (const rel of await findPluginHookFiles(absoluteRepo, opts.ignoreFiles ?? [])) {
+      if (contextPaths.has(rel)) continue
+      const content = await readRepoFile(absoluteRepo, rel)
+      if (content === '') continue
+      if (rel.endsWith('SKILL.md')) {
+        issues.push(...filterSuppressedIssues(rel, content, checkFrontmatterHooks(rel, content)))
+        const pluginRoot = rel.slice(0, Math.max(0, rel.lastIndexOf('skills/') - 1)) || '.'
+        for (const hook of frontmatterHooks(content)) {
+          declared.push({ ...hook, declaredIn: rel, pluginRoot })
+        }
+      } else {
+        issues.push(...checkPluginHooks(rel, content))
+        const pluginRoot = path.posix.dirname(path.posix.dirname(rel))
+        for (const hook of pluginHookCommands(content) ?? []) {
+          declared.push({ ...hook, declaredIn: rel, pluginRoot })
+        }
+      }
+    }
+    for (const hook of declared) {
+      for (const script of scriptsRunBy([hook.command], hook.pluginRoot)) {
+        if (auditedScripts.has(script)) continue
+        auditedScripts.add(script)
+        const scriptContent = await readRepoFile(absoluteRepo, script)
+        if (scriptContent !== '') {
+          issues.push(
+            ...checkClaudeScript(
+              script,
+              scriptContent,
+              `a ${hook.event} hook in ${toPosix(hook.declaredIn)}`,
+            ),
+          )
         }
       }
     }

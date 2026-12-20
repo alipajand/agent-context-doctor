@@ -600,3 +600,96 @@ describe('extractCommands explicit invocations (#109 review)', () => {
     expect(extractCommands('Note that pnpm warns when the lockfile is stale.')).toEqual([])
   })
 })
+
+describe('command order and nested packages (#114)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const found = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message}`)
+
+  it('checks a make target before a later cd on the same line where the line starts', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('ui/Makefile', 'lint:\n\teslint .\n')
+    await write('AGENTS.md', 'Run `make lint && cd ui`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "lint"',
+    ])
+  })
+
+  it('still checks a make target after a cd on the same line in that directory', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('ui/Makefile', 'lint:\n\teslint .\n')
+    await write('AGENTS.md', 'Run `cd ui && make lint && cd .. && make build`.')
+    expect(await found()).toEqual([])
+  })
+
+  it('checks `cd ui && npm run test` against ui/package.json without a root package.json', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing package script: "test"',
+    ])
+  })
+
+  it('accepts a script that the nested package.json defines', async () => {
+    await write('ui/package.json', '{"scripts":{"test":"vitest"}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test`.')
+    expect(await found()).toEqual([])
+  })
+})
+
+describe('cd lookup cost (#115 review)', () => {
+  it('reads the cd commands of a line once, however many commands it holds', () => {
+    const scripts = Array.from({ length: 54_000 }, (_, i) => `npm run s${i}`).join(' ; ')
+    const makes = `\`\`\`sh\n${Array.from({ length: 64_000 }, (_, i) => `make t${i}`).join(' ; ')}\n\`\`\``
+    expect(scripts.length + makes.length).toBeGreaterThan(1_700_000)
+    const start = Date.now()
+    expect(extractCommands(scripts)).toHaveLength(54_000)
+    expect(extractMakeTargets(makes)).toHaveLength(32_000)
+    expect(Date.now() - start).toBeLessThan(5_000)
+  })
+})
+
+describe('nested package scripts after explicit cd commands (#115 review)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const found = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message} | ${i.recommendation}`)
+
+  it('checks the same script in each directory the line changes into', async () => {
+    await write('ui/package.json', '{"scripts":{"test":"vitest"}}')
+    await write('api/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test && cd ../api && npm run test`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing package script: "test" | Update the instruction file or add api/package.json script "test".',
+    ])
+  })
+
+  it('still reports a repeated command in one directory once', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test && npm run test`.')
+    expect(await found()).toHaveLength(1)
+  })
+
+  it('leaves a cd out of the repository unchecked instead of using a package inside it', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ../ui && npm run test`.')
+    expect((await found()).filter((f) => f.includes('missing package script'))).toEqual([])
+  })
+
+  it('resolves a cd with .. from a nested instruction file', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('docs/AGENTS.md', 'Run `cd ../ui && npm run test`.')
+    expect((await found()).filter((f) => f.includes('missing package script'))).toEqual([
+      'docs/AGENTS.md:1 Instruction references missing package script: "test" | Update the instruction file or add ui/package.json script "test".',
+    ])
+  })
+})

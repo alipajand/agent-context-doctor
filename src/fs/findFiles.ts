@@ -52,7 +52,7 @@ export const CONTEXT_PATTERNS = [
   'prompts/**/*.md',
 ]
 
-const IGNORE_DIRS = [
+export const IGNORE_DIRS = [
   '**/node_modules/**',
   '**/dist/**',
   '**/build/**',

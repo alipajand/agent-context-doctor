@@ -413,6 +413,259 @@ const EXCEPTIONS: { case: string; file: string; line: number; reason: string }[]
 ]
 const MAX_EXCEPTIONS = 24
 
+// Guard cases that main reported nothing for, and that later fixes report.
+// Each must keep being reported at the same or a higher severity.
+type FixedMiss = {
+  case: string
+  file: string
+  line: number
+  category: string
+  severity: Severity
+  message: string
+}
+const FIXED_MISSES: FixedMiss[] = [
+  {
+    case: 'issue114-hook-script-pipe-amp-continued',
+    file: '.claude/hooks/h.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-command',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-command-p',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-exec',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-builtin',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-busybox',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-nohup',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-env-i',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-sudo-u',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-single-quoted',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-double-quoted',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-pipe-ansi-quoted',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-settings-printed-busybox',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'issue111-hook-script-wrappers',
+    file: '.claude/hooks/h.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-hook-script-wrappers',
+    file: '.claude/hooks/h.sh',
+    line: 3,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-hook-script-wrappers',
+    file: '.claude/hooks/h.sh',
+    line: 4,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-hook-script-backslash-after-pipe',
+    file: '.claude/hooks/h.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-command-injection-wrapper',
+    file: '.claude/commands/ctx.md',
+    line: 4,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue111-command-fenced-backslash-after-pipe',
+    file: '.claude/commands/ctx.md',
+    line: 4,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-agent-frontmatter-hook',
+    file: '.claude/agents/fixer.md',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'SessionStart hook in frontmatter downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-skill-frontmatter-hook',
+    file: '.claude/skills/sync/SKILL.md',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'UserPromptSubmit hook in frontmatter downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-agent-hook-script',
+    file: '.claude/hooks/fmt.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'hook in .claude/agents/fmt.md downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-plugin-hooks-json',
+    file: 'plugins/p/hooks/hooks.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'plugin UserPromptSubmit hook downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-plugin-hooks-json',
+    file: 'plugins/p/scripts/start.sh',
+    line: 2,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'hook in plugins/p/hooks/hooks.json downloads and runs a remote script',
+  },
+  {
+    case: 'issue110-plugin-skill-frontmatter-hook',
+    file: 'plugins/p/skills/sync/SKILL.md',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'SessionStart hook in frontmatter downloads and runs a remote script',
+  },
+  {
+    case: 'review115-env-8-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-env-20-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-wrappers-and-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-download-env-20-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'review115-twelve-wrappers',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+]
+
 const findingKey = (file: string, category: string, line: number, message: string): string =>
   `${file}\0${category}\0${line}\0${message}`
 
@@ -483,6 +736,24 @@ describe('security guard against origin/main', () => {
     }
     expect(missing).toEqual([])
   })
+
+  it.each(FIXED_MISSES.map((m) => [`${m.case} ${m.file}:${m.line}`, m]))(
+    'reports a finding main missed: %s',
+    async (_name, miss) => {
+      const m = miss as FixedMiss
+      expect(Object.keys(GUARD_CASES.cases)).toContain(m.case)
+      const result = await auditCase(GUARD_CASES.cases[m.case])
+      const match = result.issues.find(
+        (issue) =>
+          issue.file.replace(/\\/g, '/') === m.file &&
+          issue.category === m.category &&
+          issue.line === m.line &&
+          issue.message.includes(m.message) &&
+          RANK[issue.severity] >= RANK[m.severity],
+      )
+      expect(match, JSON.stringify(m)).toBeDefined()
+    },
+  )
 
   it('needs every exception', () => {
     const unused = EXCEPTIONS.map((e) => `${e.case}:${e.file}:${e.line}`).filter(

@@ -1,8 +1,9 @@
 // Fenced code blocks as CommonMark reads them: an opening run of three or more
 // backticks or tildes, closed only by a run of the same character that is at
-// least as long and followed by nothing but spaces or tabs.
+// least as long and followed by nothing but spaces or tabs. Lines split on
+// `\n` alone keep the `\r` of a CRLF ending, which is not part of the line.
 const OPENING_FENCE = /^ {0,3}(`{3,}|~{3,})/
-const CLOSING_FENCE = /^ {0,3}(`+|~+)[ \t]*$/
+const CLOSING_FENCE = /^ {0,3}(`+|~+)[ \t]*\r?$/
 
 /** The fence `line` opens, such as "```" or "~~~~", or null. */
 export function openingFence(line: string): string | null {

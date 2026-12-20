@@ -3129,6 +3129,49 @@
     "review4-hook-script-download-3": [],
     "review4-hook-script-download-4": [],
     "review4-hook-script-download-5": [],
-    "review4-hook-script-download-6": []
+    "review4-hook-script-download-6": [],
+    "issue114-hook-script-pipe-amp-continued": [],
+    "issue111-settings-pipe-command": [],
+    "issue111-settings-pipe-command-p": [],
+    "issue111-settings-pipe-exec": [],
+    "issue111-settings-pipe-builtin": [],
+    "issue111-settings-pipe-busybox": [],
+    "issue111-settings-pipe-nohup": [],
+    "issue111-settings-pipe-env-i": [],
+    "issue111-settings-pipe-sudo-u": [],
+    "issue111-settings-pipe-single-quoted": [],
+    "issue111-settings-pipe-double-quoted": [],
+    "issue111-settings-pipe-ansi-quoted": [],
+    "issue111-settings-printed-busybox": [],
+    "issue111-hook-script-wrappers": [],
+    "issue111-hook-script-backslash-after-pipe": [],
+    "issue111-command-injection-wrapper": [],
+    "issue111-command-fenced-backslash-after-pipe": [],
+    "issue110-agent-frontmatter-hook": [
+      {
+        "file": ".claude/agents/fixer.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue110-skill-frontmatter-hook": [
+      {
+        "file": ".claude/skills/sync/SKILL.md",
+        "category": "risky-language",
+        "line": 8,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "issue110-agent-hook-script": [],
+    "issue110-plugin-hooks-json": [],
+    "issue110-plugin-skill-frontmatter-hook": [],
+    "review115-env-8-assignments": [],
+    "review115-env-20-assignments": [],
+    "review115-wrappers-and-assignments": [],
+    "review115-download-env-20-assignments": [],
+    "review115-twelve-wrappers": []
   }
 }

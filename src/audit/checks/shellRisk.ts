@@ -27,6 +27,16 @@ const SEVERITY: Record<string, Severity> = {
 // command. That keeps matching linear on hostile input.
 const DOWNLOADER = /\b(?:curl|wget)\b/i
 const SHELL_STAGE = /^\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)\b/i
+// The whole program name: `python3-config` and `node-gyp` are not interpreters.
+const INTERPRETER = /^(?:(?:ba|z|da|k)?sh|python(?:3(?:\.\d+)?)?|node|perl|ruby)$/
+
+// A shell or interpreter, also behind wrappers or quoted: `| command sh`, `| 'bash'`.
+function isShellStage(stage: string): boolean {
+  if (SHELL_STAGE.test(stage)) return true
+  const words = wordsOf(stage)
+  const i = programStart(words, 0)
+  return i !== -1 && INTERPRETER.test(commandName(words[i] ?? ''))
+}
 // A download in `$(…)`, `<(…)` or backticks that `eval`, `source`, `.` or
 // `sh -c` runs: `eval "$(curl -s URL)"`, `source <(wget -qO- URL)`.
 const RUNS_DOWNLOAD =
@@ -60,15 +70,56 @@ const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const XARGS_VALUE_OPTIONS = new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a'])
 // An output redirection, which does not change what a shell reads as its script.
 const OUTPUT_REDIRECT = /^(?:\d*>>?|&>>?|>&)/
-const commandName = (word: string): string =>
-  (word.split('/').pop() ?? word).replace(/^["']|["']$/g, '').toLowerCase()
+// A quoted command word names the same program: `'sh'`, `"bash"`, `$'sh'`.
+const commandName = (word: string): string => {
+  const unquoted = word.replace(/^\$?(["'])(.*)\1$/, '$2')
+  return (unquoted.split('/').pop() ?? unquoted).replace(/^["']|["']$/g, '').toLowerCase()
+}
+
+// Programs that run the command named after them: `command sh`, `nohup bash`.
+const WRAPPERS = new Set(['command', 'exec', 'builtin', 'nohup', 'busybox'])
+// Options whose value is the next word: `sudo -u root`, `env -u NAME`, `exec -a name`.
+const VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
+  sudo: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-T', '-U']),
+  env: new Set(['-u', '-C', '--unset', '--chdir']),
+  exec: new Set(['-a']),
+}
+const ASSIGNMENT = /^[A-Za-z_]\w*=/
 
 /**
- * The words after a shell named at `start` of `words`, behind any `sudo`,
- * `env` and their options: `[options, operands]`, or null when no shell runs
- * there. Words are scanned once, so matching stays linear.
+ * Index in `words` of the program that runs at `start`, past wrappers
+ * (`sudo`, `env`, `command`, `exec`, `builtin`, `nohup`, `busybox`), their
+ * options, and variable assignments; -1 when a wrapper only looks the program
+ * up (`command -v sh`). Every pass consumes at least one word, so however many
+ * wrappers and assignments there are, the scan stays linear.
  */
-function shellInvocation(words: readonly string[], start: number): [string[], string[]] | null {
+function programStart(words: readonly string[], start: number): number {
+  let i = start
+  while (i < words.length) {
+    if (ASSIGNMENT.test(words[i])) {
+      i++
+      continue
+    }
+    const name = commandName(words[i])
+    if (name !== 'sudo' && name !== 'env' && !WRAPPERS.has(name)) break
+    const valueOptions = VALUE_OPTIONS[name]
+    i++
+    while (words[i]?.startsWith('-') && words[i] !== '--') {
+      if (name === 'command' && /^-[a-z]*v/i.test(words[i])) return -1
+      if (valueOptions?.has(words[i])) i++
+      i++
+    }
+    if (words[i] === '--') i++
+  }
+  return i
+}
+
+/**
+ * Where 1.2.0 looked for a shell: past `sudo` and every word starting with
+ * `-`, then past `env`, its options and assignments. Kept as a fallback, so
+ * reading wrappers more precisely never misses a shell that 1.2.0 found.
+ */
+function legacyShellStart(words: readonly string[], start: number): number {
   let i = start
   if (commandName(words[i] ?? '') === 'sudo') {
     i++
@@ -78,7 +129,18 @@ function shellInvocation(words: readonly string[], start: number): [string[], st
     i++
     while (words[i] !== undefined && (words[i].startsWith('-') || /^\w+=/.test(words[i]))) i++
   }
-  if (!SHELL_NAMES.has(commandName(words[i] ?? ''))) return null
+  return i
+}
+
+/**
+ * The words after a shell named at `start` of `words`, behind any wrappers
+ * and their options: `[options, operands]`, or null when no shell runs there.
+ * Words are scanned once, so matching stays linear.
+ */
+function shellInvocation(words: readonly string[], start: number): [string[], string[]] | null {
+  let i = programStart(words, start)
+  if (i === -1 || !SHELL_NAMES.has(commandName(words[i] ?? ''))) i = legacyShellStart(words, start)
+  if (i === -1 || !SHELL_NAMES.has(commandName(words[i] ?? ''))) return null
   const options: string[] = []
   i++
   while (words[i]?.startsWith('-') && words[i] !== '--') options.push(words[i++])
@@ -180,8 +242,11 @@ export function runsFile(command: string, files: ReadonlySet<string>): boolean {
 
 const RUNNER = /\b(?:npx|bunx|pnpx)\s+(?:(?:-y|--yes)\s+)*(\S+)/i
 
+// A line that ends in `\` or in a pipe or list operator continues on the next.
 function stagesOf(command: string): string[][] {
   return command
+    .replace(/\\\r?\n/g, ' ')
+    .replace(/(\|&?|&&)[ \t]*\r?\n/g, '$1 ')
     .replace(/\|&/g, '|')
     .split(/\n|;|&&|\|\|/)
     .map((sequence) => sequence.split('|'))
@@ -218,7 +283,7 @@ export function findShellRisks(command: string): ShellRisk[] {
         labels.add(RUNS_PRINTED)
       }
       stdinShellLater ||= isStdinShell(stage) || xargsRunsInput(stage)
-      shellLater ||= SHELL_STAGE.test(stage) || xargsShellScript(stage) !== null
+      shellLater ||= isShellStage(stage) || xargsShellScript(stage) !== null
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
       if (/\bwget\b/i.test(stage) && WGET_POST.test(stage)) labels.add(SENDS_DATA)
       if (NETCAT.test(stage) && PORT_ARGUMENT.test(stage)) labels.add(RAW_SOCKET)

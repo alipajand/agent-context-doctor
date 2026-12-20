@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { ContextIssue } from '../../types.js'
 import type { PackageJsonScripts } from '../../fs/readPackageJson.js'
 import { getLineEvidence } from '../evidence.js'
@@ -106,6 +107,8 @@ export type ExtractedCommand = {
   script: string
   raw: string
   line: number
+  /** Directory a `cd` earlier on the line moves the command into (`cd ui && npm test`). */
+  dir?: string
 }
 
 type ParsedCommand = {
@@ -190,6 +193,7 @@ export function extractCommands(content: string): ExtractedCommand[] {
 
   content.split('\n').forEach((line, idx) => {
     const insideCodeSpan = createCodeSpanTest(line)
+    let changes: DirectoryChange[] | undefined
     for (const match of line.matchAll(/\b(pnpm|npm|yarn|bun)\b/g)) {
       const pm = match[1] as PackageManager
       const after = line.slice(match.index + match[0].length)
@@ -221,13 +225,17 @@ export function extractCommands(content: string): ExtractedCommand[] {
         if (pm === 'npm' && !NPM_SHORTHAND_SCRIPTS.has(command)) continue
       }
 
-      const key = `${command}:${idx + 1}`
+      changes ??= directoryChangesOn(line)
+      const dir = changedDirectoryBefore(changes, match.index)
+      // `cd ui && npm test && cd ../api && npm test` runs `test` in two packages.
+      const key = `${command}:${idx + 1}:${dir ?? ''}`
       if (seen.has(key)) continue
       seen.add(key)
       results.push({
         script: command,
         raw: `${pm} ${tokens.join(' ')}`.trim(),
         line: idx + 1,
+        ...(dir ? { dir } : {}),
       })
     }
   })
@@ -240,18 +248,37 @@ export function checkCommandAlignment(
   content: string,
   scripts: PackageJsonScripts,
 ): ContextIssue[] {
+  const reported = new Set<string>()
   return extractCommands(content)
-    .filter((cmd) => !Object.hasOwn(scripts, cmd.script))
-    .map((cmd) => ({
-      id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}`,
-      severity: 'medium' as const,
-      category: 'command-alignment',
-      file: filePath,
-      line: cmd.line,
-      evidence: getLineEvidence(content, cmd.line),
-      message: `Instruction references missing package script: "${cmd.script}"`,
-      recommendation: `Update the instruction file or add package.json script "${cmd.script}".`,
-    }))
+    .filter((cmd) => {
+      // Every command is checked against the one root package.json, so a
+      // script is reported once per line, whichever directory it runs in.
+      const key = `${cmd.line}:${cmd.script}`
+      if (reported.has(key) || Object.hasOwn(scripts, cmd.script)) return false
+      reported.add(key)
+      return true
+    })
+    .map((cmd) => missingScriptIssue(filePath, content, cmd, 'package.json'))
+}
+
+/** A command whose script the package.json at `packageJson` does not define. */
+export function missingScriptIssue(
+  filePath: string,
+  content: string,
+  cmd: ExtractedCommand,
+  packageJson: string,
+): ContextIssue {
+  const where = packageJson === 'package.json' ? '' : `-${packageJson}`
+  return {
+    id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}${where}`,
+    severity: 'medium',
+    category: 'command-alignment',
+    file: filePath,
+    line: cmd.line,
+    evidence: getLineEvidence(content, cmd.line),
+    message: `Instruction references missing package script: "${cmd.script}"`,
+    recommendation: `Update the instruction file or add ${packageJson} script "${cmd.script}".`,
+  }
 }
 
 // Commands that install or change dependencies, and so write a lockfile.
@@ -438,11 +465,50 @@ function directoriesOn(line: string): string[] {
     if (dirs.size >= MAX_DIRS_PER_LINE) break
     dirs.add(m[1])
   }
-  for (const m of line.matchAll(CODE_DIRECTORY)) {
+  for (const dir of codeDirectoriesOn(line)) {
     if (dirs.size >= MAX_DIRS_PER_LINE) break
-    if (m[1].includes('/') && !/\.\w+$/.test(m[1])) dirs.add(m[1])
+    dirs.add(dir)
   }
   return [...dirs].map((dir) => dir.replace(/\/+$/, '')).filter((dir) => dir !== '' && dir !== '.')
+}
+
+function codeDirectoriesOn(line: string): string[] {
+  const dirs: string[] = []
+  for (const m of line.matchAll(CODE_DIRECTORY)) {
+    if (dirs.length >= MAX_DIRS_PER_LINE) break
+    if (m[1].includes('/') && !/\.\w+$/.test(m[1])) dirs.push(m[1].replace(/\/+$/, ''))
+  }
+  return dirs.filter((dir) => dir !== '' && dir !== '.')
+}
+
+type DirectoryChange = { index: number; dir: string }
+
+/** The first `cd` commands on a line, where each starts and the directory it names. */
+function directoryChangesOn(line: string): DirectoryChange[] {
+  const changes: DirectoryChange[] = []
+  for (const m of line.matchAll(CHANGE_DIRECTORY)) {
+    if (changes.length >= MAX_DIRS_PER_LINE) break
+    changes.push({ index: m.index, dir: m[1] })
+  }
+  return changes
+}
+
+/**
+ * Where a command at `index` of a line runs, from the `cd` commands before it
+ * on the line (`directoryChangesOn`), taken in order (`cd ui && make a && cd
+ * .. && make b` runs `b` where the line starts): the directory, '' for where
+ * the line starts, or undefined when the line has no `cd` before the command.
+ */
+function changedDirectoryBefore(
+  changes: readonly DirectoryChange[],
+  index: number,
+): string | undefined {
+  let dir: string | undefined
+  for (const change of changes) {
+    if (change.index >= index) break
+    dir = path.posix.normalize(path.posix.join(dir ?? '', change.dir)).replace(/\/+$/, '')
+  }
+  return dir === '.' ? '' : dir
 }
 
 /** Directories the text changes into with `cd` or names in inline code (`web/`). */
@@ -511,11 +577,12 @@ export function extractMakeTargets(content: string): MakeReference[] {
     const changed = directoriesOnlyChangedOn(line)
     const refsBefore = blockRefs.length
     if (codeLine || line.includes('`make ')) {
-      const dirs = directoriesOn(line)
+      const codeDirs = codeDirectoriesOn(line)
       // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot
       // be checked; a command before the sibling is named still can.
       const outside = line.search(OUTSIDE_DIRECTORY)
       const insideCodeSpan = createCodeSpanTest(line)
+      let changes: DirectoryChange[] | undefined
       for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
         if (!codeLine && !insideCodeSpan(match.index)) continue
         if (outside !== -1 && outside < match.index) continue
@@ -529,8 +596,13 @@ export function extractMakeTargets(content: string): MakeReference[] {
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         if (tokens.slice(0, i).some((t) => t === '-C' || t === '--directory')) continue
+        // A `cd` later on the line does not move this command.
+        changes ??= directoryChangesOn(line)
+        const changedTo = changedDirectoryBefore(changes, match.index)
+        const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
         const ref: MakeReference = { script: target, raw: match[0].trim(), line: idx + 1, dirs }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
+        else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)
         if (session) blockRefs.push(ref)
       }

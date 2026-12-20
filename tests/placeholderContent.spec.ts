@@ -187,3 +187,12 @@ describe('checkPlaceholderContent fences (#109 review)', () => {
     expect(lines('```sh\n# TODO: example\n````\n')).toEqual([])
   })
 })
+
+describe('checkPlaceholderContent with CRLF line endings (#114)', () => {
+  it('reads prose after a closing fence on a CRLF line as prose', () => {
+    const content = ['```ts', '// TODO: example', '```', 'TODO: write this section', ''].join(
+      '\r\n',
+    )
+    expect(checkPlaceholderContent('AGENTS.md', content).map((i) => i.line)).toEqual([4])
+  })
+})

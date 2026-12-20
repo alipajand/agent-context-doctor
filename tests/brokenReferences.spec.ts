@@ -629,3 +629,90 @@ describe('extractFileReferences cues (#109 review)', () => {
     expect(targets(content)).toEqual([])
   })
 })
+
+describe('explicit links and case-only symlink matches (#114)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-114-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => i.message)
+
+  it('keeps an explicit link whose directory is an upper-case name with an underscore', () => {
+    expect(targets('See [Setup](docs/CI_CD/setup.md).')).toEqual(['docs/CI_CD/setup.md'])
+  })
+
+  it('still drops an explicit link to a real placeholder', () => {
+    expect(targets('See [ADR](docs/adr/NNNN-title.md) and [x](path/to/file.md).')).toEqual([])
+  })
+
+  it('reports a missing file behind an explicit link with an upper-case directory', async () => {
+    await write('AGENTS.md', 'See [Setup](docs/CI_CD/setup.md).')
+    expect(await refIssues()).toEqual([
+      'Instruction references a file that does not exist: "docs/CI_CD/setup.md"',
+    ])
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves a case-only match through an in-repository symlink to the disk',
+    async () => {
+      await write('manual-src/intro.md')
+      await fs.symlink('manual-src', path.join(tmpDir, 'manual'))
+      const { createPathIndex } = await import('../src/audit/pathIndex.js')
+      expect(await createPathIndex(tmpDir).lookup('Manual/intro.md')).toBe('unknown')
+    },
+  )
+})
+
+describe('gitignore negation under an excluded parent (#114)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-114-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => `${i.file}: ${i.message}`)
+
+  it('does not let a nested negation re-include a file under a directory the root excludes', async () => {
+    await write('.gitignore', 'pkg/out/\n')
+    await write('pkg/.gitignore', '!out/keep.json\n')
+    await write('pkg/AGENTS.md', 'Read `out/keep.json` after the build.')
+    expect(await refIssues()).toEqual([])
+  })
+
+  it('still lets a nested negation re-include a file the root ignores by name', async () => {
+    await write('.gitignore', 'pkg/**/*.json\n')
+    await write('pkg/.gitignore', '!keep.json\n')
+    await write('pkg/AGENTS.md', 'Read `config/keep.json` after the build.')
+    expect(await refIssues()).toEqual([
+      'pkg/AGENTS.md: Instruction references a file that does not exist: "config/keep.json"',
+    ])
+  })
+})

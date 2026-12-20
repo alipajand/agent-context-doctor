@@ -210,7 +210,9 @@ Each check is a pure function that returns `ContextIssue[]`. An empty array mean
 | `checkAgentConfig` | `(filePath, content) => ContextIssue[]` — JSON/JSONC agent settings and MCP configs |
 | `claudeSettingsScripts` | `(content) => string[]` — repo-relative scripts that `.claude/settings.json` hooks and status line run |
 | `checkClaudeArtifact` | `(filePath, content) => ContextIssue[]` — Claude commands, skills, subagents, and `CLAUDE.md` imports |
-| `checkClaudeScript` | `(filePath, content) => ContextIssue[]` — a hook or status line script, line by line |
+| `checkClaudeScript` | `(filePath, content, runBy?) => ContextIssue[]` — a hook or status line script, line by line; `runBy` names what runs it in the message (default `Claude Code settings`) |
+| `checkFrontmatterHooks` | `(filePath, content) => ContextIssue[]` — risky `hooks:` commands in subagent, skill or command frontmatter |
+| `checkPluginHooks` | `(filePath, content) => ContextIssue[]` — risky commands in a plugin's `hooks/hooks.json` |
 | `findShellRisks` | `(command) => Array<{severity, label}>` — shared shell-command risk patterns, one entry per kind |
 
 ---
