@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-20
+
 ### Fixed
 
 - `broken-references` reports a missing file that a line names both as an alternative and as a plain reference, as in "Read `config.yml` or `config.yaml`, then always edit `config.yml`." 1.3.0 let the existing `config.yaml` satisfy both mentions, while 1.2.2 reported `config.yml`.
@@ -271,7 +273,8 @@ These changes come from a regression corpus of 15 pinned public repositories wit
 - Dependabot config for automated dependency updates
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.0...v1.2.1
