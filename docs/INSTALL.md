@@ -1,19 +1,54 @@
 # Installation
 
-`acd` is not published to npm yet. It will be published as `@alipajand/agent-context-doctor`.
+`acd` is published to npm as `@alipajand/agent-context-doctor`.
 **The npm package named `agent-context-doctor` is an unrelated project**; installing it does not give
 you this tool and runs someone else's code.
-
-Until then, run a release from GitHub. npm builds the CLI when it fetches it. Pin the release's
-commit SHA, because tags can be moved: `2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f` is `v1.4.0`.
 
 ## Requirements
 
 - Node.js 22.12 or later.
-- npm 11 or later to run it from GitHub. Node.js 24 ships npm 11. npm 10, the default on Node.js 22,
-  exits with code 1 and no message when `npx` runs a package from git.
 
 ## Run with npx
+
+```bash
+npx @alipajand/agent-context-doctor@1.4.0 audit
+```
+
+Pin the version in scripts and CI. A published npm version never changes.
+
+## Project dev dependency
+
+```bash
+npm install --save-dev @alipajand/agent-context-doctor@1.4.0
+npx acd audit
+```
+
+With pnpm:
+
+```bash
+pnpm add -D @alipajand/agent-context-doctor@1.4.0
+pnpm acd audit
+```
+
+## Global install
+
+```bash
+npm install -g @alipajand/agent-context-doctor@1.4.0
+acd audit
+```
+
+## Check where a release came from
+
+Each release is published by this repository's `.github/workflows/publish.yml` from the release tag,
+with [npm provenance](https://docs.npmjs.com/generating-provenance-statements). In a project that
+has the package installed, `npm audit signatures` checks the registry signature and the provenance
+attestation. The package page on npmjs.com links the provenance to the commit and the workflow run.
+
+## From GitHub, pinned to a commit
+
+To run a commit that is not on npm, or to avoid the registry, run it from GitHub with npm 11 or later
+(npm 10, the default on Node.js 22, exits with code 1 and no message when `npx` runs a package from
+git). Pin the commit SHA, because tags can be moved: `2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f` is `v1.4.0`.
 
 ```bash
 npx --yes --allow-git=all \
@@ -21,35 +56,12 @@ npx --yes --allow-git=all \
   -- acd audit
 ```
 
-`--allow-git=all` is required on npm 12, which refuses packages fetched from git by default
-(`EALLOWGIT: Fetching packages of type "git" have been disabled`). npm 11 accepts the flag too.
-
-## Global install
-
-Prefer `npx`. On npm 11, a global install from git fails while building the CLI: npm runs the
-`prepare` build as another global install, so TypeScript is never installed and the build stops with
-`tsc: command not found`. On npm 12 it works:
-
-```bash
-npm install -g --allow-git=all github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f
-acd audit
-```
-
-## Project dev dependency (pnpm)
-
-pnpm 11 and later refuse to build a git package that is not allowed in `pnpm-workspace.yaml`
-(`ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`), and then do not add it. Add the entry first:
+`--allow-git=all` is required on npm 12, which refuses packages fetched from git by default. pnpm 11
+and later also refuse to build a git package until it is allowed in `pnpm-workspace.yaml`:
 
 ```yaml
 allowBuilds:
   '@alipajand/agent-context-doctor@https://codeload.github.com/alipajand/agent-context-doctor/tar.gz/2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f': true
-```
-
-Then add the package and run it:
-
-```bash
-pnpm add -D github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f
-pnpm acd audit
 ```
 
 ## GitHub Actions

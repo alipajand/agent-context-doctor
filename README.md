@@ -13,15 +13,13 @@ Agents follow whatever their instruction files tell them. A file full of `TODO` 
 
 ## Installation
 
-`acd` is not on npm yet; it will be published as `@alipajand/agent-context-doctor`. The unscoped `agent-context-doctor` package on npm is an unrelated project. Until then, run the `v1.4.0` release from GitHub, pinned to its commit (npm 11 or later):
+Install from npm as `@alipajand/agent-context-doctor` (Node.js 22.12 or later). The unscoped `agent-context-doctor` package on npm is an unrelated project.
 
 ```bash
-npx --yes --allow-git=all \
-  --package=github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f \
-  -- acd audit
+npx @alipajand/agent-context-doctor@1.4.0 audit
 ```
 
-The examples below call `acd` directly; with `npx`, put the prefix above in front of them. For pnpm, global installs, library use, and building from source, see [docs/INSTALL.md](docs/INSTALL.md).
+The examples below call `acd` directly; with `npx`, put `npx @alipajand/agent-context-doctor@1.4.0` in front of them. For dev dependencies, global installs, checking provenance, and building from source, see [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Example
 
