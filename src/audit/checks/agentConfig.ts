@@ -4,6 +4,8 @@ import {
   checkSecrets,
   hasPrivateKeyHeader,
   MAX_VALUES_PER_LINE,
+  createMaskLookup,
+  maskedValuesOn,
   maskLine,
   maskWholeLine,
   secretValuesOn,
@@ -487,43 +489,6 @@ function createLineLookup(lines: string[]): (needle: string | undefined) => numb
   }
 }
 
-// Every credential value is at least this long (see isLiteralCredential), so
-// its first characters can key a lookup of the values a line may contain.
-const MASK_KEY_LENGTH = 8
-
-/**
- * The credential values to mask on each line. Every line that contains a
- * configured credential masks it, not only the line it is configured on: the
- * same token can also sit in a URL or an argument elsewhere in the file.
- */
-function createMaskLookup(values: string[]): (line: string) => string[] {
-  if (values.length <= MAX_VALUES_PER_LINE) return () => values
-  const byKey = new Map<string, string[]>()
-  for (const value of values) {
-    const key = value.slice(0, MASK_KEY_LENGTH)
-    const group = byKey.get(key)
-    if (group) group.push(value)
-    else byKey.set(key, [value])
-  }
-  return (line) => {
-    const found = new Set<string>()
-    // Bounded so that many values sharing a prefix cannot make a line
-    // quadratic; past the budget the line is treated as holding them all,
-    // which masks it entirely.
-    let budget = line.length * 4 + 4096
-    for (let i = 0; i + MASK_KEY_LENGTH <= line.length; i++) {
-      const candidates = byKey.get(line.slice(i, i + MASK_KEY_LENGTH))
-      if (!candidates) continue
-      for (const value of candidates) {
-        budget -= value.length
-        if (budget < 0 || found.size > MAX_VALUES_PER_LINE) return values
-        if (line.startsWith(value, i)) found.add(value)
-      }
-    }
-    return [...found]
-  }
-}
-
 // A credential can appear with or without its auth scheme, and JSON-escaped
 // on the line, so every spelling is masked.
 function credentialForms(value: string): string[] {
@@ -551,6 +516,17 @@ function asConfigSecretIssue(issue: ContextIssue): ContextIssue {
 }
 
 export function checkAgentConfig(filePath: string, file: string): ContextIssue[] {
+  return auditAgentConfig(filePath, file).issues
+}
+
+/**
+ * The findings of `checkAgentConfig`, and every credential the file holds,
+ * as found and as written, so the caller can mask them in other files too.
+ */
+export function auditAgentConfig(
+  filePath: string,
+  file: string,
+): { issues: ContextIssue[]; credentials: string[] } {
   // JSON.parse rejects a byte order mark; dropping it keeps every line number.
   const content = file.charCodeAt(0) === 0xfeff ? file.slice(1) : file
   // Read from the text first: the scan tolerates broken input, so escapes are
@@ -578,7 +554,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
           : {}),
       }),
     )
-    return [
+    const issues: ContextIssue[] = [
       ...secretIssues,
       {
         id: `agent-config-invalid-${filePath}`,
@@ -589,6 +565,10 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
         recommendation: 'Fix the syntax so the agent and reviewers read the settings you intend.',
       },
     ]
+    return {
+      issues,
+      credentials: decodedLines.flatMap((line) => [...maskedValuesOn(line)]),
+    }
   }
 
   const root = asRecord(parsed) ?? {}
@@ -623,8 +603,10 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
 
   // Values found in the text as well as through JSON.parse, so a value that
   // a duplicate key hides is masked too, and escaped keys and values are
-  // masked as written.
-  const credentials = [
+  // masked as written. Values the patterns find on the decoded text are
+  // masked on the text as written too, since escapes in a key or value hide
+  // them from the patterns there.
+  const found = [
     ...new Set([
       ...findings.flatMap((finding) =>
         finding.secret === true && finding.needle ? credentialForms(finding.needle) : [],
@@ -632,26 +614,45 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
       ...members
         .filter(isConfiguredCredential)
         .flatMap((member) => [...credentialForms(member.value), member.raw]),
+      ...decodedLines.flatMap((line) => [...maskedValuesOn(line)]),
+    ]),
+  ]
+  const holdsFound = createMaskLookup(found)
+  const holds = (text: string): boolean => {
+    const candidates = holdsFound(text)
+    if (candidates !== found) return candidates.length > 0
+    // The whole list: either it is short, or the text exhausted the lookup's
+    // budget and is treated as holding every value.
+    return found.length > MAX_VALUES_PER_LINE || found.some((v) => text.includes(v))
+  }
+  // A string written with escapes is masked whole, as written, when its
+  // decoded value holds a credential.
+  const credentials = [
+    ...new Set([
+      ...found,
       ...strings
         .filter(
           (literal) =>
             literal.raw.includes('\\') &&
-            (secretValuesOn(literal.value).size > 0 || hasPrivateKeyHeader(literal.value)),
+            (holds(literal.value) ||
+              secretValuesOn(literal.value).size > 0 ||
+              hasPrivateKeyHeader(literal.value)),
         )
         .map((literal) => literal.raw),
     ]),
   ]
   const masksFor = createMaskLookup(credentials)
   // Credentials this check reports itself, under their key or flag, so the
-  // secrets patterns do not report them again as a bare assignment.
-  const reportedHere = new Set([
-    ...findings.flatMap((finding) =>
+  // secrets patterns do not report them again as a bare assignment. A
+  // credential under a credential-named key that no finding here covers,
+  // such as a top-level `env`, is left to the patterns.
+  const reportedHere = new Set(
+    findings.flatMap((finding) =>
       finding.secret === true && finding.needle
         ? [finding.needle, withoutAuthScheme(finding.needle)]
         : [],
     ),
-    ...members.filter(isConfiguredCredential).map((member) => withoutAuthScheme(member.value)),
-  ])
+  )
   // Built once per line: many findings can quote the same long line.
   const evidenceByLine = new Map<number, string>()
   const evidenceAt = (line: number): string => {
@@ -720,7 +721,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
     })
   })
 
-  return [...issues, ...secretIssues]
+  return { issues: [...issues, ...secretIssues], credentials }
 }
 
 /**

@@ -22,7 +22,8 @@ import {
 import { checkContradictions } from './checks/contradictions.js'
 import { checkSkippedFile } from './checks/skippedFiles.js'
 import { checkHiddenCharacters } from './checks/hiddenCharacters.js'
-import { checkSecrets, redactSecrets } from './checks/secrets.js'
+import { checkSecrets, createMaskLookup, maskLine } from './checks/secrets.js'
+import { credentialValuesIn } from './evidence.js'
 import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
@@ -31,7 +32,7 @@ import { createPathIndex, type PathIndex } from './pathIndex.js'
 import { checkFileSize, DEFAULT_MAX_FILE_BYTES } from './checks/fileSize.js'
 import {
   AGENT_CONFIG_FILES,
-  checkAgentConfig,
+  auditAgentConfig,
   checkPluginHooks,
   claudeSettingsScripts,
   pluginHookCommands,
@@ -746,6 +747,9 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   }
 
   const fileContents: LoadedFile[] = []
+  // Every credential found in an audited file, so that a finding about
+  // another file that quotes it in full masks it too.
+  const knownCredentials = new Set<string>()
 
   for (const ctxFile of contextFiles) {
     if (ctxFile.skipped) {
@@ -754,6 +758,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     }
     const content = await readTextFile(path.resolve(absoluteRepo, ctxFile.path))
     fileContents.push({ path: ctxFile.path, kind: ctxFile.kind, content })
+    for (const credential of credentialValuesIn(content)) knownCredentials.add(credential)
   }
 
   const aliases = await findAliases(absoluteRepo, contextFiles, fileContents)
@@ -935,7 +940,9 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     for (const rel of AGENT_CONFIG_FILES) {
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
-      issues.push(...checkAgentConfig(rel, content))
+      const config = auditAgentConfig(rel, content)
+      issues.push(...config.issues)
+      for (const credential of config.credentials) knownCredentials.add(credential)
       if (rel !== '.claude/settings.json') continue
       for (const script of claudeSettingsScripts(content)) {
         auditedScripts.add(script)
@@ -1034,13 +1041,20 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   const medium = issues.filter((i) => i.severity === 'medium').length
   const low = issues.filter((i) => i.severity === 'low').length
 
+  const masksFor = createMaskLookup([...knownCredentials])
+  const redact = (text: string): string =>
+    text
+      .split('\n')
+      .map((line) => maskLine(line, masksFor(line)))
+      .join('\n')
   for (const issue of issues) {
-    // Checks mask what they quote; this catches any text quoted some other way.
+    // Checks mask what they quote; this catches any text quoted some other way,
+    // and a credential found in one file and quoted in a finding about another.
     // Ids embed quoted paths and script names, and are printed in JSON reports.
-    issue.id = redactSecrets(issue.id)
-    issue.message = redactSecrets(issue.message)
-    issue.recommendation = redactSecrets(issue.recommendation)
-    if (issue.evidence !== undefined) issue.evidence = redactSecrets(issue.evidence)
+    issue.id = redact(issue.id)
+    issue.message = redact(issue.message)
+    issue.recommendation = redact(issue.recommendation)
+    if (issue.evidence !== undefined) issue.evidence = redact(issue.evidence)
   }
   makeIdsUnique(issues)
   const fingerprints = computeFingerprints(issues)

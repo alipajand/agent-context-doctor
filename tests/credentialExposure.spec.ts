@@ -143,3 +143,80 @@ describe('credential exposure through the CLI (#135, #127)', () => {
     CLI_TIMEOUT,
   )
 })
+
+// Escapes in configuration, a bracket after a value, and the same credential
+// on another line or in another file (review of #153).
+describe('credential exposure through the CLI in harder shapes', () => {
+  const v = (seed: number) => 'Z' + fakeBody(seed, 10) + '3'
+  const VALS = {
+    escapedArg: v(21),
+    slashArg: v(22),
+    escapedKey: v(23),
+    paren: v(24),
+    link: v(25),
+    rule: v(26),
+    repeated: v(27),
+    crossFile: v(28),
+  }
+  const esc = (s: string) =>
+    s.slice(0, 3) + `\\u${s.charCodeAt(3).toString(16).padStart(4, '0')}` + s.slice(4)
+  const slash = VALS.slashArg.slice(0, 3) + '/' + VALS.slashArg.slice(3)
+  let dir: string
+
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-cred-exposure2-'))
+    await writeFiles(dir, {
+      'AGENTS.md': [
+        '# Agents',
+        '',
+        'Run `pnpm test` before finishing.',
+        `TODO see (token=${VALS.paren})`,
+        `TODO open [dash](https://h.example/x?token=${VALS.link})`,
+        `DB_PASSWORD=${VALS.repeated}`,
+        `TODO rotate ${VALS.repeated} and ${VALS.crossFile} soon`,
+        '',
+      ].join('\n'),
+      '.mcp.json': [
+        '{',
+        `  "other": {"\\u0074oken": "${VALS.escapedKey}"},`,
+        '  "mcpServers": {',
+        `    "a": { "command": "npx", "args": ["a-mcp", "--api\\u002dkey", "${esc(VALS.escapedArg)}"] },`,
+        '    "b": {',
+        '      "command": "npx",',
+        '      "args": [',
+        '        "b-mcp",',
+        '        "--api-key",',
+        `        "${slash.replace('/', '\\/')}"`,
+        '      ]',
+        '    },',
+        `    "c": { "command": "npx", "args": ["c-mcp", "--token", "${VALS.crossFile}"] }`,
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+      '.claude/settings.json': `{"permissions": {"allow": ["Bash(deploy --token ${VALS.rule}:*)", "Bash(*)"]}}\n`,
+    })
+  })
+
+  afterAll(async () => {
+    await fs.rm(dir, { recursive: true, force: true })
+  })
+
+  it.each([['terminal'], ['json'], ['markdown'], ['sarif'], ['github']])(
+    'keeps every credential out of --format %s',
+    (format) => {
+      const result = spawnSync(TSX, [CLI_SRC, 'audit', dir, '--format', format], {
+        encoding: 'utf-8',
+        env: { ...process.env, NO_COLOR: '1' },
+      })
+      const output = result.stdout + result.stderr
+      expect(output.length).toBeGreaterThan(0)
+      for (const [name, credential] of Object.entries({ ...VALS, slash })) {
+        for (let i = 0; i + 5 <= credential.length; i++) {
+          expect(output, name).not.toContain(credential.slice(i, i + 5))
+        }
+      }
+    },
+    CLI_TIMEOUT,
+  )
+})

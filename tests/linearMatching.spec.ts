@@ -17,6 +17,7 @@ import { checkRiskyLanguage, pipedDownloads } from '../src/audit/checks/riskyLan
 import { findShellRisks, homeRemovalOptions } from '../src/audit/checks/shellRisk.js'
 import { checkSecrets, redactSecrets } from '../src/audit/checks/secrets.js'
 import { checkAgentConfig } from '../src/audit/checks/agentConfig.js'
+import { getLineEvidence } from '../src/audit/evidence.js'
 
 // Each rewrite is compared with the expression it replaced, kept only here:
 // those expressions take quadratic time or worse on hostile input.
@@ -270,6 +271,36 @@ describe('credential patterns on hostile input stay linear', () => {
     [
       'MCP arguments of many credentials',
       mcpArgs(Array.from({ length: 50_000 }, (_, i) => (i % 2 ? `Zq81mm${i}` : '--api-key'))),
+    ],
+    // Closing brackets, paths, and masking across a file (review of #153).
+    ['a value followed by closing brackets', secrets(`token=a1${run(')')}`)],
+    ['a value of closing brackets then a letter', secrets(`token=a1${run(')')}x`)],
+    ['repeated bracketed assignments', secrets(run('(token=a1b2c3d4) '))],
+    ['a value of slashes ending in an extension', secrets(`token=a1${run('/')}.md`)],
+    ['a value of dots', secrets(`token=a1${run('.')}`)],
+    ['a value of dotted segments', secrets(`token=a1${run('.ab')}`)],
+    ['repeated named non-credential tokens', secrets(run('next_page_token=a1b2c3d4 '))],
+    [
+      'evidence for every line of a file of distinct credentials',
+      () => {
+        const content = Array.from(
+          { length: 20_000 },
+          (_, i) =>
+            `token=Zq81mm${i.toString(36).padStart(6, '0')} and Zq81mm${(i + 1).toString(36).padStart(6, '0')}`,
+        ).join('\n')
+        for (let line = 1; line <= 20_000; line++) getLineEvidence(content, line)
+      },
+    ],
+    [
+      'MCP arguments of many escaped credentials',
+      () =>
+        checkAgentConfig(
+          '.mcp.json',
+          `{"mcpServers": {"s": {"command": "npx", "args": [${Array.from(
+            { length: 20_000 },
+            (_, i) => `"--api-key", "Zq\\u0038${i.toString(36).padStart(8, '0')}"`,
+          ).join(', ')}]}}}`,
+        ),
     ],
   ])('%s', (_name, check) => {
     const started = performance.now()

@@ -1,5 +1,11 @@
 import { toDisplayText } from '../text/displayText.js'
-import { MAX_VALUES_PER_LINE, maskLine, maskWholeLine, redactSecrets } from './checks/secrets.js'
+import {
+  createMaskLookup,
+  maskedValuesOn,
+  MAX_VALUES_PER_LINE,
+  maskLine,
+  maskWholeLine,
+} from './checks/secrets.js'
 
 const MAX_EVIDENCE_LENGTH = 160
 
@@ -8,19 +14,57 @@ const MAX_EVIDENCE_LENGTH = 160
 // the total work linear in the file's size.
 let cachedContent: string | undefined
 let cachedLines: string[] = []
+let cachedMasks: ((line: string) => string[]) | undefined
 const cachedEvidence = new Map<number, string>()
 
 function linesOf(content: string): string[] {
   if (content !== cachedContent) {
     cachedContent = content
     cachedLines = content.split('\n')
+    cachedMasks = undefined
     cachedEvidence.clear()
   }
   return cachedLines
 }
 
-function format(raw: string): string {
-  return toDisplayText(redactSecrets(raw).replace(/\s+/g, ' ').trim()).slice(0, MAX_EVIDENCE_LENGTH)
+/** Every credential the patterns find anywhere in `content`. */
+export function credentialValuesIn(content: string): string[] {
+  const values = new Set<string>()
+  for (const line of content.split('\n')) {
+    for (const value of maskedValuesOn(line)) values.add(value)
+  }
+  return [...values]
+}
+
+// A credential found on one line of a file is masked on every line of it,
+// where the patterns alone would miss it ("rotate <value> soon").
+function fileMasksFor(content: string, line: string): string[] {
+  linesOf(content)
+  cachedMasks ??= createMaskLookup(credentialValuesIn(content))
+  return cachedMasks(line)
+}
+
+function format(masked: string): string {
+  return toDisplayText(masked.replace(/\s+/g, ' ').trim()).slice(0, MAX_EVIDENCE_LENGTH)
+}
+
+/**
+ * Line `line` of `content` with every credential found in the file masked,
+ * and each of `secrets`, values to mask that the patterns would not find,
+ * such as a configured env value. Past MAX_VALUES_PER_LINE values the whole
+ * line is hidden but for at most four characters of a token it starts with.
+ */
+export function maskedLineOf(content: string, line: number, secrets: string[] = []): string {
+  const raw = linesOf(content)[line - 1] ?? ''
+  const found = fileMasksFor(content, raw)
+  if (secrets.length > MAX_VALUES_PER_LINE || found.length > MAX_VALUES_PER_LINE) {
+    return maskWholeLine(raw)
+  }
+  const extra = [...new Set([...secrets, ...found])]
+  if (extra.length > MAX_VALUES_PER_LINE) return maskWholeLine(raw)
+  // Credentials the patterns find are located on the original line too: once
+  // part of one is masked, the patterns skip what is left of it.
+  return maskLine(raw, extra)
 }
 
 /**
@@ -30,20 +74,14 @@ function format(raw: string): string {
  * to mask that the patterns would not find, such as a configured env value.
  */
 export function getLineEvidence(content: string, line: number, secrets: string[] = []): string {
-  const lines = linesOf(content)
+  linesOf(content)
   if (secrets.length === 0) {
     let evidence = cachedEvidence.get(line)
     if (evidence === undefined) {
-      evidence = format(lines[line - 1] ?? '')
+      evidence = format(maskedLineOf(content, line))
       cachedEvidence.set(line, evidence)
     }
     return evidence
   }
-  const raw = lines[line - 1] ?? ''
-  // Each value is one pass over the line. Past the limit, the whole line is
-  // hidden but for at most four characters of a token it starts with.
-  if (secrets.length > MAX_VALUES_PER_LINE) return format(maskWholeLine(raw))
-  // Credentials the patterns find are located on the original line too: once
-  // part of one is masked, the patterns skip what is left of it.
-  return format(maskLine(raw, secrets))
+  return format(maskedLineOf(content, line, secrets))
 }

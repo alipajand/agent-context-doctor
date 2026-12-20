@@ -44,8 +44,41 @@ const CREDENTIAL_NAME =
 const NAME_REPORTED_BEFORE =
   /^(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)$/i
 
+// Tokens that are not credentials, though named like one: pagination
+// cursors and anti-forgery tokens.
+const NOT_A_CREDENTIAL_BEFORE = '(?<!(?:page|next|csrf|xsrf)[_-])'
+
 // A flag's value never starts like a path, another flag, or a variable.
 const ARGUMENT_VALUE = '[^\\s"\'`,;./~$-][^\\s"\'`,;]{7,}'
+
+/**
+ * A value without the brackets that close around it, as in `(token=…)`, a
+ * Markdown link, or a `Bash(… --token …:*)` rule. A value that still holds a
+ * bracket is a call or an index, which looksLikeCredential rejects.
+ */
+function withoutClosingBrackets(value: string): string {
+  let end = value.length
+  while (end > 0 && (value[end - 1] === ')' || value[end - 1] === ']')) end--
+  if (end === value.length) return value
+  if (value.startsWith(':*', end - 2)) end -= 2
+  return value.slice(0, end)
+}
+
+const FILE_EXTENSION =
+  /\.(?:md|mdx|txt|json|ya?ml|toml|ini|cfg|conf|env|pem|key|crt|cer|der|p12|pfx|pub|asc|gpg|sh|bash|zsh|ps1|py|js|mjs|cjs|ts|rb|go|html?|xml|csv|log)$/i
+
+/**
+ * A file path rather than a credential: it starts like one (`/`, `./`,
+ * `../`, `~`), names a file (`token2.txt`), or holds a `/` and ends in an
+ * extension (`keys/dev.pem`). Base64 credentials can hold a `/` but no dot.
+ */
+export function looksLikePath(value: string): boolean {
+  return (
+    /^(?:\.{0,2}\/|~)/.test(value) ||
+    FILE_EXTENSION.test(value) ||
+    (value.includes('/') && /\.[A-Za-z0-9]{1,8}$/.test(value))
+  )
+}
 
 // Well-known credential formats. All are anchored on distinctive prefixes so
 // ordinary prose does not match.
@@ -77,7 +110,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     label: 'credential assignment',
     // `name=value`, `name: value`, and a quoted JSON or YAML key.
     pattern: new RegExp(
-      `(?:\\b|(?<=_))(${CREDENTIAL_NAME})\\b(["']?)\\s*[:=]\\s*["']?([^\\s"'\`,;]{8,})`,
+      `(?:\\b|(?<=_))${NOT_A_CREDENTIAL_BEFORE}(${CREDENTIAL_NAME})\\b(["']?)\\s*[:=]\\s*["']?([^\\s"'\`,;]{8,})`,
       'gi',
     ),
     severity: 'medium',
@@ -95,7 +128,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     // segment of the flag ends at a dash or underscore, so the segments split
     // only one way and a long flag is read once.
     pattern: new RegExp(
-      `(?:^|(?<=[\\s"'\`(\\[]))--?(?:[A-Za-z0-9]+[-_])*(?:${CREDENTIAL_NAME})(?:\\s+["']?|["']\\s*,\\s*["'])(${ARGUMENT_VALUE})`,
+      `(?:^|(?<=[\\s"'\`(\\[]))--?(?:[A-Za-z0-9]+[-_])*${NOT_A_CREDENTIAL_BEFORE}(?:${CREDENTIAL_NAME})(?:\\s+["']?|["']\\s*,\\s*["'])(${ARGUMENT_VALUE})`,
       'gi',
     ),
     severity: 'medium',
@@ -200,10 +233,11 @@ function findSecrets(line: string, reportedElsewhere?: ReadonlySet<string>): Lin
     reportedBefore,
   } of SECRET_PATTERNS) {
     for (const match of line.matchAll(pattern)) {
-      const value = match[group]
-      if (!value || PLACEHOLDER.test(value)) continue
+      const value = generic ? withoutClosingBrackets(match[group] ?? '') : match[group]
+      if (!value || value.length < 8 || PLACEHOLDER.test(value)) continue
       if (looksReal && !looksReal(value)) continue
       const isNew = reportedBefore !== undefined && !reportedBefore(match, line)
+      if (isNew && looksLikePath(value)) continue
       if (isNew && TOKEN_AT_START.test(value)) continue
       if (!shown) values.add(value)
       if (isNew && reportedElsewhere?.has(value)) continue
@@ -227,6 +261,49 @@ const PRIVATE_KEY_HEADER = new RegExp(
 /** Whether `text` holds a private key header. */
 export function hasPrivateKeyHeader(text: string): boolean {
   return PRIVATE_KEY_HEADER.test(text)
+}
+
+/** Every value the patterns mask on `line`. */
+export function maskedValuesOn(line: string): ReadonlySet<string> {
+  return findSecrets(line).values
+}
+
+// Every credential value is at least this long (the patterns and
+// isLiteralCredential require it), so its first characters can key a lookup
+// of the values a line may contain.
+const MASK_KEY_LENGTH = 8
+
+/**
+ * The values of `values` to mask on each line: a credential found in one
+ * place is masked wherever else it appears, such as in a URL, an argument,
+ * or another file. Up to MAX_VALUES_PER_LINE values, every line gets them all.
+ */
+export function createMaskLookup(values: string[]): (line: string) => string[] {
+  if (values.length <= MAX_VALUES_PER_LINE) return () => values
+  const byKey = new Map<string, string[]>()
+  for (const value of values) {
+    const key = value.slice(0, MASK_KEY_LENGTH)
+    const group = byKey.get(key)
+    if (group) group.push(value)
+    else byKey.set(key, [value])
+  }
+  return (line) => {
+    const found = new Set<string>()
+    // Bounded so that many values sharing a prefix cannot make a line
+    // quadratic; past the budget the line is treated as holding them all,
+    // which masks it entirely.
+    let budget = line.length * 4 + 4096
+    for (let i = 0; i + MASK_KEY_LENGTH <= line.length; i++) {
+      const candidates = byKey.get(line.slice(i, i + MASK_KEY_LENGTH))
+      if (!candidates) continue
+      for (const value of candidates) {
+        budget -= value.length
+        if (budget < 0 || found.size > MAX_VALUES_PER_LINE) return values
+        if (line.startsWith(value, i)) found.add(value)
+      }
+    }
+    return [...found]
+  }
 }
 
 /**
