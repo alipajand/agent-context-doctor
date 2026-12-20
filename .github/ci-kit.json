@@ -39,6 +39,8 @@
     "LICENSE",
     ".env.example",
     ".gitignore",
-    ".vscode/**"
+    ".vscode/**",
+    ".github/ISSUE_TEMPLATE/**",
+    ".github/dependabot.yml"
   ]
 }
