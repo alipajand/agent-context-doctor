@@ -793,7 +793,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
       if (rel.endsWith('SKILL.md')) {
-        issues.push(...checkFrontmatterHooks(rel, content))
+        issues.push(...filterSuppressedIssues(rel, content, checkFrontmatterHooks(rel, content)))
         const pluginRoot = rel.slice(0, Math.max(0, rel.lastIndexOf('skills/') - 1)) || '.'
         for (const hook of frontmatterHooks(content)) {
           declared.push({ ...hook, declaredIn: rel, pluginRoot })
