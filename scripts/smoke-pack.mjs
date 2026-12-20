@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+process.exit(1)
 // Packs this package, installs the tarball into an empty project with npm (and pnpm when it is
 // on PATH), and checks what a user would get from the registry: the files in the tarball, every
 // bin answering --version with the package version, the library entry point importing, and the
