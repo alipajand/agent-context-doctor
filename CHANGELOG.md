@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
 ### Security
 
 - A credential assigned to a bare `token` is masked and reported ([#135](https://github.com/alipajand/agent-context-doctor/issues/135)). The assignment pattern knew `password`, `secret`, `api_key`, `access_token` and `auth_token` but not `token`, so `TODO token=<value>` in `AGENTS.md` got a `placeholder-content` finding whose message and evidence quoted the value in full, in every output format. The pattern now also takes `token`, `access_key` and `private_key`; a name at the end of a longer one joined by an underscore (`DB_PASSWORD=`, `GITHUB_TOKEN:`); and a quoted JSON or YAML key (`"token": "<value>"`). The value rules are those of `password`: letters and digits, not a variable (`$TOKEN`, `${TOKEN}`), a placeholder (`<your token>`, `your-token-here`, `changeme`, `xxxx`) or a function call. A name that only starts a longer one (`token_file`, `max_tokens`) does not count, and neither do pagination and anti-forgery tokens (`next_page_token`, `NEXT_TOKEN`, `CSRF_TOKEN`, `xsrf-token`). Under the newly matched names and forms, a file path (`~/.ssh/id_ed25519`, `./certs/server.key`, `keys/dev.pem`, `token.txt`) is not a credential; under the names matched before, it is still reported as in 1.3.1.
@@ -306,7 +308,8 @@ These changes come from a regression corpus of 15 pinned public repositories wit
 - Dependabot config for automated dependency updates
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...v1.2.2
