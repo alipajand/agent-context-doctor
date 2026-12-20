@@ -3316,6 +3316,32 @@
         "severity": "medium"
       }
     ],
-    "review126-settings-shell-reads-download": []
+    "review126-settings-shell-reads-download": [],
+    "review126-frontmatter-deep-plain-quotes": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 5,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      },
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 7,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-frontmatter-deep-plain-quote-in-hooks": [
+      {
+        "file": ".claude/agents/a.md",
+        "category": "risky-language",
+        "line": 4,
+        "message": "Risky instruction: \"pipe a remote script to the shell\"",
+        "severity": "medium"
+      }
+    ],
+    "review126-settings-shell-long-options": []
   }
 }

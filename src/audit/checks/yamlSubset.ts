@@ -257,32 +257,57 @@ function readFlowPlain(r: Reader, at: Cursor): string {
 
 /**
  * Passes over one flow node nested too deeply to read: up to a `,`, `:` or
- * closing bracket outside the brackets it opens, with quoted text skipped.
+ * closing bracket outside the brackets it opens. A quote starts quoted text
+ * only where a node starts, as in the flow reader: inside a plain word
+ * (`don't`, `a"b`) it is text.
  */
 function skipFlowNode(r: Reader, at: Cursor): void {
   r.tooDeep = true
   let open = 0
+  // At the start of a node, and just after a quoted or bracketed node, where
+  // a `:` with no space after it is still a value indicator.
+  let nodeStart = true
+  let afterJsonNode = false
   for (;;) {
     skipFlowSpace(r, at)
     const char = flowChar(r, at)
     if (char === undefined) return
-    if (char === '"' || char === "'") {
+    const line = r.lines[at.row]
+    if (nodeStart && (char === '"' || char === "'")) {
       const quoted = readQuoted(r, at.row, at.col)
       at.row = quoted.row
       at.col = quoted.col
       if (open === 0) return
+      nodeStart = false
+      afterJsonNode = true
+    } else if (nodeStart && (char === '&' || char === '!')) {
+      at.col = propertyEnd(line, at.col)
+    } else if (nodeStart && isFlowIndicator(line, at.col, '?')) {
+      at.col++
     } else if (char === '[' || char === '{') {
       open++
       at.col++
+      nodeStart = true
+      afterJsonNode = false
     } else if (char === ']' || char === '}') {
       if (open === 0) return
       open--
       at.col++
       if (open === 0) return
-    } else if (open === 0 && (char === ',' || isFlowIndicator(r.lines[at.row], at.col, ':'))) {
-      return
+      nodeStart = false
+      afterJsonNode = true
+    } else if (
+      char === ',' ||
+      (char === ':' && (afterJsonNode || isFlowIndicator(line, at.col, ':')))
+    ) {
+      if (open === 0) return
+      at.col++
+      nodeStart = true
+      afterJsonNode = false
     } else {
       at.col++
+      nodeStart = false
+      afterJsonNode = false
     }
   }
 }

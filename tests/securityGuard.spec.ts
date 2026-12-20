@@ -1000,6 +1000,38 @@ const FIXED_MISSES: FixedMiss[] = [
     severity: 'high',
     message: 'downloads and runs a remote script',
   },
+  {
+    case: 'review126-frontmatter-deep-plain-quotes',
+    file: '.claude/agents/a.md',
+    line: 5,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'review126-frontmatter-deep-plain-quote-in-hooks',
+    file: '.claude/agents/a.md',
+    line: 4,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'review126-settings-shell-long-options',
+    file: '.claude/settings.json',
+    line: 8,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
+  {
+    case: 'review126-settings-shell-long-options',
+    file: '.claude/settings.json',
+    line: 18,
+    category: 'agent-config',
+    severity: 'high',
+    message: 'downloads and runs a remote script',
+  },
 ]
 
 const findingKey = (file: string, category: string, line: number, message: string): string =>

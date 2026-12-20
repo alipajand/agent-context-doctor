@@ -42,12 +42,13 @@ function isShellStage(stage: string): boolean {
 const RUNS_DOWNLOAD =
   /(?:^|[\s;&|(])(?:eval|source|\.|(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|z|da|k|a)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c)\s+["']?(?:\$\(|<\(|`)\s*(?:sudo\s+)?(?:curl|wget|fetch|iwr|Invoke-WebRequest)\b/i
 const SHELL_OF_DOWNLOAD = /\b(?:ba|z)?sh\s+(?:-c\s+)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
-// Any shell, after options, reading a download as its script or its input:
-// `dash <(curl URL)`, `bash -s < <(curl URL)`. The shell starts after a
-// character that cannot be part of an option, so each run of options is read
-// from one start only.
+// Any shell, after short or long options and `--`, reading a download as its
+// script or its input: `dash <(curl URL)`, `bash -s -- --yes < <(curl URL)`.
+// The shell starts a word or follows a `/`, so `./deploy.sh -v <(curl …)` is
+// a script, not a shell. An option cannot hold a character that starts a
+// shell, so each run of options is read from one start only.
 const SHELL_READS_DOWNLOAD =
-  /(?:^|[^\w-])(?:ba|z|da|k|a)?sh(?:\s+-[a-z]+)*\s+(?:-c\s+|<\s*)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
+  /(?:^|[\s;&|(/])(?:ba|z|da|k|a)?sh(?:\s+-[a-z-]*)*\s+(?:-c\s+|<\s*)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
 const CURL_UPLOAD =
   /\s(?:-d|--data(?:-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file)(?:\s|=)/i
 const WGET_POST = /\s--post-(?:data|file)\b/i
