@@ -848,7 +848,12 @@ export function patternPrerequisitesFor(rule: MakePatternRule, name: string): st
   if (name.length <= prefix.length + suffix.length) return null
   if (!name.startsWith(prefix) || !name.endsWith(suffix)) return null
   const stem = name.slice(prefix.length, name.length - suffix.length)
-  return rule.prerequisites.map((p) => p.replace('%', stem))
+  // GNU make puts the stem in place of the first `%` of each prerequisite
+  // only; any later `%` is literal (`t%: p%.x%` builds `t1` from `p1.x%`).
+  return rule.prerequisites.map((p) => {
+    const i = p.indexOf('%')
+    return i < 0 ? p : p.slice(0, i) + stem + p.slice(i + 1)
+  })
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   extractMakeTargets,
   parseMakeTargets,
   parseMakefile,
+  patternPrerequisitesFor,
   extractCommands,
   checkCommandAlignment,
   checkCommandsWithoutPackageJson,
@@ -696,6 +697,12 @@ describe('nested package scripts after explicit cd commands (#115 review)', () =
 })
 
 describe('make targets that GNU make runs (#131)', () => {
+  it('puts the stem only in place of the first % of a prerequisite, as GNU make does', () => {
+    const rule = { target: 't%', prerequisites: ['p%.x%', 'q.txt'] }
+    expect(patternPrerequisitesFor(rule, 't1')).toEqual(['p1.x%', 'q.txt'])
+    expect(patternPrerequisitesFor(rule, 'x1')).toBeNull()
+  })
+
   async function write(rel: string, content: string): Promise<void> {
     await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
     await fs.writeFile(path.join(tmpDir, rel), content)
