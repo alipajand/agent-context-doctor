@@ -716,3 +716,246 @@ describe('gitignore negation under an excluded parent (#114)', () => {
     ])
   })
 })
+
+describe('remaining false-positive classes (#103)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-103-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => `${i.line}: ${i.message.replace(/^.*: /, '')}`)
+
+  describe('alternatives', () => {
+    it.each([
+      ['two paths joined by "or"', 'Use `config/local.yml` or `config/default.yml`.'],
+      ['an Oxford list', 'Read `config/a.yml`, `config/b.yml`, or `config/default.yml`.'],
+      [
+        'a list without the Oxford comma',
+        'Read `config/a.yml`, `config/b.yml` or `config/default.yml`.',
+      ],
+      ['a slash', 'Use `config/local.yml` / `config/default.yml`.'],
+      ['a parenthesised fallback', 'Read `config/local.yml` (or `config/default.yml`).'],
+      ['bare file names', 'Configure ESLint in `.eslintrc.json` or `eslint.config.json`.'],
+    ])('does not report a missing alternative when another one exists: %s', async (_name, line) => {
+      await write('config/default.yml')
+      await write('eslint.config.json')
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('reports every alternative when none of them exists', async () => {
+      await write('AGENTS.md', 'Use `config/local.yml` or `config/default.yml`.')
+      expect(await refIssues()).toEqual(['1: "config/local.yml"', '1: "config/default.yml"'])
+    })
+
+    it.each([
+      ['an "and" list', 'Read `docs/missing.md` and `docs/present.md`.'],
+      ['a plain comma list', 'Read `docs/missing.md`, `docs/present.md`.'],
+      ['a list that ends in "and"', 'Read `docs/a.md`, `docs/missing.md`, and `docs/present.md`.'],
+      [
+        'an "or" in another clause',
+        'Read `docs/missing.md`, then edit `docs/a.md` or `docs/present.md`.',
+      ],
+      ['explicit links', 'See [guide](docs/missing.md) or [other](docs/present.md).'],
+      ['a negated list', 'You MUST NOT edit `docs/present.md` or `docs/missing.md` by hand.'],
+    ])('still reports a missing path that is not an alternative: %s', async (_name, line) => {
+      await write('docs/present.md')
+      await write('docs/a.md')
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual(['1: "docs/missing.md"'])
+    })
+
+    it('does not report the missing entries of a list of candidates tried in order', async () => {
+      await write('CONTRIBUTING.md')
+      await write(
+        'AGENTS.md',
+        [
+          'Fetch the guidelines. Use the **first one found**:',
+          '',
+          '1. `CONTRIBUTING.md` (repo root)',
+          '2. `.github/CONTRIBUTING.md`',
+          '3. `docs/CONTRIBUTING.md`',
+          '',
+          'Check skill directories in precedence order:',
+          '',
+          '1. `.squad/skills/` — team-earned skills.',
+          '2. `.github/skills/` — the playbook.',
+          '',
+          'Then read `docs/after.md`.',
+        ].join('\n'),
+      )
+      await write('.github/skills/a.md')
+      expect(await refIssues()).toEqual(['12: "docs/after.md"'])
+    })
+
+    it('does not count an alternative outside the repository as present', async () => {
+      await write('docs/AGENTS.md', 'Read `./../../outside.md` or `docs/missing.md`.')
+      expect((await refIssues()).map((i) => i.replace(/^\d+: /, ''))).toEqual(['"docs/missing.md"'])
+    })
+
+    it('reports a list of candidates when none of them exists', async () => {
+      await write(
+        'AGENTS.md',
+        ['Use the first one found:', '', '- `docs/a.md`', '- `docs/b.md`'].join('\n'),
+      )
+      expect(await refIssues()).toEqual(['3: "docs/a.md"', '4: "docs/b.md"'])
+    })
+
+    it('still reports the entries of an ordinary list', async () => {
+      await write('docs/a.md')
+      await write(
+        'AGENTS.md',
+        ['Read these files:', '', '- `docs/a.md`', '- `docs/b.md`'].join('\n'),
+      )
+      expect(await refIssues()).toEqual(['4: "docs/b.md"'])
+    })
+  })
+
+  describe('files the agent produces', () => {
+    it('does not report the entries of a list of files to write', async () => {
+      await write(
+        'AGENTS.md',
+        [
+          '## Outputs',
+          '',
+          'Write these files under `out/run/`:',
+          '',
+          '- `perf.yaml`',
+          '- `analysis/summary.md`',
+          '- `raw/`',
+          '',
+          'Then read `docs/missing.md`.',
+        ].join('\n'),
+      )
+      expect(await refIssues()).toEqual(['9: "docs/missing.md"'])
+    })
+
+    it('still reports the entries of a list of files to read or commit', async () => {
+      await write(
+        'AGENTS.md',
+        [
+          'Before you write code, read:',
+          '',
+          '- `docs/missing.md`',
+          '',
+          'Generate the client and commit these files:',
+          '',
+          '- `api/client.yaml`',
+        ].join('\n'),
+      )
+      expect(await refIssues()).toEqual(['3: "docs/missing.md"', '7: "api/client.yaml"'])
+    })
+
+    it('does not report a single name under a placeholder directory', async () => {
+      await write(
+        'AGENTS.md',
+        [
+          'Finalize files must exist at `<EXP_ROOT>/final/` — `recommended_config.md`, `reproduced_commands.sh`, and `known_limitations.md`.',
+          'Under `DEPLOY_ROOT/next-candidate/`, keep `deploy-draft.yaml`.',
+          'Write under `<DEPLOY_ROOT>/benchmark/`:',
+          '',
+          '- `aiperf-config.yaml`',
+          '- `raw_aiperf/`',
+        ].join('\n'),
+      )
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a repository path after a placeholder directory', async () => {
+      await write(
+        'AGENTS.md',
+        'Results go to `<EXP_ROOT>/final/`; the schema is in `docs/schema.md`. Read `SETUP.md`.',
+      )
+      expect(await refIssues()).toEqual(['1: "docs/schema.md"', '1: "SETUP.md"'])
+    })
+
+    it('reads a production verb before an earlier code span in the window', async () => {
+      await write('.github/workflows/package.json')
+      await write(
+        'AGENTS.md',
+        '- **Fixing PRs**: Routes to `dependabot` prompt — use this when Dependabot opens PRs that modify generated manifest files (`.github/workflows/package.json`, `.github/workflows/requirements.txt`). Never merge those PRs directly.',
+      )
+      expect(await refIssues()).toEqual([])
+    })
+  })
+
+  describe('illustrative names and provenance', () => {
+    it.each([
+      [
+        'an example post after a date',
+        '- Post at `src/blog/2025/05-10-my-post/post.mdx` → styles.',
+      ],
+      ['an example name with a prefix', 'Add `docs/guides/01-my-guide.md` for a new guide.'],
+      [
+        'the source code was derived from',
+        'The cache is derived from `kubernetes-sigs/cluster-api/util/cache.go`.',
+      ],
+      ['the source code was ported from', 'This parser was ported from `upstream/lib/parse.py`.'],
+    ])('does not report %s', async (_name, line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it.each([
+      [
+        'a name that only contains "my"',
+        'Read `docs/dummy-data/army_list.md`.',
+        '"docs/dummy-data/army_list.md"',
+      ],
+      ['a path after "from" alone', 'Load settings from `config/app.yml`.', '"config/app.yml"'],
+      [
+        'a path the sentence derives',
+        'Derive the schema from `docs/schema.md`.',
+        '"docs/schema.md"',
+      ],
+    ])('still reports %s', async (_name, line, target) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual([`1: ${target}`])
+    })
+  })
+
+  describe('links and module specifiers', () => {
+    it('does not read Markdown link syntax inside a code span as a link', async () => {
+      await write(
+        '.github/agents/docs.md',
+        'Use relative links: `[Contributing](../contributing)`.',
+      )
+      await write('.github/copilot-instructions.md', 'See `.github/agents/docs.md`.')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reads a link next to a code span', async () => {
+      await write('AGENTS.md', 'Use `relative` links: [Contributing](docs/contributing.md).')
+      expect(await refIssues()).toEqual(['1: "docs/contributing.md"'])
+    })
+
+    it('reads a module specifier whose first segment is only a nested directory as a module', async () => {
+      await write('packages/types/next/index.d.ts')
+      await write(
+        'AGENTS.md',
+        '- **`next/navigation.js` (with .js extension):** Libraries like `nuqs` import with the `.js` extension.',
+      )
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a missing module-like path below a top-level directory', async () => {
+      await write('next/index.ts')
+      await write('pkg/AGENTS.md', 'Import `next/navigation.js` in components.')
+      expect(await refIssues()).toEqual(['1: "next/navigation.js"'])
+    })
+  })
+})

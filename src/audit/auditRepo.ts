@@ -244,8 +244,8 @@ async function existsBelow(
  * resolve outside the repository are never probed. A path a .gitignore
  * matches is expected to be absent, a bare file name counts as present when
  * a file with that name exists anywhere in the repository, and a module
- * specifier (`next/navigation.js`) is not a path when no directory has the
- * name of its first segment.
+ * specifier (`next/navigation.js`) is not a path when neither the file's
+ * directory nor any of its ancestors holds its first segment.
  */
 async function findMissingReferences(
   repoPath: string,
@@ -287,12 +287,18 @@ async function findMissingReferences(
     if (ignored) continue
     if (bare && (await context.nameExists(target))) continue
     if (!bare && (await existsBelow(repoPath, context, filePath, target))) continue
-    if (
-      moduleLike &&
-      (await context.paths.complete()) &&
-      (await context.paths.withSuffix(target.split('/')[0], true, 1)).length === 0
-    ) {
-      continue
+    if (moduleLike) {
+      // A repository path starts at a directory the file can reach; a first
+      // segment that only names a directory deeper in the tree
+      // (`packages/types/next/`) does not make `next/navigation.js` one.
+      let reachable = false
+      for (const base of bases) {
+        if (await existsInside(path.resolve(base, target.split('/')[0]))) {
+          reachable = true
+          break
+        }
+      }
+      if (!reachable) continue
     }
     missing.add(target)
   }
