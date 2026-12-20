@@ -5,7 +5,7 @@
 you this tool and runs someone else's code.
 
 Until then, run a release from GitHub. npm builds the CLI when it fetches it. Pin the release's
-commit SHA, because tags can be moved: `da51cbd1f2251c1f04df9e1a0722478de9dbb3c0` is `v1.2.0`.
+commit SHA, because tags can be moved: `8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2` is `v1.2.1`.
 
 ## Requirements
 
@@ -17,7 +17,7 @@ commit SHA, because tags can be moved: `da51cbd1f2251c1f04df9e1a0722478de9dbb3c0
 
 ```bash
 npx --yes --allow-git=all \
-  --package=github:alipajand/agent-context-doctor#da51cbd1f2251c1f04df9e1a0722478de9dbb3c0 \
+  --package=github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 \
   -- acd audit
 ```
 
@@ -31,7 +31,7 @@ Prefer `npx`. On npm 11, a global install from git fails while building the CLI:
 `tsc: command not found`. On npm 12 it works:
 
 ```bash
-npm install -g --allow-git=all github:alipajand/agent-context-doctor#da51cbd1f2251c1f04df9e1a0722478de9dbb3c0
+npm install -g --allow-git=all github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2
 acd audit
 ```
 
@@ -42,13 +42,13 @@ pnpm 11 and later refuse to build a git package that is not allowed in `pnpm-wor
 
 ```yaml
 allowBuilds:
-  '@alipajand/agent-context-doctor@https://codeload.github.com/alipajand/agent-context-doctor/tar.gz/da51cbd1f2251c1f04df9e1a0722478de9dbb3c0': true
+  '@alipajand/agent-context-doctor@https://codeload.github.com/alipajand/agent-context-doctor/tar.gz/8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2': true
 ```
 
 Then add the package and run it:
 
 ```bash
-pnpm add -D github:alipajand/agent-context-doctor#da51cbd1f2251c1f04df9e1a0722478de9dbb3c0
+pnpm add -D github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2
 pnpm acd audit
 ```
 
