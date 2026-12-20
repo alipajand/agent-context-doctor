@@ -8,6 +8,15 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `broken-references` no longer reports a missing path that is offered as an alternative to one that exists: "`config/local.yml` or `config/default.yml`", "`a`, `b`, or `c`", "`a` / `b`", "(or `b`)", or the leading paths of a list of candidates introduced as "Use the first one found:" or "in precedence order:". When none of the alternatives exists, each one is still reported, and paths joined by "and", or by "or" in a negated clause, are checked one by one ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- `broken-references` no longer reports files the agent is told to write when they are listed after a lead-in such as "Write these files under `out/`:", single names relative to a placeholder directory ("at `<EXP_ROOT>/final/` — `summary.md`"), illustrative names after a prefix (`05-10-my-post/`), or code a sentence says was derived, copied, or ported from another project ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- A production verb before an earlier code span in the same clause is read again. A window that started inside a code span paired the wrong backticks, so "PRs that modify generated manifest files (`a`, `b`)" reported `b` ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- Markdown link syntax inside a code span (`` `[Contributing](../contributing)` ``) is no longer checked as a link ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- A module specifier such as `next/navigation.js` in a sentence about imports is no longer reported because a directory of that name exists somewhere deeper in the tree (`packages/types/next/`). It is still checked when its first segment exists in the instruction file's directory or a directory above it ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+- `placeholder-content` no longer reports upper-case marker names joined by "or" or "and" ("Use TODO or FIXME markers"). "TODO or later" and "TODO: … or …" are still reported ([#103](https://github.com/alipajand/agent-context-doctor/issues/103)).
+
 ## [1.2.2] - 2026-12-19
 
 ### Security
