@@ -1,0 +1,570 @@
+{
+  "description": "Inputs where a narrower false-positive rule must still report what 1.2.2 reports: a missing file or a placeholder that an alternative, a list lead-in, a placeholder directory, a module specifier, an illustrative name, or a marker sentence could hide (#103, review of #125). expected lists each finding as file:line followed by the missing target, or PH for placeholder-content. A file the lead-in itself says to write (\"Create these files:\", \"Write the output to:\") is left out of expected: it is produced, not stale. `config.yaml` next to an existing `config.yml` is one file with another extension, so it is left out of expected too.",
+  "cases": [
+    {
+      "name": "slash-one-missing",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSee `docs/a.md`/`docs/b.md` for details.\n",
+        "README.md": "# r\n",
+        "docs/b.md": "x"
+      },
+      "expected": ["AGENTS.md:3 docs/a.md"]
+    },
+    {
+      "name": "enum-or-list",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWhen you change `src/api.ts`, `src/db.ts`, or `src/auth.ts`, run the integration tests.\n",
+        "README.md": "# r\n",
+        "src/api.ts": ""
+      },
+      "expected": ["AGENTS.md:3 src/auth.ts", "AGENTS.md:3 src/db.ts"]
+    },
+    {
+      "name": "comma-list-trailing-or",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKey files: `README.md`, `docs/ARCH.md`, `docs/API.md`, `config.yml` or `config.yaml`.\n",
+        "README.md": "# r\n",
+        "config.yml": ""
+      },
+      "expected": ["AGENTS.md:3 docs/API.md", "AGENTS.md:3 docs/ARCH.md"]
+    },
+    {
+      "name": "comma-list-mid-slash-and",
+      "files": {
+        "AGENTS.md": "# Agents\n\nBefore editing, read `docs/STYLE.md`, `docs/setup.md`/`docs/setup-win.md`, and `docs/ARCH.md`.\n",
+        "README.md": "# r\n",
+        "docs/STYLE.md": ""
+      },
+      "expected": [
+        "AGENTS.md:3 docs/ARCH.md",
+        "AGENTS.md:3 docs/setup-win.md",
+        "AGENTS.md:3 docs/setup.md"
+      ]
+    },
+    {
+      "name": "or-negation-after",
+      "files": {
+        "AGENTS.md": "# Agents\n\n`db/migrations/001.sql` or `db/migrations/002.sql` must never be modified.\n",
+        "README.md": "# r\n",
+        "db/migrations/002.sql": ""
+      },
+      "expected": ["AGENTS.md:3 db/migrations/001.sql"]
+    },
+    {
+      "name": "reading-order-list",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRead the following files in this order:\n\n- `README.md`\n- `docs/ARCHITECTURE.md`\n- `docs/API.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:6 docs/ARCHITECTURE.md", "AGENTS.md:7 docs/API.md"]
+    },
+    {
+      "name": "reading-order-list2",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRead these docs in this order:\n\n- `docs/OVERVIEW.md`\n- `docs/ARCHITECTURE.md`\n\n",
+        "README.md": "# r\n",
+        "docs/OVERVIEW.md": ""
+      },
+      "expected": ["AGENTS.md:6 docs/ARCHITECTURE.md"]
+    },
+    {
+      "name": "steps-in-order",
+      "files": {
+        "AGENTS.md": "# Agents\n\nFollow these steps in the following order:\n\n1. `scripts/bootstrap.sh`\n2. `scripts/migrate.sh`\n\n",
+        "README.md": "# r\n",
+        "scripts/bootstrap.sh": ""
+      },
+      "expected": ["AGENTS.md:6 scripts/migrate.sh"]
+    },
+    {
+      "name": "produced-lead-nested",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCreate these files:\n\n- `out/report.md`, following:\n  - `docs/template.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:6 docs/template.md"]
+    },
+    {
+      "name": "produced-lead-create-pr-update",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCreate a PR that touches:\n\n- `src/routes.ts`\n- `docs/API.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/routes.ts", "AGENTS.md:6 docs/API.md"]
+    },
+    {
+      "name": "produced-lead-generating",
+      "files": {
+        "AGENTS.md": "# Agents\n\nBefore generating code, make sure you understand:\n\n- `src/routes.ts`\n- `docs/API.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/routes.ts", "AGENTS.md:6 docs/API.md"]
+    },
+    {
+      "name": "produced-lead-then-heading-list",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWrite the output to:\n\n- `out/a.json`\n\nImportant files:\n- `docs/API.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:8 docs/API.md"]
+    },
+    {
+      "name": "produced-lead-then-list-after-blank",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWrite the output to:\n\n- `out/a.json`\n\n- `docs/API.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:7 docs/API.md"]
+    },
+    {
+      "name": "placeholder-single-same-clause",
+      "files": {
+        "AGENTS.md": "# Agents\n\nInstall into `$PREFIX/bin` using `install.sh`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 install.sh"]
+    },
+    {
+      "name": "placeholder-claude-dir",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe hook `$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh` calls `lint.sh` and reads `CONTRIBUTING.md`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 CONTRIBUTING.md", "AGENTS.md:3 lint.sh"]
+    },
+    {
+      "name": "placeholder-lead-reporoot",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKey files (relative to `$REPO_ROOT/`):\n\n- `pyproject.toml`\n- `CONTRIBUTING.md`\n- `scripts/`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": [
+        "AGENTS.md:5 pyproject.toml",
+        "AGENTS.md:6 CONTRIBUTING.md",
+        "AGENTS.md:7 scripts/"
+      ]
+    },
+    {
+      "name": "derived-local",
+      "files": {
+        "AGENTS.md": "# Agents\n\nTypes in `src/types/` are derived from `api/openapi.yaml`; regenerate after editing it.\n",
+        "README.md": "# r\n",
+        "src/types/a.ts": ""
+      },
+      "expected": ["AGENTS.md:3 api/openapi.yaml"]
+    },
+    {
+      "name": "adapted-local",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe CSS is adapted from `styles/legacy.css`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 styles/legacy.css"]
+    },
+    {
+      "name": "module-deep",
+      "files": {
+        "AGENTS.md": "# Agents\n\nShared helpers live in the `utils/format.ts` module.\n",
+        "README.md": "# r\n",
+        "src/utils/date.ts": ""
+      },
+      "expected": ["AGENTS.md:3 utils/format.ts"]
+    },
+    {
+      "name": "module-deep-import",
+      "files": {
+        "AGENTS.md": "# Agents\n\nImport date helpers from `components/Button.tsx`.\n",
+        "README.md": "# r\n",
+        "src/components/Card.tsx": ""
+      },
+      "expected": ["AGENTS.md:3 components/Button.tsx"]
+    },
+    {
+      "name": "module-nested-file",
+      "files": {
+        "README.md": "",
+        "packages/web/AGENTS.md": "# a\n\nImport helpers from `lib/api.ts`.\n",
+        "packages/web/src/lib/x.ts": ""
+      },
+      "expected": ["packages/web/AGENTS.md:3 lib/api.ts"]
+    },
+    {
+      "name": "my-names",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSee `src/api/get_my_orders.py` and `src/pages/edit-my-profile/index.tsx`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": [
+        "AGENTS.md:3 src/api/get_my_orders.py",
+        "AGENTS.md:3 src/pages/edit-my-profile/index.tsx"
+      ]
+    },
+    {
+      "name": "ph-todo-or-tbd",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Deploy\n\nDeploy steps: TODO or TBD\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH", "AGENTS.md:5 PH"]
+    },
+    {
+      "name": "ph-todo-and-later",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Deploy\n\nTODO and FIXME: write this section.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH"]
+    },
+    {
+      "name": "lead-writing-tests-look-at",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWhen writing tests, look at these examples:\n\n- `tests/unit/user.test.ts`\n- `tests/e2e/login.spec.ts`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 tests/unit/user.test.ts", "AGENTS.md:6 tests/e2e/login.spec.ts"]
+    },
+    {
+      "name": "lead-creating-component-mirror",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWhen creating a new component, mirror the structure of:\n\n- `src/components/Button/`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/components/Button/"]
+    },
+    {
+      "name": "lead-before-writing-code-understand",
+      "files": {
+        "AGENTS.md": "# Agents\n\nBefore writing any code, make sure you understand:\n\n- `docs/ARCHITECTURE.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 docs/ARCHITECTURE.md"]
+    },
+    {
+      "name": "lead-new-file-next-to",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCreate new endpoints next to the existing ones in:\n\n- `src/api/routes/`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/api/routes/"]
+    },
+    {
+      "name": "lead-generated-from",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe API client is generated from:\n\n- `api/openapi.yaml`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 api/openapi.yaml"]
+    },
+    {
+      "name": "lead-arrow",
+      "files": {
+        "AGENTS.md": "# Agents\n\nPipeline → stages defined in:\n\n- `pipeline/stages.yml`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 pipeline/stages.yml"]
+    },
+    {
+      "name": "lead-nested-review",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWrite these files under `out/`:\n\n- `out/a.json`\n- Then review:\n  - `docs/REVIEW.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:7 docs/REVIEW.md"]
+    },
+    {
+      "name": "lead-priority-order-rules",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRules, in priority order:\n\n- `docs/SECURITY.md`\n- `docs/STYLE.md`\n\n",
+        "README.md": "# r\n",
+        "docs/STYLE.md": ""
+      },
+      "expected": ["AGENTS.md:5 docs/SECURITY.md"]
+    },
+    {
+      "name": "group-bare-anywhere",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSee `docs/SETUP.md` or `CONTRIBUTING.md`.\n",
+        "README.md": "# r\n",
+        "pkg/x/CONTRIBUTING.md": ""
+      },
+      "expected": ["AGENTS.md:3 docs/SETUP.md"]
+    },
+    {
+      "name": "group-partial-elsewhere",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEdit `src/routes.ts` or `handlers/user.ts`.\n",
+        "README.md": "# r\n",
+        "services/api/handlers/user.ts": ""
+      },
+      "expected": ["AGENTS.md:3 src/routes.ts"]
+    },
+    {
+      "name": "placeholder-inline-env-and",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSet `$HOME/.npmrc` with your token and run `setup.sh`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 setup.sh"]
+    },
+    {
+      "name": "placeholder-inline-workspace",
+      "files": {
+        "AGENTS.md": "# Agents\n\nOpen `${workspaceFolder}/` in VS Code and follow `CONTRIBUTING.md`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 CONTRIBUTING.md"]
+    },
+    {
+      "name": "placeholder-inline-file-not-dir",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe hook runs `$CLAUDE_PROJECT_DIR/.claude/hooks/fmt.sh` which applies `.prettierrc.json`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 .prettierrc.json"]
+    },
+    {
+      "name": "placeholder-lead-file-then-items",
+      "files": {
+        "AGENTS.md": "# Agents\n\nPut your token in `$HOME/.config/gh/hosts.yml`, then read:\n\n- `CONTRIBUTING.md`\n- `SECURITY.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 CONTRIBUTING.md", "AGENTS.md:6 SECURITY.md"]
+    },
+    {
+      "name": "derived-local-multi",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThis file is copied from `templates/base/AGENTS.md`; keep them in sync.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 templates/base/AGENTS.md"]
+    },
+    {
+      "name": "ph-tbd-or-todo",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Owners\n\nOwner: TBD or TODO\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH", "AGENTS.md:5 PH"]
+    },
+    {
+      "name": "list-onboarding-order",
+      "files": {
+        "AGENTS.md": "# Agents\n\nOnboarding docs, in the following order:\n\n1. `docs/OVERVIEW.md`\n2. `docs/SETUP.md`\n\n",
+        "README.md": "# r\n",
+        "docs/OVERVIEW.md": ""
+      },
+      "expected": ["AGENTS.md:6 docs/SETUP.md"]
+    },
+    {
+      "name": "enum-or-short",
+      "files": {
+        "AGENTS.md": "# Agents\n\nChanges to `src/auth/session.ts` or `src/auth/token.ts` need a security review.\n",
+        "README.md": "# r\n",
+        "src/auth/token.ts": ""
+      },
+      "expected": ["AGENTS.md:3 src/auth/session.ts"]
+    },
+    {
+      "name": "enum-slash-pair",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKeep `package.json`/`pnpm-lock.yaml` in sync.\n",
+        "README.md": "# r\n",
+        "package.json": "{}"
+      },
+      "expected": ["AGENTS.md:3 pnpm-lock.yaml"]
+    },
+    {
+      "name": "my-dir-only",
+      "files": {
+        "AGENTS.md": "# Agents\n\nTemplates live in `src/templates/email_my_account/`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 src/templates/email_my_account/"]
+    },
+    {
+      "name": "ext-schema-json-yaml-slash",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKeep `api/schema.json`/`api/schema.yaml` in sync.\n",
+        "README.md": "# r\n",
+        "api/schema.json": "{}"
+      },
+      "expected": ["AGENTS.md:3 api/schema.yaml"]
+    },
+    {
+      "name": "ext-schema-or-enum",
+      "files": {
+        "AGENTS.md": "# Agents\n\nChanges to `api/schema.json` or `api/schema.yaml` need a review.\n",
+        "README.md": "# r\n",
+        "api/schema.yaml": ""
+      },
+      "expected": ["AGENTS.md:3 api/schema.json"]
+    },
+    {
+      "name": "ext-component-css",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEach page has `src/pages/home.tsx`/`src/pages/home.css`.\n",
+        "README.md": "# r\n",
+        "src/pages/home.tsx": ""
+      },
+      "expected": ["AGENTS.md:3 src/pages/home.css"]
+    },
+    {
+      "name": "ext-md-html",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEdit `docs/guide.md` or `docs/guide.html` when the API changes.\n",
+        "README.md": "# r\n",
+        "docs/guide.md": ""
+      },
+      "expected": ["AGENTS.md:3 docs/guide.html"]
+    },
+    {
+      "name": "ext-proto-go",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRegenerate `api/user.proto`/`api/user.go` together.\n",
+        "README.md": "# r\n",
+        "api/user.go": ""
+      },
+      "expected": ["AGENTS.md:3 api/user.proto"]
+    },
+    {
+      "name": "fallback-if-missing-section",
+      "files": {
+        "AGENTS.md": "# Agents\n\nAdd the endpoint to `docs/API.md` or `docs/openapi.yaml` if missing.\n",
+        "README.md": "# r\n",
+        "docs/openapi.yaml": ""
+      },
+      "expected": ["AGENTS.md:3 docs/API.md"]
+    },
+    {
+      "name": "fallback-if-it-doesnt-exist-other",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRun `scripts/test.sh` or `scripts/ci.sh` if it does not exist yet create it.\n",
+        "README.md": "# r\n",
+        "scripts/ci.sh": ""
+      },
+      "expected": ["AGENTS.md:3 scripts/test.sh"]
+    },
+    {
+      "name": "outputs-generated-files-committed",
+      "files": {
+        "AGENTS.md": "# Agents\n\nGenerated files:\n\n- `src/gql/graphql.ts`\n- `src/gql/schema.json`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 src/gql/graphql.ts", "AGENTS.md:6 src/gql/schema.json"]
+    },
+    {
+      "name": "outputs-artifacts-inputs",
+      "files": {
+        "AGENTS.md": "# Agents\n\nArtifacts:\n\n- `release/notes.md` — template we fill in\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 release/notes.md"]
+    },
+    {
+      "name": "outputs-bold-outputs",
+      "files": {
+        "AGENTS.md": "# Agents\n\n**Outputs:**\n\n- `docs/REPORT_TEMPLATE.md`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 docs/REPORT_TEMPLATE.md"]
+    },
+    {
+      "name": "ph-lead-copy-into-home",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCopy these into `$HOME/.claude/`:\n\n- `agents/`\n- `commands/`\n- `install.sh`\n\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 agents/", "AGENTS.md:6 commands/", "AGENTS.md:7 install.sh"]
+    },
+    {
+      "name": "ph-inline-colon-sources",
+      "files": {
+        "AGENTS.md": "# Agents\n\nInstall into `$HOME/.claude/`: `agents/` and `commands/`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 agents/", "AGENTS.md:3 commands/"]
+    },
+    {
+      "name": "dep-config-node-config",
+      "files": {
+        "AGENTS.md": "# Agents\n\nThe `config` module loads `config/production.json` in prod.\n",
+        "README.md": "# r\n",
+        "package.json": "{\"name\":\"x\",\"dependencies\":{\"config\":\"^3\"}}",
+        "config/default.json": "{}"
+      },
+      "expected": ["AGENTS.md:3 config/production.json"]
+    },
+    {
+      "name": "dep-utils",
+      "files": {
+        "AGENTS.md": "# Agents\n\nImport helpers from `utils/format.ts`.\n",
+        "README.md": "# r\n",
+        "package.json": "{\"name\":\"x\",\"dependencies\":{\"utils\":\"^0.3\"}}",
+        "utils/date.ts": ""
+      },
+      "expected": ["AGENTS.md:3 utils/format.ts"]
+    },
+    {
+      "name": "dep-lib-nested",
+      "files": {
+        "README.md": "",
+        "packages/web/package.json": "{\"dependencies\":{\"lib\":\"1\"}}",
+        "packages/web/AGENTS.md": "# a\n\nImport the client from `lib/api.ts`.\n",
+        "packages/web/lib/x.ts": ""
+      },
+      "expected": ["packages/web/AGENTS.md:3 lib/api.ts"]
+    },
+    {
+      "name": "dep-root-pkg-from-nested",
+      "files": {
+        "README.md": "",
+        "package.json": "{\"devDependencies\":{\"scripts\":\"1\"}}",
+        "tools/AGENTS.md": "# a\n\nImport `scripts/build.ts` as a module.\n",
+        "tools/scripts/x.ts": ""
+      },
+      "expected": ["tools/AGENTS.md:3 scripts/build.ts"]
+    },
+    {
+      "name": "my-dated-real",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSee `posts/2024-05-my-trip/index.md`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 posts/2024-05-my-trip/index.md"]
+    },
+    {
+      "name": "cand-precedence-merge",
+      "files": {
+        "AGENTS.md": "# Agents\n\nSettings are merged in precedence order:\n\n- `config/base.yml`\n- `config/team.yml`\n- `config/local.yml`\n\n",
+        "README.md": "# r\n",
+        "config/base.yml": ""
+      },
+      "expected": ["AGENTS.md:6 config/team.yml", "AGENTS.md:7 config/local.yml"]
+    },
+    {
+      "name": "cand-first-matching-files",
+      "files": {
+        "AGENTS.md": "# Agents\n\nStart with the first matching test files:\n\n- `tests/auth.test.ts`\n- `tests/user.test.ts`\n\n",
+        "README.md": "# r\n",
+        "tests/user.test.ts": ""
+      },
+      "expected": ["AGENTS.md:5 tests/auth.test.ts"]
+    },
+    {
+      "name": "ph-todo-or-tbd-notes",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Release\n\nRelease notes: TODO or TBD notes\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH"]
+    },
+    {
+      "name": "ph-todo-and-fixme-comments-real",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Deploy\n\nDeploy: TODO and FIXME comments go here\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 PH"]
+    }
+  ]
+}
