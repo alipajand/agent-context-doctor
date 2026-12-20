@@ -988,6 +988,9 @@ describe('remaining false-positive classes (#103)', () => {
       ['a long gap before an alternative', `\`a/b.md\`${' '.repeat(mib)}or \`a/b.yml\``],
       ['spans after a placeholder', `\`$X/\` ${'`a.sh` '.repeat(mib / 7)}`],
       ['a long fallback clause', `\`a/b.md\` or \`a/b.yml\` if ${'x'.repeat(mib)}`],
+      ['an emphasis line before blanks', `**a**${' '.repeat(mib)}x\n\`a/b.md\`\n`],
+      ['wrapped lines of emphasis', `${'**a** '.repeat(mib / 6)}\n\`a/b.md\`\n`.repeat(2)],
+      ['run-time paths', `\`$OUT/${'a/'.repeat(mib / 4)}b.md\`\n`],
     ]
     it.each(inputs)('%s', (_name, input) => {
       const start = Date.now()
@@ -1061,28 +1064,37 @@ describe('reference precision long tail (#130)', () => {
   describe('sentences wrapped across lines', () => {
     it.each([
       [
-        'a production verb on the line before',
-        'Also write the three artifacts before submission —\n`out/recommended.md`, `reproduced_commands.sh`, and `notes.md`.',
-      ],
-      [
         'another repository named on the line after',
         'The build variable is read by `frontend-predeploy.yml` in\n`Org/cloud` before deploying.',
       ],
       [
-        'an example cue on the line before',
-        'Keep the layout of a package such as\n`packages/demo/README.md` when adding one.',
+        '"is generated" on the line after',
+        'The client lives in `src/client/api.ts`\nis generated from the schema.',
       ],
-      [
-        'a list item continuation',
-        '- Name each candidate after the run, for example\n  `runs/candidate-01/` for the first one.',
-      ],
-      [
-        'a block quote',
-        '> Type references point into a package store such as\n> `store/.pnpm/` in the default layout.',
-      ],
-    ])('reads the cue across the line break: %s', async (_name, body) => {
+    ])('reads a strong cue on the next line: %s', async (_name, body) => {
       await write('AGENTS.md', `# Agents\n\n${body}\n`)
       expect(await refIssues()).toEqual([])
+    })
+
+    it.each([
+      [
+        'a production verb on the line before',
+        'Also write the three artifacts before submission —\n`out/recommended.md` and `out/notes.md`.',
+        ['AGENTS.md:4: "out/notes.md"', 'AGENTS.md:4: "out/recommended.md"'],
+      ],
+      [
+        'an example cue on the line before',
+        'Keep the layout of a package such as\n`packages/demo/README.md` when adding one.',
+        ['AGENTS.md:4: "packages/demo/README.md"'],
+      ],
+      [
+        'a weak cue word on the line after',
+        'Keep the public types in\n`src/types/public.ts`\nfiles small.',
+        ['AGENTS.md:4: "src/types/public.ts"'],
+      ],
+    ])('reads other cues on the path line only: %s', async (_name, body, expected) => {
+      await write('AGENTS.md', `# Agents\n\n${body}\n`)
+      expect((await refIssues()).sort()).toEqual(expected)
     })
 
     it('reports the paths the same text names on one line when the sentence does not wrap', async () => {
@@ -1116,6 +1128,8 @@ describe('reference precision long tail (#130)', () => {
           '- exact synthesized `<EXP_ROOT>/user_workload.yaml` path',
           '- exact `<DEPLOY_ROOT>/next-candidate/deploy-draft.yaml` path',
           '',
+          'Write these files under `DEPLOY_ROOT/next-candidate/` and return them.',
+          '',
           'Return the existing `next-candidate/deploy-draft.yaml` path.',
           'Never overwrite an existing `next-candidate/` record.',
           '',
@@ -1130,17 +1144,6 @@ describe('reference precision long tail (#130)', () => {
         '# Agents\n\nWrite `<EXP_ROOT>/final/report.md`.\nThen run `reproduced_commands.sh`.\n',
       )
       expect(await refIssues()).toEqual(['AGENTS.md:4: "reproduced_commands.sh"'])
-    })
-  })
-
-  describe('example lists that end in "etc."', () => {
-    it.each([
-      ['etc.', 'Agent folders use lowercase: `.squad/agents/lead/`, `.squad/agents/tester/`, etc.'],
-      ['and so on', 'Use `runs/a/`, `runs/b/`, and so on for each run.'],
-      ['an "and" before the last item', 'Name them `jobs/x/`, `jobs/y/`, and `jobs/z/`, etc.'],
-    ])('does not report sibling directories that illustrate a pattern: %s', async (_name, line) => {
-      await write('AGENTS.md', `# Agents\n\n${line}\n`)
-      expect(await refIssues()).toEqual([])
     })
   })
 

@@ -478,6 +478,8 @@ export type MakeReference = ExtractedCommand & {
   sessionDir?: string
   /** Where on the line the command starts, which tells two equal commands on one line apart. */
   column: number
+  /** The Makefile `-f`, `--file` or `--makefile` names, when it is not the default one. */
+  makefile?: string
 }
 
 // Options of `make` that take the next word as their value.
@@ -488,15 +490,22 @@ const OTHER_DIRECTORY = /^(?:-C|--directory(?:=|$))/
 const FILE_OPTION = /^(?:-f|--(?:file|makefile)(?==|$))=?/
 const DEFAULT_MAKEFILE = /^(?:\.\/)?(?:GNUmakefile|makefile|Makefile)$/
 
-/** True when the options before a target choose another directory or a Makefile other than the default one. */
-function namesOtherMakefile(options: readonly string[]): boolean {
-  return options.some((option, k) => {
-    if (OTHER_DIRECTORY.test(option)) return true
+/**
+ * The Makefile the options before a target choose: '' for the default one,
+ * the path for another (`-f docker.mk`, `--file=build/app.mk`), or null when
+ * they change directory or name no file, which cannot be checked.
+ */
+function chosenMakefile(options: readonly string[]): string | null {
+  let chosen = ''
+  for (const [k, option] of options.entries()) {
+    if (OTHER_DIRECTORY.test(option)) return null
     const file = FILE_OPTION.exec(option)
-    if (!file) return false
+    if (!file) continue
     const value = option.length > file[0].length ? option.slice(file[0].length) : options[k + 1]
-    return value === undefined || !DEFAULT_MAKEFILE.test(value)
-  })
+    if (value === undefined || value.startsWith('-')) return null
+    chosen = DEFAULT_MAKEFILE.test(value) ? '' : value.replace(/^\.\//, '')
+  }
+  return chosen
 }
 
 // Words after "make" in prose: "make sure", "make it worthwhile".
@@ -713,7 +722,8 @@ export function extractMakeTargets(content: string): MakeReference[] {
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         // Another directory or Makefile has its own targets.
-        if (namesOtherMakefile(tokens.slice(0, i))) continue
+        const makefile = chosenMakefile(tokens.slice(0, i))
+        if (makefile === null) continue
         // A `cd` later on the line does not move this command.
         changes ??= directoryChangesOn(line)
         const changedTo = changedDirectoryBefore(changes, match.index)
@@ -725,6 +735,7 @@ export function extractMakeTargets(content: string): MakeReference[] {
           dirs,
           column: match.index,
         }
+        if (makefile !== '') ref.makefile = makefile
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
         else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)
@@ -757,80 +768,87 @@ export function parseMakeIncludes(makefile: string): string[] {
   return includes
 }
 
-// A recipe that passes the goal on: `$@`, `$(@F)`, `$*`, `$(MAKECMDGOALS)`.
-const USES_GOAL = /\$(?:@|\*|\(\s*(?:@|\*)\w?\s*\)|\{\s*(?:@|\*)\w?\s*\}|\(\s*MAKECMDGOALS\s*\))/
+/** A pattern rule with a recipe: `test-%: tests/test_%.py`. */
+export type MakePatternRule = { target: string; prerequisites: string[] }
+
+export type ParsedMakefile = {
+  /** Targets of explicit rules. */
+  targets: Set<string>
+  /** Pattern rules that can build a target, except the match-anything `%`. */
+  patterns: MakePatternRule[]
+}
+
+// A Makefile with more pattern rules than this is read for the first ones.
+const MAX_PATTERN_RULES = 100
+// `%-docker: ARCH=amd64` sets a variable for matching targets; it is no rule.
+const VARIABLE_AFTER_COLON = /^\s*(?:(?:override|export|private)\s+)*[\w.-]+\s*[:+?!]?=/
 
 /**
- * Targets defined in a Makefile (`name:` rules, excluding special targets and
- * assignments), with a target list continued over lines and grouped targets
- * (`a b &:`). Pattern rules are kept as written (`test-%`); see
- * `definesTarget`. The match-anything rule `%` is kept only when its recipe
- * passes the goal on, as the catch-all of a Sphinx Makefile does
- * (`@$(SPHINXBUILD) -M $@ …`); `%: ;@:`, which swallows extra arguments,
- * builds nothing.
+ * Explicit targets and pattern rules of a Makefile. Rules are `name:` lines,
+ * excluding special targets and assignments, with a target list continued
+ * over lines and grouped targets (`a b &:`). A pattern rule counts only with
+ * a recipe (a recipe-less `%.o: %.c` cancels a rule) and without variables in
+ * its prerequisites. The match-anything rule `%` never counts: its recipe may
+ * forward the goal elsewhere or reject it (`exit 1`), and acd does not run it.
  */
-export function parseMakeTargets(makefile: string): Set<string> {
+export function parseMakefile(makefile: string): ParsedMakefile {
   const targets = new Set<string>()
+  const patterns: MakePatternRule[] = []
   const lines = makefile.replace(/\\\r?\n/g, ' ').split('\n')
   for (const [idx, line] of lines.entries()) {
     // Names and the blanks between them cannot overlap, which keeps matching
     // linear on long lines of blanks that end without a colon.
     const match = /^ *([\w.\/%-]+(?:[ \t]+[\w.\/%-]+)*)[ \t]*&?::?(?![:=])/.exec(line)
     if (!match) continue
-    let forwards: boolean | undefined
+    const rest = line.slice(match[0].length)
+    let prerequisites: string[] | null | undefined
     for (const name of match[1].split(/\s+/)) {
       if (!name || name.startsWith('.')) continue
-      if (name === '%') {
-        forwards ??= forwardsGoal(lines, idx, match[0].length)
-        if (!forwards) continue
+      if (!name.includes('%')) {
+        targets.add(name)
+        continue
       }
-      targets.add(name)
+      if (name === '%' || patterns.length >= MAX_PATTERN_RULES) continue
+      prerequisites ??= patternPrerequisites(rest, lines[idx + 1])
+      if (prerequisites !== null) patterns.push({ target: name, prerequisites })
     }
   }
-  return targets
+  return { targets, patterns }
 }
-
-/** True when the recipe of the rule on `lines[idx]` uses the goal it was asked for. */
-function forwardsGoal(lines: readonly string[], idx: number, ruleEnd: number): boolean {
-  const inline = lines[idx].indexOf(';', ruleEnd)
-  if (inline !== -1 && USES_GOAL.test(lines[idx].slice(inline))) return true
-  for (let next = idx + 1; next < lines.length && lines[next].startsWith('\t'); next++) {
-    if (USES_GOAL.test(lines[next])) return true
-  }
-  return false
-}
-
-// A Makefile with more pattern rules than this is matched against the first ones.
-const MAX_PATTERN_RULES = 100
-const patternCache = new WeakMap<ReadonlySet<string>, string[]>()
 
 /**
- * True when the targets define `name`, as a rule of that name or a pattern
- * rule it matches: `test-%` builds `test-unit`, and the catch-all `%` of a
- * Sphinx Makefile forwards any target to `sphinx-build`. The `%` stands for a
+ * The prerequisites of a pattern rule from the text after its colon, or null
+ * when the line sets a variable, the rule has no recipe, or a prerequisite
+ * holds a variable or wildcard acd cannot expand.
+ */
+function patternPrerequisites(rest: string, next: string | undefined): string[] | null {
+  if (VARIABLE_AFTER_COLON.test(rest)) return null
+  const body = rest.split('#')[0] ?? ''
+  const inline = body.indexOf(';')
+  if (inline === -1 && !next?.startsWith('\t')) return null
+  const words = (inline === -1 ? body : body.slice(0, inline)).split(/\s+/)
+  const prerequisites = words.filter((word) => word !== '' && word !== '|')
+  return prerequisites.some((word) => /[$*?[\]]/.test(word)) ? null : prerequisites
+}
+
+/** Targets of the explicit rules of a Makefile; see `parseMakefile`. */
+export function parseMakeTargets(makefile: string): Set<string> {
+  return parseMakefile(makefile).targets
+}
+
+/**
+ * The prerequisites a pattern rule needs to build `name`, with `%` replaced
+ * by the stem, or null when the pattern does not match. The `%` stands for a
  * stem of at least one character.
  */
-export function definesTarget(targets: ReadonlySet<string>, name: string): boolean {
-  if (targets.has(name)) return true
-  let patterns = patternCache.get(targets)
-  if (!patterns) {
-    patterns = []
-    for (const target of targets) {
-      if (patterns.length >= MAX_PATTERN_RULES) break
-      if (target.includes('%')) patterns.push(target)
-    }
-    patternCache.set(targets, patterns)
-  }
-  return patterns.some((pattern) => {
-    const at = pattern.indexOf('%')
-    const prefix = pattern.slice(0, at)
-    const suffix = pattern.slice(at + 1)
-    return (
-      name.length > prefix.length + suffix.length &&
-      name.startsWith(prefix) &&
-      name.endsWith(suffix)
-    )
-  })
+export function patternPrerequisitesFor(rule: MakePatternRule, name: string): string[] | null {
+  const at = rule.target.indexOf('%')
+  const prefix = rule.target.slice(0, at)
+  const suffix = rule.target.slice(at + 1)
+  if (name.length <= prefix.length + suffix.length) return null
+  if (!name.startsWith(prefix) || !name.endsWith(suffix)) return null
+  const stem = name.slice(prefix.length, name.length - suffix.length)
+  return rule.prerequisites.map((p) => p.replace('%', stem))
 }
 
 /**
@@ -864,10 +882,7 @@ export function checkMakeTargets(
   }
 
   return referenced
-    .filter((ref) => {
-      const targets = targetsFor(ref)
-      return targets === null || !definesTarget(targets, ref.script)
-    })
+    .filter((ref) => !targetsFor(ref)?.has(ref.script))
     .map((ref) => ({
       id: `command-alignment-make-${filePath}-${ref.line}-${ref.script}`,
       severity: 'medium' as const,

@@ -17,7 +17,9 @@ import {
   type MakeReference,
   missingScriptIssue,
   parseMakeIncludes,
-  parseMakeTargets,
+  parseMakefile,
+  patternPrerequisitesFor,
+  type ParsedMakefile,
 } from './checks/commandAlignment.js'
 import { checkContradictions } from './checks/contradictions.js'
 import { checkSkippedFile } from './checks/skippedFiles.js'
@@ -468,32 +470,46 @@ function aliasKey(issue: ContextIssue): string {
 const MAX_MAKE_INCLUDE_DEPTH = 2
 const MAX_MAKE_INCLUDES = 20
 
+const MAX_MAKE_PATTERN_RULES = 100
+
 /**
- * Targets of the Makefile in the repo-relative `dir`, including the files it
- * `include`s, or null when the directory has no Makefile.
+ * Targets and pattern rules of the Makefile at the repo-relative `rel`, run
+ * in `dir`, including the files it `include`s (read from `dir`, as make
+ * does), or null when the file is missing or empty.
  */
-async function readMakefileTargets(read: RepoReader, dir: string): Promise<Set<string> | null> {
-  for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
-    const content = await read(path.posix.join(dir, name))
-    if (content === '') continue
-    const targets = parseMakeTargets(content)
-    let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
-    let includesRead = 0
-    while (pending.length > 0 && includesRead < MAX_MAKE_INCLUDES) {
-      const { inc, depth } = pending.shift() as { inc: string; depth: number }
-      const rel = path.posix.normalize(path.posix.join(dir, inc))
-      if (rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) continue
-      includesRead++
-      const included = await read(rel)
-      for (const target of parseMakeTargets(included)) targets.add(target)
-      if (depth < MAX_MAKE_INCLUDE_DEPTH) {
-        pending = [
-          ...pending,
-          ...parseMakeIncludes(included).map((i) => ({ inc: i, depth: depth + 1 })),
-        ]
-      }
+async function readMakefileAt(
+  read: RepoReader,
+  rel: string,
+  dir: string,
+): Promise<ParsedMakefile | null> {
+  const content = await read(rel)
+  if (content === '') return null
+  const parsed = parseMakefile(content)
+  let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
+  let includesRead = 0
+  while (pending.length > 0 && includesRead < MAX_MAKE_INCLUDES) {
+    const { inc, depth } = pending.shift() as { inc: string; depth: number }
+    const included = path.posix.normalize(path.posix.join(dir, inc))
+    if (included === '..' || included.startsWith('../') || path.posix.isAbsolute(included)) continue
+    includesRead++
+    const text = await read(included)
+    const more = parseMakefile(text)
+    for (const target of more.targets) parsed.targets.add(target)
+    for (const rule of more.patterns) {
+      if (parsed.patterns.length < MAX_MAKE_PATTERN_RULES) parsed.patterns.push(rule)
     }
-    return targets
+    if (depth < MAX_MAKE_INCLUDE_DEPTH) {
+      pending = [...pending, ...parseMakeIncludes(text).map((i) => ({ inc: i, depth: depth + 1 }))]
+    }
+  }
+  return parsed
+}
+
+/** The Makefile of the repo-relative `dir` (`GNUmakefile`, `makefile`, `Makefile`), or null. */
+async function readMakefileIn(read: RepoReader, dir: string): Promise<ParsedMakefile | null> {
+  for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
+    const parsed = await readMakefileAt(read, path.posix.join(dir, name), dir)
+    if (parsed !== null) return parsed
   }
   return null
 }
@@ -529,54 +545,124 @@ function directoryCandidates(names: readonly string[], fileDir: string): string[
  * ancestor. Any other command may mean the Makefiles of those directories or
  * of any directory the file changes into or names next to a command. When
  * the directories a command names have no Makefile, the wider set is used.
- * Pattern rules count in that wider set only for the file's own directory
- * and those above it. Null for a command when no Makefile is in scope.
+ * A pattern rule builds a target only in the Makefile of the directory the
+ * command runs in (a named one, or else the file's own), and only when every
+ * prerequisite, with `%` replaced by the stem, is a file there or a target of
+ * that Makefile. A command with `-f file` is checked against that file, from
+ * where it runs; a file that does not exist defines nothing when another
+ * Makefile is in scope. Null for a command when no Makefile is in scope.
  */
 async function makeTargetsFor(
   filePath: string,
   content: string,
-  readTargets: (dir: string) => Promise<Set<string> | null>,
+  readIn: (dir: string) => Promise<ParsedMakefile | null>,
+  readAt: (rel: string, dir: string) => Promise<ParsedMakefile | null>,
+  exists: (rel: string) => Promise<boolean>,
 ): Promise<(ref: MakeReference) => ReadonlySet<string> | null> {
   const refs = extractMakeTargets(content)
   const fileDir = path.posix.dirname(toPosix(filePath))
   const ancestors = ancestorDirs(filePath)
-  const union = async (
-    dirs: Iterable<string>,
-    patterns = true,
-    into: Set<string> | null = null,
-  ): Promise<Set<string> | null> => {
-    let all = into
+  const own = ancestors[0] ?? ''
+  const escapes = (rel: string): boolean =>
+    rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)
+  const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
+    let all: Set<string> | null = null
     for (const dir of new Set(dirs)) {
-      const targets = await readTargets(dir)
-      if (targets === null) continue
+      const parsed = await readIn(dir)
+      if (parsed === null) continue
       all ??= new Set<string>()
-      for (const target of targets) if (patterns || !target.includes('%')) all.add(target)
+      for (const target of parsed.targets) all.add(target)
     }
     return all
   }
+  const builtByPattern = async (
+    parsed: ParsedMakefile,
+    dir: string,
+    name: string,
+  ): Promise<boolean> => {
+    for (const rule of parsed.patterns) {
+      const needs = patternPrerequisitesFor(rule, name)
+      if (needs === null) continue
+      let available = true
+      for (const need of needs) {
+        if (parsed.targets.has(need)) continue
+        const rel = path.posix.normalize(path.posix.join(dir, need))
+        if (path.posix.isAbsolute(need) || escapes(rel) || !(await exists(rel))) {
+          available = false
+          break
+        }
+      }
+      if (available) return true
+    }
+    return false
+  }
+  const patternIn = async (dirs: readonly string[], name: string): Promise<boolean> => {
+    for (const dir of new Set(dirs)) {
+      const parsed = await readIn(dir)
+      if (parsed !== null && (await builtByPattern(parsed, dir, name))) return true
+    }
+    return false
+  }
   const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
-  // A pattern rule of a directory the file only names (the catch-all of
-  // `docs/Makefile`) builds targets there, not every target a command
-  // elsewhere in the file names.
-  const wide = await union(directoryCandidates(named, fileDir), false, await union(ancestors))
+  const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
   const byRef = new Map<string, ReadonlySet<string> | null>()
   // `cd ui && make lint && cd api && make lint` runs the same command in two
   // directories, so each invocation is looked up by where it is.
   const key = (ref: MakeReference): string => `${ref.line}\0${ref.column}`
   for (const ref of refs) {
+    const runsIn =
+      ref.dirs.length > 0
+        ? directoryCandidates(ref.dirs, fileDir)
+        : ref.sessionDir
+          ? directoryCandidates([ref.sessionDir], fileDir)
+          : null
+    if (ref.makefile !== undefined) {
+      byRef.set(key(ref), await chosenMakefileTargets(ref, ref.makefile, runsIn ?? [own, '']))
+      continue
+    }
     let targets: ReadonlySet<string> | null
-    if (ref.dirs.length > 0) {
-      targets = (await union(directoryCandidates(ref.dirs, fileDir))) ?? wide
+    let patternDirs: readonly string[] = [own]
+    if (runsIn !== null) {
+      const there = await union(runsIn)
+      targets = there ?? wide
+      if (there !== null) patternDirs = runsIn
     } else if (ref.sessionDir === '') {
       targets = await union(ancestors)
-    } else if (ref.sessionDir !== undefined) {
-      targets = (await union(directoryCandidates([ref.sessionDir], fileDir))) ?? wide
     } else {
       targets = wide
+    }
+    if (
+      targets !== null &&
+      !targets.has(ref.script) &&
+      (await patternIn(patternDirs, ref.script))
+    ) {
+      targets = new Set([ref.script])
     }
     byRef.set(key(ref), targets)
   }
   return (ref) => byRef.get(key(ref)) ?? null
+
+  async function chosenMakefileTargets(
+    ref: MakeReference,
+    makefile: string,
+    bases: readonly string[],
+  ): Promise<ReadonlySet<string> | null> {
+    let checked = false
+    for (const base of new Set(bases)) {
+      const rel = path.posix.normalize(path.posix.join(base, makefile))
+      if (path.posix.isAbsolute(makefile) || escapes(rel)) continue
+      checked = true
+      const parsed = await readAt(rel, base)
+      if (parsed === null) continue
+      if (parsed.targets.has(ref.script) || (await builtByPattern(parsed, base, ref.script))) {
+        return new Set([ref.script])
+      }
+      return parsed.targets
+    }
+    // A Makefile outside the repository cannot be read, and a repository
+    // that has no Makefile where the command runs is not checked.
+    return checked && wide !== null ? new Set() : null
+  }
 }
 
 /**
@@ -729,15 +815,17 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   const packageScripts = await readPackageScripts(absoluteRepo)
   const paths = createPathIndex(absoluteRepo)
   const readIndexed = createRepoReader(absoluteRepo, paths)
-  const makefileCache = new Map<string, Promise<Set<string> | null>>()
-  const readTargets = (dir: string): Promise<Set<string> | null> => {
-    let targets = makefileCache.get(dir)
-    if (!targets) {
-      targets = readMakefileTargets(readIndexed, dir)
-      makefileCache.set(dir, targets)
+  const makefileCache = new Map<string, Promise<ParsedMakefile | null>>()
+  const readMakefile = (dir: string): Promise<ParsedMakefile | null> => {
+    let parsed = makefileCache.get(dir)
+    if (!parsed) {
+      parsed = readMakefileIn(readIndexed, dir)
+      makefileCache.set(dir, parsed)
     }
-    return targets
+    return parsed
   }
+  const readChosenMakefile = (rel: string, dir: string): Promise<ParsedMakefile | null> =>
+    readMakefileAt(readIndexed, rel, dir)
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
   const nestedScriptsCache = new Map<string, Promise<PackageJsonScripts | null>>()
@@ -922,7 +1010,9 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         ...checkMakeTargets(
           filePath,
           content,
-          await makeTargetsFor(filePath, content, readTargets),
+          await makeTargetsFor(filePath, content, readMakefile, readChosenMakefile, (rel) =>
+            referenceContext.existsInside(path.resolve(absoluteRepo, rel)),
+          ),
         ),
       )
     }
