@@ -1,6 +1,7 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
 import { CLAUSE_BREAK, afterNegationBefore, isProhibitedAfter } from '../negation.js'
+import { createCodeSpanTest } from '../lineContext.js'
 
 export type FileReference = {
   target: string
@@ -12,6 +13,12 @@ export type FileReference = {
    * module specifier (`next/navigation.js`) rather than a repository path.
    */
   moduleLike?: boolean
+  /**
+   * References offered as alternatives to one another ("`a.yml` or
+   * `b.yml`", a list of candidates tried in order) share a number. A
+   * missing one is only stale when none of them exists.
+   */
+  alternatives?: number
 }
 
 const PATH_EXTENSIONS =
@@ -25,12 +32,14 @@ const IGNORED =
 const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
 
 // Path segments that stand for a name rather than being one: naming templates
-// (`NNNN-title.md`), illustrative names (`my-post/`, `ComponentName/`,
-// `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
+// (`NNNN-title.md`), illustrative names (`my-post/`, a dated `05-10-my-post/`,
+// `ComponentName/`, `./Component.vue`, `foo/`), and variables (`DEPLOY_ROOT/`).
+// Only a day-and-month date may come before `my-` (`2025-05-10-my-post`,
+// `05-10-my-post`): `get_my_orders.py` and `2024-05-my-trip` are real names.
 // The line-terminator check runs once up front, so `.*` is not tried at every
 // split of a long run of `N` before a carriage return.
 export const TEMPLATE_SEGMENT =
-  /^(?:(?=.*$).*?(?:NNN|XXX|YYYY)|my[-_].+$|(?:foo|bar|baz)$|Component(?:Name)?(?:\.\w+)?$)/
+  /^(?:(?=.*$).*?(?:NNN|XXX|YYYY)|(?:\d{4}-)?(?:\d{1,2}-\d{1,2}-)?my[-_].+$|(?:foo|bar|baz)$|Component(?:Name)?(?:\.\w+)?$)/
 // In an explicit link the author wrote a real target, so an upper-case name
 // such as `CI_CD/` is a directory there, not a variable.
 const VARIABLE_SEGMENT = /^[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]$/
@@ -97,15 +106,10 @@ const REMINDER = /\b(?:forget|remember)\s+to\b/i
 // in "Do not add dependencies, use `src/a.ts` instead".
 const LIST_CONTINUATION = /^\s*(?:(?:and|or|nor)\s+|`x`\s*)*$/i
 
-function forbidsCreating(sentence: string, start: number, end: number): boolean {
+function forbidsCreating(sentence: string, masked: string, start: number, end: number): boolean {
   const scope = afterNegationBefore(sentence, start, CREATION_WINDOW)
   if (scope === null) {
-    const before = sentence.slice(Math.max(0, start - CREATION_WINDOW), start)
-    const clause =
-      before
-        .replace(/`[^`]*`/g, '`x`')
-        .split(CLAUSE_BREAK)
-        .pop() ?? ''
+    const clause = clauseBefore(masked, start, CREATION_WINDOW)
     return CREATION_VERB.test(clause) && isProhibitedAfter(sentence, end)
   }
   const [first, ...rest] = scope.split(',')
@@ -168,20 +172,38 @@ function mentionsOtherRepository(sentence: string): boolean {
 // Words that make a path-like token a module specifier: `next/navigation.js`.
 const MENTIONS_MODULES = /\b(?:imports?|imported|importing|specifiers?|modules?)\b/i
 
-function cueBefore(sentence: string, start: number): boolean {
-  const before = sentence.slice(Math.max(0, start - CUE_WINDOW), start)
-  if (EXAMPLE_OR_ABSENT_BEFORE.test(before)) return true
-  const clause =
-    sentence
-      .slice(Math.max(0, start - CREATION_WINDOW), start)
-      .replace(/`[^`]*`/g, '`x`')
+/**
+ * `text` with the contents of each code span replaced by `x`s of the same
+ * length, so a window cut from it never starts inside a span and pairs that
+ * span's closing backtick with the next opening one.
+ */
+function maskCodeSpans(text: string): string {
+  return text.replace(/`[^`]*`/g, (span) => `\`${'x'.repeat(span.length - 2)}\``)
+}
+
+/** The clause that ends at `index` of a masked sentence, from a bounded window. */
+function clauseBefore(masked: string, index: number, window: number): string {
+  return (
+    masked
+      .slice(Math.max(0, index - window), index)
       .split(CLAUSE_BREAK)
       .pop() ?? ''
+  )
+}
+
+/** True when the clause makes a file rather than pointing at one: "Write the results to". */
+function producesIn(clause: string, sentence: string): boolean {
   const produced = PRODUCES_BEFORE.exec(clause)
   if (!produced) return false
   // "Before writing code, read `x`": the path is read, not produced.
   if (READS.test(clause.slice(produced.index + produced[0].length))) return false
   return !COMMITTED.test(sentence)
+}
+
+function cueBefore(sentence: string, masked: string, start: number): boolean {
+  const before = sentence.slice(Math.max(0, start - CUE_WINDOW), start)
+  if (EXAMPLE_OR_ABSENT_BEFORE.test(before)) return true
+  return producesIn(clauseBefore(masked, start, CREATION_WINDOW), sentence)
 }
 
 // A verb that uses an existing file, between a production verb and a path.
@@ -222,6 +244,128 @@ function saysRemoved(sentence: string, end: number): boolean {
   return REMOVED_AFTER.test(clause)
 }
 
+// The text between two code spans that offers the second as an alternative
+// to the first: "`a` or `b`", "`a` / `b`", "`a` (or `b`". Separators are
+// short, so longer text is never read by the pattern.
+const OR_SEPARATOR = /^\s*,?\s*\(?\s*(?:or\b|\/)\s*$/i
+const MAX_SEPARATOR_LENGTH = 16
+
+// "or" alone often enumerates ("Changes to `a` or `b` need review"), so the
+// second path only stands in for the first when the text right after the
+// pair says it is a fallback for a file, and the clause ends there: "`a`, or
+// `b` if it is missing.", "`a` or `b`, whichever exists.". A bare "if
+// missing" may be about another noun ("Add the endpoint to `a` or `b` if
+// missing"), and a condition the clause goes on from ("if it does not exist
+// create it") belongs to what follows.
+const FALLBACK_AFTER =
+  /^[`*]*(?:\s*\))?(?:\s*,)?\s*(?:as\s+(?:a\s+)?fallback|whichever\s+exists|if\s+(?:it|that(?:\s+file)?|the\s+(?:file|first|former)(?:\s+one)?|`x*`)\s+(?:is\s+(?:missing|absent|not\s+present|unavailable)|(?:does\s+not|doesn't)\s+exist))\s*(?:[.;)]|$)/i
+const FALLBACK_WINDOW = 80
+
+// A lead-in to a list of candidates of which the first one present is used:
+// "Use the first one found:", "first match wins:", "in precedence order:".
+// An order alone ("in this order", "priority order") is a reading order.
+// "First matching" needs a "found" or "exists" after it: "the first matching
+// test files" are files to read. Layers that are merged in precedence order
+// are all read, so each has to exist.
+const CANDIDATES_LEAD =
+  /\bfirst\s+(?:one\s+)?(?:found|match(?:es|ed)?|(?:that|which)\s+exists?)\b|\bfirst\s+matching\s+(?:one|file|path|entry)\s+(?:found|(?:that|which)\s+exists?)\b|\bwhichever\s+exists\b|\bprecedence\s+order\b|\border\s+of\s+precedence\b/i
+const PRECEDENCE = /\bprecedence\b/i
+const LAYERED =
+  /\b(?:merg(?:e|es|ed|ing)|layer(?:s|ed|ing)?|combin(?:e|es|ed|ing)|appl(?:y|ies|ied|ying))\b/i
+
+// A lead-in whose own object is the files listed: "Write these files under
+// `out/`:", "Create the following files:", "Write the output to:". A
+// production verb in a subordinate clause ("When writing tests, look at:")
+// or with another object ("Create a PR that touches:") does not count.
+const PRODUCE_LEAD =
+  /^(?:then\s+|also\s+)?(?:write|create|generate|produce|save|emit)\s+(?:(?:these|the\s+following|the|all|its)\s+(?:[\w-]+\s+){0,2}?(?:files?|outputs?|artifacts?|results?)(?:\s+(?:under|into|in|to)(?:\s+`x*`)?)?(?:\s+and\s+return\s+them\s+to\s+`x*`)?|(?:the\s+(?:outputs?|results?)\s+)?(?:under|into|to)(?:\s+`x*`)?)\s*$/i
+// Words one of the lead-in patterns needs; most lines ending in ":" have none.
+// A heading such as "Outputs:" or "Generated files:" is not counted: those
+// files are often committed or are inputs, and real outputs are usually
+// listed in .gitignore.
+const LEAD_WORD = /`|first|whichever|precedence|write|create|generate|produce|save|emit/i
+
+// A directory whose first segment stands for a value supplied at run time,
+// ending in `/`: `<EXP_ROOT>/final/`, `$OUT/`, `{run}/`, `DEPLOY_ROOT/x/`.
+const PLACEHOLDER_DIRECTORY =
+  /^(?:<([\w-]+)>|\$\{?([A-Za-z_]\w*)\}?|\{([\w-]+)\}|([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]))\/(?:[^/]+\/)*$/
+// Variables that name the repository itself, so a path under them is a
+// repository path: `$REPO_ROOT/`, `$CLAUDE_PROJECT_DIR/`, `${workspaceFolder}/`.
+const REPOSITORY_VARIABLE =
+  /^(?:REPO(?:SITORY)?_?(?:ROOT|DIR)|PROJECT_?(?:ROOT|DIR)|CLAUDE_PROJECT_DIR|CI_PROJECT_DIR|GITHUB_WORKSPACE|BUILD_WORKSPACE_DIRECTORY|WORKSPACE(?:_?(?:ROOT|DIR))?|workspace(?:Folder|Root)|PWD|ROOT(?:_?DIR)?|SRC_?ROOT|TOP_?DIR|GIT_ROOT)$/i
+
+function isPlaceholderDirectory(token: string): boolean {
+  const m = PLACEHOLDER_DIRECTORY.exec(token)
+  if (!m) return false
+  return !REPOSITORY_VARIABLE.test(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '')
+}
+
+// Between a placeholder directory and a name relative to it: "at `<X>/` —
+// `summary.md`", "`<X>/`: `a.md`".
+const DIRECTLY_AFTER = /^\s*[—–:-]?\s*$/
+// Names after a placeholder directory in a sentence that copies or installs
+// into it are the sources, which live in the repository: "Copy these into
+// `$HOME/.claude/`:".
+const COPIES_INTO =
+  /\b(?:cop(?:y|ies|ied|ying)|(?:sym)?link(?:s|ed|ing)?|install(?:s|ed|ing)?|sync(?:s|ed|ing)?|mov(?:e|es|ed|ing)|deploy(?:s|ed|ing)?)\b/i
+
+// A name with no directory before it, so it may be relative to another one:
+// `perf.yaml`, `raw_aiperf/`.
+const SINGLE_SEGMENT = /^[^/]+\/?$/
+
+const LIST_ITEM = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+/
+const CONTINUATION = /^[ \t]{2,}\S/
+// A paragraph line that cannot open or continue a lead-in.
+const NOT_PARAGRAPH = /^[ \t]*(?:#|>|\||<)/
+
+type ListLead = {
+  /** Item paths are files the agent makes. */
+  produced: boolean
+  /** Single names in the items are relative to the placeholder directory the lead-in ends with. */
+  placeholderBase: boolean
+  /** Item paths are candidates; the number they share, or undefined. */
+  candidates?: number
+}
+
+// Extensions that one file may have in different setups.
+const EXTENSION_FAMILIES: readonly (readonly string[])[] = [
+  ['.yml', '.yaml'],
+  ['.js', '.cjs', '.mjs', '.ts', '.cts', '.mts', '.jsx', '.tsx'],
+  ['.json', '.jsonc', '.json5'],
+  ['.md', '.mdx'],
+]
+
+/**
+ * The two paths are one file with extensions of one family: `config.yml`,
+ * `config.yaml`. `schema.json` and `schema.yaml` are two files.
+ */
+function extensionVariants(a: string, b: string): boolean {
+  const split = (target: string) => {
+    const clean = target.replace(/^\.\//, '')
+    const slash = clean.lastIndexOf('/')
+    const name = clean.slice(slash + 1)
+    const dot = name.lastIndexOf('.')
+    return dot <= 0
+      ? null
+      : { dir: clean.slice(0, slash + 1), stem: name.slice(0, dot), ext: name.slice(dot) }
+  }
+  const x = split(a)
+  const y = split(b)
+  if (x === null || y === null || x.dir !== y.dir || x.stem !== y.stem || x.ext === y.ext) {
+    return false
+  }
+  const first = x.ext.toLowerCase()
+  const second = y.ext.toLowerCase()
+  return EXTENSION_FAMILIES.some((family) => family.includes(first) && family.includes(second))
+}
+
+/** `text` without trailing blanks and emphasis markers, when it then ends with ":". */
+function leadText(text: string): string | null {
+  let end = text.length
+  while (end > 0 && /[\s*_]/.test(text[end - 1])) end--
+  return end > 0 && text[end - 1] === ':' ? text.slice(0, end - 1) : null
+}
+
 function normalizeTarget(raw: string, explicitLink = false): string | null {
   if (raw.length > MAX_TARGET_LENGTH) return null
   // Cursor rules link files as `mdc:docs/guide.md`.
@@ -247,6 +391,38 @@ function looksLikePath(token: string): boolean {
 }
 
 /**
+ * For each code span of a sentence, the number of the group of alternatives
+ * it belongs to, or undefined. Only two spans directly joined by "or" or "/"
+ * are alternatives, and only when they are one file with different
+ * extensions or the text calls the second a fallback. Neither may be in a
+ * negated clause ("`a` or `b` must never be modified").
+ */
+function inlineAlternatives(
+  sentence: string,
+  masked: string,
+  spans: readonly RegExpMatchArray[],
+  nextGroup: () => number,
+): (number | undefined)[] {
+  const result: (number | undefined)[] = spans.map(() => undefined)
+  for (let i = 1; i < spans.length; i++) {
+    const previous = spans[i - 1]
+    const previousEnd = (previous.index ?? 0) + previous[0].length
+    const start = spans[i].index ?? 0
+    const end = start + spans[i][0].length
+    const between = sentence.slice(previousEnd, start)
+    if (between.length > MAX_SEPARATOR_LENGTH || !OR_SEPARATOR.test(between)) continue
+    const fallback = FALLBACK_AFTER.test(masked.slice(end, end + FALLBACK_WINDOW))
+    if (!fallback && !extensionVariants(previous[1], spans[i][1])) continue
+    if (afterNegationBefore(sentence, previous.index ?? 0) !== null) continue
+    if (isProhibitedAfter(sentence, end)) continue
+    const group = result[i - 1] ?? nextGroup()
+    result[i - 1] = group
+    result[i] = group
+  }
+  return result
+}
+
+/**
  * Paths the text points at: Markdown link targets, inline-code paths, and
  * Claude-style `@path` imports. Fenced code blocks are skipped because they
  * usually hold example commands and output, not references, and so is inline
@@ -257,50 +433,154 @@ export function extractFileReferences(content: string): FileReference[] {
   const seen = new Set<string>()
   let inFence = false
   const repositories = linkedRepositories(content)
+  let groups = 0
+  // The previous paragraph line, for a lead-in wrapped onto two lines.
+  let previousLine = ''
+  let lead: ListLead | null = null
+  // Indentation of the list items a lead-in applies to; deeper items do not
+  // inherit it, and a blank line after an item ends the list.
+  let leadIndent = -1
+  let blankAfterItem = false
 
-  const add = (raw: string, line: number, bare = false, moduleLike = false, link = false) => {
+  const add = (
+    raw: string,
+    line: number,
+    bare = false,
+    moduleLike = false,
+    link = false,
+    alternatives?: number,
+  ) => {
     if (refs.length >= MAX_REFERENCES_PER_FILE) return
     const target = normalizeTarget(raw, link)
     if (!target) return
     const key = `${line}:${target}`
     if (seen.has(key)) return
     seen.add(key)
-    refs.push({ target, line, ...(bare ? { bare } : {}), ...(moduleLike ? { moduleLike } : {}) })
+    refs.push({
+      target,
+      line,
+      ...(bare ? { bare } : {}),
+      ...(moduleLike ? { moduleLike } : {}),
+      ...(alternatives !== undefined ? { alternatives } : {}),
+    })
+  }
+
+  // Reads a paragraph that ends with ":" as the lead-in of a list after it.
+  const readLead = (text: string): ListLead | null => {
+    if (!LEAD_WORD.test(text)) return null
+    const sentence = (text.split(SENTENCE_BREAK).pop() ?? '').trim()
+    const masked = maskCodeSpans(sentence)
+    const clause = (masked.split(',').pop() ?? '').trim()
+    const produced = PRODUCE_LEAD.test(clause) && !COMMITTED.test(sentence)
+    const last = /`([^`\s]+)`\)?$/.exec(sentence)
+    const placeholderBase =
+      last !== null && isPlaceholderDirectory(last[1]) && !COPIES_INTO.test(masked)
+    const candidates =
+      CANDIDATES_LEAD.test(sentence) && !(PRECEDENCE.test(sentence) && LAYERED.test(masked))
+        ? ++groups
+        : undefined
+    if (!produced && !placeholderBase && candidates === undefined) return null
+    return { produced, placeholderBase, ...(candidates !== undefined ? { candidates } : {}) }
   }
 
   content.split('\n').forEach((text, idx) => {
     if (/^\s*(```|~~~)/.test(text)) {
       inFence = !inFence
+      previousLine = ''
+      lead = null
       return
     }
     if (inFence) return
     const line = idx + 1
 
+    // A list keeps its lead-in across blank lines before its first item,
+    // nested items, and indented continuation lines. A blank line after an
+    // item, or any other block, ends it.
+    const item = LIST_ITEM.exec(text)
+    let itemLead: ListLead | null = null
+    let itemStart = -1
+    if (text.trim() === '') {
+      previousLine = ''
+      if (leadIndent >= 0) blankAfterItem = true
+    } else if (item) {
+      previousLine = ''
+      if (lead && blankAfterItem) lead = null
+      if (lead) {
+        const indent = item[1].length
+        if (leadIndent < 0) leadIndent = indent
+        if (indent === leadIndent) {
+          itemLead = lead
+          const rest = text.slice(item[0].length)
+          const opening = /^(?:\*\*|__)?`/.exec(rest)
+          if (opening) itemStart = item[0].length + opening[0].length - 1
+        }
+      }
+    } else if (lead && leadIndent >= 0 && CONTINUATION.test(text)) {
+      // Part of the current item.
+    } else if (NOT_PARAGRAPH.test(text)) {
+      previousLine = ''
+      lead = null
+    } else {
+      const ending = leadText(text)
+      lead = ending === null ? null : readLead(`${previousLine} ${ending}`)
+      leadIndent = -1
+      blankAfterItem = false
+      previousLine = text.trim()
+    }
+
+    // Only a line with a backtick can hold a code span.
+    const hasTick = text.includes('`')
+    const insideCodeSpan = hasTick ? createCodeSpanTest(text) : () => false
     // Link text, target, and title are bounded so a line of unclosed
     // brackets, parentheses, or quotes cannot make each match attempt scan
     // the rest of the line.
     for (const m of text.matchAll(
       /\[[^[\]]{0,500}\]\(\s*([^)\s]{1,512})(?:\s+"[^"]{0,500}")?\s*\)/g,
     )) {
-      if (PLACEHOLDER_LINK.test(m[1])) continue
+      // Link syntax in a code span is an example of a link, not one.
+      if (PLACEHOLDER_LINK.test(m[1]) || insideCodeSpan(m.index)) continue
       add(m[1], line, false, false, true)
     }
-    for (const sentence of text.split(SENTENCE_BREAK)) {
+    let sentenceStart = 0
+    // Past the cap nothing more is added, so the rest is not read.
+    const full = refs.length >= MAX_REFERENCES_PER_FILE
+    for (const sentence of hasTick && !full ? text.split(SENTENCE_BREAK) : []) {
+      if (refs.length >= MAX_REFERENCES_PER_FILE) break
+      const offset = text.indexOf(sentence, sentenceStart)
+      sentenceStart = offset + sentence.length
       if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
       const moduleLike = MENTIONS_MODULES.test(sentence)
-      for (const m of sentence.matchAll(/`([^`\s]+)`/g)) {
+      const masked = maskCodeSpans(sentence)
+      const spans = [...sentence.matchAll(/`([^`\s]+)`/g)]
+      const alternativesOf = inlineAlternatives(sentence, masked, spans, () => ++groups)
+      spans.forEach((m, i) => {
+        if (refs.length >= MAX_REFERENCES_PER_FILE) return
+        const end = m.index + m[0].length
+        // A single name directly after a placeholder directory is relative to
+        // it: "at `<EXP_ROOT>/final/` — `summary.md`".
+        const previous = spans[i - 1]
+        const underPlaceholder =
+          previous !== undefined &&
+          isPlaceholderDirectory(previous[1]) &&
+          !COPIES_INTO.test(masked) &&
+          m.index - (previous.index + previous[0].length) <= MAX_SEPARATOR_LENGTH &&
+          DIRECTLY_AFTER.test(sentence.slice(previous.index + previous[0].length, m.index))
         const isPath = looksLikePath(m[1])
-        if (!isPath && !isBareFile(m[1])) continue
+        if (!isPath && !isBareFile(m[1])) return
+        if (underPlaceholder && SINGLE_SEGMENT.test(m[1])) return
+        const leading = itemLead !== null && offset + m.index === itemStart
+        if (leading && itemLead?.produced) return
+        if (leading && itemLead?.placeholderBase && SINGLE_SEGMENT.test(m[1])) return
         // A path the clause forbids creating or says was removed ("Do not add
         // `package-lock.json`", "`docs/old.html` is gone") is expected to be
         // absent, and so is one it offers as an example, a fallback, or
         // something to produce.
-        const end = m.index + m[0].length
-        if (forbidsCreating(sentence, m.index, end) || saysRemoved(sentence, end)) continue
-        if (cueBefore(sentence, m.index) || cueAfter(sentence, m.index, end)) continue
-        if (inLinkedRepository(m[1], repositories)) continue
-        add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'))
-      }
+        if (forbidsCreating(sentence, masked, m.index, end) || saysRemoved(sentence, end)) return
+        if (cueBefore(sentence, masked, m.index) || cueAfter(sentence, m.index, end)) return
+        if (inLinkedRepository(m[1], repositories)) return
+        const alternatives = leading ? itemLead?.candidates : alternativesOf[i]
+        add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'), false, alternatives)
+      })
     }
     for (const m of text.matchAll(/(?:^|\s)@([\w./-]+\.\w+)/g)) add(m[1], line)
   })
@@ -312,9 +592,20 @@ export function checkBrokenReferences(
   filePath: string,
   content: string,
   missingTargets: ReadonlySet<string>,
+  existingTargets: ReadonlySet<string> = new Set(),
 ): ContextIssue[] {
-  return extractFileReferences(content)
+  const refs = extractFileReferences(content)
+  // Only a target found at its own path stands in for a missing alternative;
+  // a bare name found elsewhere, a partial path, or an ignored file does not.
+  const satisfied = new Set<number>()
+  for (const ref of refs) {
+    if (ref.alternatives !== undefined && existingTargets.has(ref.target)) {
+      satisfied.add(ref.alternatives)
+    }
+  }
+  return refs
     .filter((ref) => missingTargets.has(ref.target))
+    .filter((ref) => ref.alternatives === undefined || !satisfied.has(ref.alternatives))
     .map((ref) => ({
       id: `broken-references-${filePath}-${ref.line}-${ref.target}`,
       severity: 'medium' as const,
