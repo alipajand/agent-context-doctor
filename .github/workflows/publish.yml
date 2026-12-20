@@ -147,28 +147,28 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           # A rerun after npm accepted the publish must not fail here; the next step checks the copy.
-          if out="$(npm view "$NAME@$VERSION" version --prefer-online 2>&1)"; then
+          set -o pipefail
+          if out="$(npm view "$NAME@$VERSION" version --prefer-online 2>"$RUNNER_TEMP/npm-view.err")"; then
             if [ -n "$out" ]; then
               echo "$NAME@$VERSION is already on npm; checking it below instead of publishing again."
               exit 0
             fi
-          elif ! grep -q E404 <<<"$out"; then
-            echo "$out"
+          elif ! grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
+            cat "$RUNNER_TEMP/npm-view.err"
             echo "::error::Could not check whether $NAME@$VERSION is on npm."
             exit 1
           fi
           tag=latest
           case "$VERSION" in *-*) tag=next ;; esac
-          if ! out="$(npm publish "$TARBALL" --access public --provenance --ignore-scripts --tag "$tag" 2>&1)"; then
-            echo "$out"
+          log="$RUNNER_TEMP/npm-publish.log"
+          if ! npm publish "$TARBALL" --access public --provenance --ignore-scripts --tag "$tag" 2>&1 | tee "$log"; then
             # npm accepted an earlier attempt that the registry does not show yet.
-            if grep -q "cannot publish over the previously published versions" <<<"$out"; then
+            if grep -q "cannot publish over the previously published versions" "$log"; then
               echo "$NAME@$VERSION was already published; checking it below."
               exit 0
             fi
             exit 1
           fi
-          echo "$out"
 
       - name: Verify the registry copy
         env:
@@ -187,6 +187,12 @@ jobs:
           echo "registry: $remote"
           if [ "$remote" != "sha512-$EXPECTED" ]; then
             echo "::error::The registry tarball for $NAME@$VERSION does not match the tarball the build job tested."
+            exit 1
+          fi
+          provenance="$(npm view "$NAME@$VERSION" dist.attestations.provenance.predicateType --prefer-online 2>/dev/null || true)"
+          echo "provenance: $provenance"
+          if [ -z "$provenance" ]; then
+            echo "::error::$NAME@$VERSION has no npm provenance attestation."
             exit 1
           fi
           {
