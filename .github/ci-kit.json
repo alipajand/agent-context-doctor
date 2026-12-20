@@ -41,6 +41,7 @@
     ".gitignore",
     ".vscode/**",
     ".github/ISSUE_TEMPLATE/**",
-    ".github/dependabot.yml"
+    ".github/dependabot.yml",
+    "CODE_OF_CONDUCT.md"
   ]
 }
