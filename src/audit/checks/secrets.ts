@@ -63,9 +63,21 @@ const PLACEHOLDER =
 // fingerprints carry nothing computed from a credential's value.
 const MASK = '*'.repeat(12)
 
-/** Mask a credential, keeping a short prefix so the finding can be located. */
+// The fixed prefixes of the token formats above. They name the kind of
+// credential and are the same in every token, so showing them reveals nothing
+// about the value.
+const PUBLIC_PREFIX =
+  /^(?:AKIA|ASIA|gh[pousr]_|github_pat_|sk-ant-|sk-|sk_live_|sk_test_|rk_live_|rk_test_|xox[abposr]-|AIza|npm_)/
+
+/**
+ * Mask a credential. Up to four characters of a known token prefix stay
+ * visible so the finding can be located; any other value, such as a
+ * `password=` assignment, is hidden completely, because its first characters
+ * are part of the secret.
+ */
 export function maskSecret(value: string): string {
-  return value.slice(0, 4) + MASK
+  const prefix = PUBLIC_PREFIX.exec(value)?.[0] ?? ''
+  return prefix.slice(0, 4) + MASK
 }
 
 type LineScan = { redacted: string; labels: string[]; severity: Severity | null }
@@ -77,10 +89,11 @@ type LineSecrets = { values: Set<string>; labels: string[]; severity: Severity |
 // masked word by word instead.
 export const MAX_VALUES_PER_LINE = 64
 
-// Every value that maskSecret hides part of is at least eight characters long
-// and contains no whitespace, so it lies inside a run of eight or more
-// non-space characters. Keeping only the first four characters of each such
-// run hides at least what masking the values one by one would.
+// Every value that maskSecret hides is at least eight characters long and
+// contains no whitespace, so it lies inside a run of eight or more non-space
+// characters. Masking each such run hides at least what masking the values one
+// by one would: a run that starts with a token prefix keeps at most four
+// characters of that prefix, and any other run is hidden completely.
 export function maskEveryWord(line: string): string {
   return line.replace(/\S{8,}/g, (word) => maskSecret(word))
 }
