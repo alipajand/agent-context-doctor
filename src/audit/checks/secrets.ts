@@ -9,8 +9,16 @@ type SecretPattern = {
   group?: number
   /** Extra filter for broad patterns. */
   looksReal?: (value: string) => boolean
-  /** The match names the kind of secret without holding any of it, so it stays visible. */
+  /**
+   * The match is a header that names the kind of secret, so it stays visible;
+   * key material after it on the line is hidden.
+   */
   shown?: boolean
+  /**
+   * The value has no fixed token prefix (a `password=` assignment), so none
+   * of its characters stay visible, even when it starts like a token.
+   */
+  generic?: boolean
 }
 
 // Generic assignments only count when the value looks like a credential:
@@ -52,6 +60,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
     severity: 'medium',
     group: 1,
     looksReal: looksLikeCredential,
+    generic: true,
   },
 ]
 
@@ -69,19 +78,40 @@ const MASK = '*'.repeat(12)
 const PUBLIC_PREFIX =
   /^(?:AKIA|ASIA|gh[pousr]_|github_pat_|sk-ant-|sk-|sk_live_|sk_test_|rk_live_|rk_test_|xox[abposr]-|AIza|npm_)/
 
+// A token format matched at the start of a word.
+const TOKEN_AT_START = new RegExp(
+  `^(?:${SECRET_PATTERNS.filter((p) => !p.shown && !p.generic)
+    .map((p) => p.pattern.source)
+    .join('|')})`,
+)
+
 /**
- * Mask a credential. Up to four characters of a known token prefix stay
- * visible so the finding can be located; any other value, such as a
- * `password=` assignment, is hidden completely, because its first characters
- * are part of the secret.
+ * Mask a credential. When `token` is true, the value was matched by a token
+ * format and up to four characters of its fixed prefix stay visible so the
+ * finding can be located. Any other value, such as a `password=` assignment,
+ * is hidden completely, because its first characters are part of the secret,
+ * even when they look like a token prefix.
  */
-export function maskSecret(value: string): string {
-  const prefix = PUBLIC_PREFIX.exec(value)?.[0] ?? ''
+export function maskSecret(value: string, token: boolean): string {
+  const prefix = token ? (PUBLIC_PREFIX.exec(value)?.[0] ?? '') : ''
   return prefix.slice(0, 4) + MASK
 }
 
-type LineScan = { redacted: string; labels: string[]; severity: Severity | null }
-type LineSecrets = { values: Set<string>; labels: string[]; severity: Severity | null }
+/** Mask a word that may or may not be a token. */
+function maskWord(word: string): string {
+  return maskSecret(word, TOKEN_AT_START.test(word))
+}
+
+type LineScan = { redacted: string; labels: string[]; severity: Severity | null; matches: number }
+type LineSecrets = {
+  values: Set<string>
+  /** Values a token format matched; they keep their fixed prefix. */
+  tokens: Set<string>
+  /** Where each private key header ends; what follows it is key material. */
+  headerEnds: number[]
+  labels: string[]
+  severity: Severity | null
+}
 
 // Masking replaces every occurrence of each value across the whole line, one
 // pass per distinct value. A line with thousands of distinct credentials would
@@ -89,19 +119,24 @@ type LineSecrets = { values: Set<string>; labels: string[]; severity: Severity |
 // masked word by word instead.
 export const MAX_VALUES_PER_LINE = 64
 
+// Occurrences of one value examined per line. A value that repeats more often
+// hides the rest of the line from its last examined occurrence, so a long
+// periodic value cannot make the search quadratic.
+const MAX_OCCURRENCES_PER_VALUE = 64
+
 // Every value that maskSecret hides is at least eight characters long and
 // contains no whitespace, so it lies inside a run of eight or more non-space
 // characters. Masking each such run hides at least what masking the values one
-// by one would: a run that starts with a token prefix keeps at most four
-// characters of that prefix, and any other run is hidden completely.
+// by one would: a run that starts with a token keeps at most four characters
+// of its prefix, and any other run is hidden completely.
 export function maskEveryWord(line: string): string {
-  return line.replace(/\S{8,}/g, (word) => maskSecret(word))
+  return line.replace(/\S{8,}/g, maskWord)
 }
 
-// The values to mask on `line`. Insertion order is discovery order, which
-// the masking in scanLine relies on.
 function findSecrets(line: string): LineSecrets {
   const values = new Set<string>()
+  const tokens = new Set<string>()
+  const headerEnds: number[] = []
   const labels: string[] = []
   let severity: Severity | null = null
 
@@ -112,37 +147,116 @@ function findSecrets(line: string): LineSecrets {
     group = 0,
     looksReal,
     shown = false,
+    generic = false,
   } of SECRET_PATTERNS) {
     for (const match of line.matchAll(pattern)) {
       const value = match[group]
       if (!value || PLACEHOLDER.test(value)) continue
       if (looksReal && !looksReal(value)) continue
-      if (!shown) values.add(value)
+      if (shown) headerEnds.push(match.index + match[0].length)
+      else values.add(value)
+      if (!shown && !generic) tokens.add(value)
       if (!labels.includes(label)) labels.push(label)
       if (severity !== 'high') severity = patternSeverity
     }
   }
-  return { values, labels, severity }
+  return { values, tokens, headerEnds, labels, severity }
+}
+
+/** The credentials the patterns find on `line`, however many there are. */
+export function secretValuesOn(line: string): ReadonlySet<string> {
+  return findSecrets(line).values
+}
+
+type Span = { start: number; end: number; token: boolean }
+
+// Key material that follows a private key header on the same line (a JSON
+// "private_key" value), up to the matching -----END or the end of the line.
+// Each search starts past the previous one, so the work stays linear.
+function privateKeyBodies(line: string, headerEnds: readonly number[]): Span[] {
+  const spans: Span[] = []
+  let covered = -1
+  for (const end of [...headerEnds].sort((a, b) => a - b)) {
+    if (end <= covered) continue
+    const close = line.indexOf('-----END', end)
+    const stop = close === -1 ? line.length : close
+    if (stop > end) spans.push({ start: end, end: stop, token: false })
+    covered = stop
+  }
+  return spans
 }
 
 /**
- * The credentials the patterns find on `line`, for a caller that masks them
- * together with values of its own, or null past MAX_VALUES_PER_LINE, where
- * the line is masked word by word instead.
+ * Mask every occurrence of each value, and each extra span, in `line`.
+ * Occurrences are found on the original line and overlapping ones are masked
+ * as one span, so a value that contains, or overlaps, another cannot leave
+ * part of itself visible. A merged span keeps a token prefix only when a token
+ * starts where it starts.
  */
-export function findSecretValues(line: string): string[] | null {
-  const { values } = findSecrets(line)
-  return values.size > MAX_VALUES_PER_LINE ? null : [...values]
+function maskSpans(
+  line: string,
+  values: Iterable<string>,
+  tokens: ReadonlySet<string>,
+  extra: readonly Span[],
+): string {
+  const spans: Span[] = [...extra]
+  for (const value of values) {
+    if (!value) continue
+    const token = tokens.has(value)
+    let seen = 0
+    for (let i = line.indexOf(value); i !== -1; i = line.indexOf(value, i + 1)) {
+      if (++seen > MAX_OCCURRENCES_PER_VALUE) {
+        spans.push({ start: i, end: line.length, token: false })
+        break
+      }
+      spans.push({ start: i, end: i + value.length, token })
+    }
+  }
+  if (spans.length === 0) return line
+  spans.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token))
+  let masked = ''
+  let pos = 0
+  for (let k = 0; k < spans.length;) {
+    const { start, token } = spans[k]
+    let end = spans[k].end
+    for (k++; k < spans.length && spans[k].start < end; k++) end = Math.max(end, spans[k].end)
+    masked += line.slice(pos, start) + maskSecret(line.slice(start, end), token)
+    pos = end
+  }
+  return masked + line.slice(pos)
+}
+
+function maskFound(line: string, found: LineSecrets, extra: readonly string[]): string {
+  if (extra.length > MAX_VALUES_PER_LINE) return maskWord(line)
+  const bodies = privateKeyBodies(line, found.headerEnds)
+  if (found.values.size > MAX_VALUES_PER_LINE) {
+    return maskEveryWord(maskSpans(line, extra, found.tokens, bodies))
+  }
+  return maskSpans(line, [...extra, ...found.values], found.tokens, bodies)
+}
+
+/**
+ * Mask every credential the patterns find on `line`, and each of `extra`,
+ * values to mask that the patterns would not find, such as a configured env
+ * value.
+ */
+export function maskLine(line: string, extra: readonly string[] = []): string {
+  return maskFound(line, findSecrets(line), extra)
+}
+
+/** Hide all of `line`, keeping at most four characters of a token it starts with. */
+export function maskWholeLine(line: string): string {
+  return maskWord(line)
 }
 
 function scanLine(line: string): LineScan {
-  const { values, labels, severity } = findSecrets(line)
-  if (values.size > MAX_VALUES_PER_LINE) {
-    return { redacted: maskEveryWord(line), labels, severity }
+  const found = findSecrets(line)
+  return {
+    redacted: maskFound(line, found, []),
+    labels: found.labels,
+    severity: found.severity,
+    matches: found.values.size + found.headerEnds.length,
   }
-  let redacted = line
-  for (const value of values) redacted = redacted.split(value).join(maskSecret(value))
-  return { redacted, labels, severity }
 }
 
 /**
@@ -161,8 +275,12 @@ export function checkSecrets(filePath: string, content: string): ContextIssue[] 
   const issues: ContextIssue[] = []
 
   content.split('\n').forEach((line, idx) => {
-    const { redacted: redactedLine, labels, severity } = scanLine(line)
+    const { redacted: redactedLine, labels, severity, matches } = scanLine(line)
     if (severity === null) return
+    // The number of matches names no value, and tells apart a line that
+    // gains a credential from the same line before, even when the new one
+    // lies past the end of the evidence or the evidence is fully masked.
+    const count = matches > 1 ? ` (${matches} matches)` : ''
 
     issues.push({
       id: `secrets-${filePath}-${idx + 1}`,
@@ -172,7 +290,7 @@ export function checkSecrets(filePath: string, content: string): ContextIssue[] 
       line: idx + 1,
       // Evidence is built from the redacted line so reports never repeat the secret.
       evidence: toDisplayText(redactedLine.replace(/\s+/g, ' ').trim()).slice(0, 160),
-      message: `Possible ${labels.join(', ')} in an agent instruction file`,
+      message: `Possible ${labels.join(', ')}${count} in an agent instruction file`,
       recommendation:
         'Remove the credential, rotate it, and reference it through an environment variable or secret manager instead. Instruction files are read by agents and often shared.',
     })

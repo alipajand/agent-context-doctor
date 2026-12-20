@@ -106,7 +106,7 @@ type AuditResult = {
 }
 ```
 
-`loadBaseline(file)` returns a `Set` of fingerprints (a `BaselineFingerprints`) that also counts how many entries share each one and how many credential entries of a pre-version-2 report it ignored (`legacyCredentialEntries`). `applyBaseline(result, fingerprints, path)` marks at most one issue per baseline entry; given a plain `Set`, each fingerprint counts once. `fingerprintIssue(issue, occurrence?)` computes one fingerprint; `occurrence` only applies to credential findings.
+`loadBaseline(file)` returns a `Set` of fingerprints (a `BaselineFingerprints`) that also counts how many entries share each one (`add` records one more entry; `delete` and `clear` drop entries, so `counts` always matches membership) and how many credential entries of a pre-version-2 report it ignored (`legacyCredentialEntries`). `applyBaseline(result, fingerprints, path)` marks at most one issue per baseline entry; given a plain `Set`, each fingerprint counts once. `fingerprintIssue(issue, occurrence?)` computes one fingerprint; `occurrence` only applies to credential findings.
 
 ---
 

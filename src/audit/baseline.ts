@@ -83,24 +83,52 @@ export class BaselineError extends Error {
 /**
  * The fingerprints of a baseline. Each entry of the report matches at most
  * one current finding, so a finding that appears more often than the
- * baseline recorded is new.
+ * baseline recorded is new. `add` records one more entry, and `delete` and
+ * `clear` drop every entry of a fingerprint, so `counts` always agrees with
+ * membership.
  */
 export class BaselineFingerprints extends Set<string> {
-  /** How many entries of the report have each fingerprint. */
-  readonly counts = new Map<string, number>()
+  readonly #counts = new Map<string, number>()
   /**
    * Credential entries of a report written before fingerprint version 2.
    * They are left out: their fingerprints could stand for several findings.
    */
   legacyCredentialEntries = 0
 
+  constructor(fingerprints: Iterable<string> = []) {
+    // Set's constructor would call add before #counts exists.
+    super()
+    for (const fingerprint of fingerprints) this.add(fingerprint)
+  }
+
+  /** How many entries of the report have each fingerprint. */
+  get counts(): ReadonlyMap<string, number> {
+    return this.#counts
+  }
+
+  override add(fingerprint: string): this {
+    super.add(fingerprint)
+    this.#counts.set(fingerprint, (this.#counts.get(fingerprint) ?? 0) + 1)
+    return this
+  }
+
+  override delete(fingerprint: string): boolean {
+    this.#counts.delete(fingerprint)
+    return super.delete(fingerprint)
+  }
+
+  override clear(): void {
+    this.#counts.clear()
+    super.clear()
+  }
+
+  /** Same as `add`. */
   record(fingerprint: string): void {
     this.add(fingerprint)
-    this.counts.set(fingerprint, (this.counts.get(fingerprint) ?? 0) + 1)
   }
 }
 
-type BaselineIssue = IssueIdentity & Pick<ContextIssue, 'fingerprint'>
+type BaselineIssue = IssueIdentity & Pick<ContextIssue, 'fingerprint' | 'line'>
 
 function isBaselineIssue(value: unknown): value is BaselineIssue {
   if (typeof value !== 'object' || value === null) return false
@@ -149,6 +177,9 @@ export async function loadBaseline(filePath: string): Promise<BaselineFingerprin
   const version = fingerprintVersionOf(parsed, filePath)
 
   const fingerprints = new BaselineFingerprints()
+  // Entries without a stored fingerprint, from reports written before there
+  // were any, are fingerprinted together so alike credentials are numbered.
+  const unfingerprinted: ContextIssue[] = []
   for (const issue of issues) {
     if (!isBaselineIssue(issue)) continue
     const id = typeof issue.id === 'string' ? issue.id : ''
@@ -156,12 +187,22 @@ export async function loadBaseline(filePath: string): Promise<BaselineFingerprin
       fingerprints.legacyCredentialEntries++
       continue
     }
-    fingerprints.record(
-      typeof issue.fingerprint === 'string'
-        ? issue.fingerprint
-        : fingerprintIssue({ ...issue, id, severity: 'low', recommendation: '' }),
-    )
+    if (typeof issue.fingerprint === 'string') {
+      fingerprints.add(issue.fingerprint)
+      continue
+    }
+    unfingerprinted.push({
+      id,
+      severity: 'low',
+      category: issue.category,
+      file: issue.file,
+      message: issue.message,
+      recommendation: '',
+      ...(typeof issue.evidence === 'string' ? { evidence: issue.evidence } : {}),
+      ...(typeof issue.line === 'number' ? { line: issue.line } : {}),
+    })
   }
+  for (const fingerprint of computeFingerprints(unfingerprinted)) fingerprints.add(fingerprint)
   return fingerprints
 }
 

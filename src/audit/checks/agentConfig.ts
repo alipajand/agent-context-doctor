@@ -1,6 +1,6 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { checkSecrets, MAX_VALUES_PER_LINE } from './secrets.js'
+import { checkSecrets, MAX_VALUES_PER_LINE, secretValuesOn } from './secrets.js'
 import {
   asRecord,
   asStrings,
@@ -360,11 +360,31 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
       'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
   }))
 
+  // A configured credential is left to the secrets finding on its line only
+  // when that finding counts it, so one added to a line that already holds
+  // another is still reported.
   const secretLines = new Set(secretIssues.map((i) => i.line))
+  const detectedByLine = new Map<number, ReadonlySet<string>>()
+  const countedOnLine = (line: number, needle: string): boolean => {
+    let detected = detectedByLine.get(line)
+    if (!detected) {
+      detected = secretValuesOn(lines[line - 1] ?? '')
+      detectedByLine.set(line, detected)
+    }
+    return detected.has(needle) || detected.has(withoutAuthScheme(needle))
+  }
   const issues: ContextIssue[] = []
   findings.forEach((finding, i) => {
     const line = lineOf(finding.needle)
-    if (finding.secret === true && line !== undefined && secretLines.has(line)) return
+    if (
+      finding.secret === true &&
+      line !== undefined &&
+      secretLines.has(line) &&
+      finding.needle !== undefined &&
+      countedOnLine(line, finding.needle)
+    ) {
+      return
+    }
     issues.push({
       id: `agent-config-${filePath}-${i}`,
       severity: finding.severity,

@@ -207,8 +207,9 @@ program
           if (legacy > 0) {
             process.stderr.write(
               `Baseline ${toDisplayText(baselinePath)} was written by acd 1.2.2 or earlier: ` +
-                `${legacy} credential finding${legacy === 1 ? '' : 's'} recorded in it cannot be matched and will be reported as new. ` +
-                `Remove or rotate those credentials, then regenerate the baseline with acd audit --json.\n`,
+                `${legacy} credential ${legacy === 1 ? 'entry' : 'entries'} recorded in it ${legacy === 1 ? 'was' : 'were'} ignored; ` +
+                'any matching current findings are reported as new. ' +
+                'Remove or rotate those credentials, then regenerate the baseline with acd audit --json.\n',
             )
           }
           result = applyBaseline(result, baseline, baselinePath)
