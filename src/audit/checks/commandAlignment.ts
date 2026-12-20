@@ -225,11 +225,12 @@ export function extractCommands(content: string): ExtractedCommand[] {
         if (pm === 'npm' && !NPM_SHORTHAND_SCRIPTS.has(command)) continue
       }
 
-      const key = `${command}:${idx + 1}`
-      if (seen.has(key)) continue
-      seen.add(key)
       changes ??= directoryChangesOn(line)
       const dir = changedDirectoryBefore(changes, match.index)
+      // `cd ui && npm test && cd ../api && npm test` runs `test` in two packages.
+      const key = `${command}:${idx + 1}:${dir ?? ''}`
+      if (seen.has(key)) continue
+      seen.add(key)
       results.push({
         script: command,
         raw: `${pm} ${tokens.join(' ')}`.trim(),
@@ -247,8 +248,16 @@ export function checkCommandAlignment(
   content: string,
   scripts: PackageJsonScripts,
 ): ContextIssue[] {
+  const reported = new Set<string>()
   return extractCommands(content)
-    .filter((cmd) => !Object.hasOwn(scripts, cmd.script))
+    .filter((cmd) => {
+      // Every command is checked against the one root package.json, so a
+      // script is reported once per line, whichever directory it runs in.
+      const key = `${cmd.line}:${cmd.script}`
+      if (reported.has(key) || Object.hasOwn(scripts, cmd.script)) return false
+      reported.add(key)
+      return true
+    })
     .map((cmd) => missingScriptIssue(filePath, content, cmd, 'package.json'))
 }
 
@@ -259,8 +268,9 @@ export function missingScriptIssue(
   cmd: ExtractedCommand,
   packageJson: string,
 ): ContextIssue {
+  const where = packageJson === 'package.json' ? '' : `-${packageJson}`
   return {
-    id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}`,
+    id: `command-alignment-${filePath}-${cmd.line}-${cmd.script}${where}`,
     severity: 'medium',
     category: 'command-alignment',
     file: filePath,

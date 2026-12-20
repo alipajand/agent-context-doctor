@@ -653,3 +653,29 @@ describe('cd lookup cost (#115 review)', () => {
     expect(Date.now() - start).toBeLessThan(5_000)
   })
 })
+
+describe('nested package scripts after explicit cd commands (#115 review)', () => {
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const found = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message} | ${i.recommendation}`)
+
+  it('checks the same script in each directory the line changes into', async () => {
+    await write('ui/package.json', '{"scripts":{"test":"vitest"}}')
+    await write('api/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test && cd ../api && npm run test`.')
+    expect(await found()).toEqual([
+      'AGENTS.md:1 Instruction references missing package script: "test" | Update the instruction file or add api/package.json script "test".',
+    ])
+  })
+
+  it('still reports a repeated command in one directory once', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ui && npm run test && npm run test`.')
+    expect(await found()).toHaveLength(1)
+  })
+})
