@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
 ### Fixed
 
 - `agent-config` audits hooks declared outside `.claude/settings.json`: `hooks:` in the frontmatter of subagents, skills and commands (`.claude/agents/`, `.claude/skills/`, `.claude/commands/`, and plugin `skills/*/SKILL.md`) and a plugin's `hooks/hooks.json`. Each command is reported at the line that declares it (file suppressions in a plugin `SKILL.md` apply), and the repository scripts it runs are checked line by line, with `${CLAUDE_PLUGIN_ROOT}/…` read from the plugin's directory ([#110](https://github.com/alipajand/agent-context-doctor/issues/110)).
@@ -195,6 +197,10 @@ These changes come from a regression corpus of 15 pinned public repositories wit
 - Dependabot config for automated dependency updates
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/alipajand/agent-context-doctor/releases/tag/v1.0.0
 [0.1.0]: https://github.com/alipajand/agent-context-doctor/releases/tag/v0.1.0
