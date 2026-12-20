@@ -42,6 +42,12 @@ function isShellStage(stage: string): boolean {
 const RUNS_DOWNLOAD =
   /(?:^|[\s;&|(])(?:eval|source|\.|(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|z|da|k|a)?sh(?:\s+-[a-z]+)*\s+-[a-z]*c)\s+["']?(?:\$\(|<\(|`)\s*(?:sudo\s+)?(?:curl|wget|fetch|iwr|Invoke-WebRequest)\b/i
 const SHELL_OF_DOWNLOAD = /\b(?:ba|z)?sh\s+(?:-c\s+)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
+// Any shell, after options, reading a download as its script or its input:
+// `dash <(curl URL)`, `bash -s < <(curl URL)`. The shell starts after a
+// character that cannot be part of an option, so each run of options is read
+// from one start only.
+const SHELL_READS_DOWNLOAD =
+  /(?:^|[^\w-])(?:ba|z|da|k|a)?sh(?:\s+-[a-z]+)*\s+(?:-c\s+|<\s*)?["']?(?:\$\(|<\()\s*(?:curl|wget)\b/i
 const CURL_UPLOAD =
   /\s(?:-d|--data(?:-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file)(?:\s|=)/i
 const WGET_POST = /\s--post-(?:data|file)\b/i
@@ -409,7 +415,13 @@ export function findShellRisks(command: string): ShellRisk[] {
 
 function addShellRisks(command: string, labels: Set<string>): void {
   if (HOME_CREDENTIALS.test(command)) labels.add(READS_CREDENTIALS)
-  if (SHELL_OF_DOWNLOAD.test(command) || RUNS_DOWNLOAD.test(command)) labels.add(REMOTE_SCRIPT)
+  if (
+    SHELL_OF_DOWNLOAD.test(command) ||
+    SHELL_READS_DOWNLOAD.test(command) ||
+    RUNS_DOWNLOAD.test(command)
+  ) {
+    labels.add(REMOTE_SCRIPT)
+  }
   if (DEV_SOCKET.test(command)) labels.add(RAW_SOCKET)
   if (SHELL_SUBSTITUTION.test(command) || RUNS_VARIABLE.test(command)) labels.add(RUNS_PRINTED)
   if (runsFile(command, new Set(writtenFiles(command)))) labels.add(RUNS_PRINTED)

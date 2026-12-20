@@ -493,6 +493,7 @@ const CHANGE_DIRECTORY = /(?:^|[\s`;&(|])cd\s+(?:--\s+)?["']?([\w.@-][\w.@/-]{0,
 const CODE_DIRECTORY = /`(\.?[\w@-][\w.@-]*(?:\/[\w.@-]+)*\/?)`/g
 const MAX_DIRS_PER_LINE = 8
 const OUTSIDE_DIRECTORY = /`\.\.\/[\w.@-]|(?:^|[\s`;&(|])cd\s+["']?\.\.\//
+const NAMES_SIBLING = /`\.\.\/[\w.@-]/
 
 function directoriesOn(line: string): string[] {
   const dirs = new Set<string>()
@@ -669,11 +670,20 @@ export function extractMakeTargets(content: string): MakeReference[] {
       // Targets of a sibling checkout ("in `../schemas`: `make bundle`") cannot
       // be checked; a command before the sibling is named still can.
       const outside = line.search(OUTSIDE_DIRECTORY)
+      const sibling = outside === -1 ? -1 : line.search(NAMES_SIBLING)
       const insideCodeSpan = createCodeSpanTest(line)
       let changes: DirectoryChange[] | undefined
-      for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"]+){1,4})/g)) {
+      // The words of one command: they end at a shell operator, so a `make`
+      // after `&&` or `)` is a command of its own.
+      for (const match of line.matchAll(/\bmake((?:\s+[^\s`'"&|;()<>]+){1,4})/g)) {
         if (!codeLine && !insideCodeSpan(match.index)) continue
-        if (outside !== -1 && outside < match.index) continue
+        if (outside !== -1 && outside < match.index) {
+          // `cd ui && … && cd ../api && make lint` stays in the repository.
+          changes ??= directoryChangesOn(line)
+          const to = changedDirectoryBefore(changes, match.index)
+          const escapes = to === undefined || to === '..' || to.startsWith('../')
+          if (escapes || (sibling !== -1 && sibling < match.index)) continue
+        }
         const tokens = match[1].trim().split(/\s+/)
         let i = 0
         while (i < tokens.length && tokens[i].startsWith('-')) {

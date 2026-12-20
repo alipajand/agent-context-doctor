@@ -6,7 +6,9 @@
  *
  * Every step consumes input or ends a construct, nesting is capped, and
  * aliases share the node they name instead of copying it, so reading is
- * linear in the input and an alias bomb costs no more than its text.
+ * linear in the input and an alias bomb costs no more than its text. A
+ * subtree nested past the cap is passed over and read as null, and rows a
+ * mapping cannot read are recorded, so a caller can say what it did not see.
  */
 
 export type YamlEntry = { key: string; line: number; value: YamlNode }
@@ -16,10 +18,16 @@ export type YamlNode =
   | { kind: 'scalar'; value: string }
   | { kind: 'null' }
 
+export type YamlDocument = {
+  root: YamlNode
+  /** A subtree nested deeper than the reader follows was read as null. */
+  tooDeep: boolean
+  /** File lines of rows inside a mapping that were neither a key nor part of a value. */
+  unread: number[]
+}
+
 const NULL: YamlNode = { kind: 'null' }
 const MAX_DEPTH = 64
-
-class TooDeep extends Error {}
 
 const isBlank = (char: string | undefined): boolean => char === ' ' || char === '\t'
 const FLOW_INDICATORS = ',[]{}'
@@ -32,6 +40,8 @@ type Reader = {
   starts: Int32Array
   row: number
   anchors: Map<string, YamlNode>
+  tooDeep: boolean
+  unread: number[]
 }
 
 function indentOf(r: Reader, row: number): number {
@@ -79,6 +89,31 @@ function nameEnd(line: string, col: number): number {
   return col
 }
 
+// The end of the anchor (`&name`) or tag (`!tag`, `!<tag:a,b>`) at `col`.
+function propertyEnd(line: string, col: number): number {
+  if (line[col] === '!' && line[col + 1] === '<') {
+    const close = line.indexOf('>', col + 2)
+    return close === -1 ? line.length : close + 1
+  }
+  return nameEnd(line, col + 1)
+}
+
+// The anchors and tags before a node on one line, and where the node starts.
+function readProperties(line: string, col: number): { col: number; anchor?: string } {
+  let anchor: string | undefined
+  while (line[col] === '&' || line[col] === '!') {
+    const end = propertyEnd(line, col)
+    if (line[col] === '&') anchor = line.slice(col + 1, end)
+    col = skipBlanks(line, end)
+  }
+  return anchor === undefined ? { col } : { col, anchor }
+}
+
+// `?` (explicit key) or `:` (its value) as an indicator at `col`.
+function isIndicator(line: string, col: number, indicator: '?' | ':'): boolean {
+  return line[col] === indicator && (col + 1 >= line.length || isBlank(line[col + 1]))
+}
+
 /**
  * The text of a quoted scalar that opens at (`row`, `col`), folded over line
  * breaks as YAML folds it, and the position just after its closing quote (or
@@ -88,6 +123,7 @@ function readQuoted(
   r: Reader,
   row: number,
   col: number,
+  singleLine = false,
 ): { value: string; row: number; col: number } {
   const quote = r.lines[row][col]
   // Text of earlier lines, folded; `out` holds the current line's text, so
@@ -132,6 +168,9 @@ function readQuoted(
         i++
       }
     }
+    // A key is on one line; one that is not closed there is not a key, and
+    // stopping here keeps probing each row for a key linear.
+    if (singleLine) return { value: result(), row: row + 1, col: 0 }
     const escapedBreak = i > line.length
     row++
     if (row >= r.lines.length) return { value: result(), row: r.lines.length - 1, col: line.length }
@@ -216,19 +255,66 @@ function readFlowPlain(r: Reader, at: Cursor): string {
   }
 }
 
-function enter(depth: number): void {
-  if (depth > MAX_DEPTH) throw new TooDeep()
+/**
+ * Passes over one flow node nested too deeply to read: up to a `,`, `:` or
+ * closing bracket outside the brackets it opens, with quoted text skipped.
+ */
+function skipFlowNode(r: Reader, at: Cursor): void {
+  r.tooDeep = true
+  let open = 0
+  for (;;) {
+    skipFlowSpace(r, at)
+    const char = flowChar(r, at)
+    if (char === undefined) return
+    if (char === '"' || char === "'") {
+      const quoted = readQuoted(r, at.row, at.col)
+      at.row = quoted.row
+      at.col = quoted.col
+      if (open === 0) return
+    } else if (char === '[' || char === '{') {
+      open++
+      at.col++
+    } else if (char === ']' || char === '}') {
+      if (open === 0) return
+      open--
+      at.col++
+      if (open === 0) return
+    } else if (open === 0 && (char === ',' || isFlowIndicator(r.lines[at.row], at.col, ':'))) {
+      return
+    } else {
+      at.col++
+    }
+  }
+}
+
+// `:` or `?` as an indicator in a flow collection, where a flow indicator may follow it.
+function isFlowIndicator(line: string, col: number, indicator: ':' | '?'): boolean {
+  const next = line[col + 1]
+  return (
+    line[col] === indicator &&
+    (next === undefined || isBlank(next) || FLOW_INDICATORS.includes(next))
+  )
+}
+
+// Passes over the rest of the current row and the rows indented past `indent`.
+function skipBlockRows(r: Reader, indent: number): void {
+  r.tooDeep = true
+  r.row++
+  while (r.row < r.lines.length && (isEmptyRow(r, r.row) || indentOf(r, r.row) > indent)) r.row++
 }
 
 function readFlowNode(r: Reader, at: Cursor, depth: number): YamlNode {
-  enter(depth)
+  if (depth > MAX_DEPTH) {
+    skipFlowNode(r, at)
+    return NULL
+  }
   skipFlowSpace(r, at)
   let anchor: string | undefined
   for (;;) {
     const char = flowChar(r, at)
     if (char !== '&' && char !== '!') break
     const line = r.lines[at.row]
-    const end = nameEnd(line, at.col + 1)
+    const end = propertyEnd(line, at.col)
     if (char === '&') anchor = line.slice(at.col + 1, end)
     at.col = end
     skipFlowSpace(r, at)
@@ -279,6 +365,12 @@ function readFlowCollection(r: Reader, at: Cursor, depth: number): YamlNode {
       at.col++
       continue
     }
+    // `?` marks an explicit key, read like any other.
+    if (isFlowIndicator(r.lines[at.row], at.col, '?')) {
+      at.col++
+      skipFlowSpace(r, at)
+      if (flowChar(r, at) === undefined) break
+    }
     const line = r.firstLine + at.row
     const before = `${at.row}:${at.col}`
     const first = readFlowNode(r, at, depth + 1)
@@ -301,69 +393,65 @@ function readFlowCollection(r: Reader, at: Cursor, depth: number): YamlNode {
   return isMap ? { kind: 'map', entries } : { kind: 'seq', items }
 }
 
-/** A block mapping key at `col` of a row: the key and where its value starts. */
-function keyAt(line: string, col: number): { key: string; valueCol: number } | null {
-  const first = line[col]
+/**
+ * A block mapping key at `col` of a row, after any anchor or tag: plain,
+ * quoted or an alias. The key and where its value starts.
+ */
+function keyAt(r: Reader, row: number, col: number): { key: string; valueCol: number } | null {
+  const line = r.lines[row]
+  const props = readProperties(line, col)
+  if (props.col !== col && atLineEnd(line, props.col)) return null
+  const start = props.col
+  const first = line[start]
   if (first === undefined) return null
+  let key: string
+  let end: number
   if (first === '"' || first === "'") {
-    let end = col + 1
-    while (end < line.length) {
-      if (line[end] === first) {
-        if (first === "'" && line[end + 1] === "'") {
-          end += 2
-          continue
-        }
-        break
-      }
-      end += first === '"' && line[end] === '\\' ? 2 : 1
+    const quoted = readQuoted(r, row, start, true)
+    if (quoted.row !== row) return null
+    key = quoted.value
+    end = quoted.col
+  } else if (first === '*') {
+    end = nameEnd(line, start + 1)
+    key = scalarText(r.anchors.get(line.slice(start + 1, end)) ?? NULL)
+  } else {
+    if ('[]{}#&*!|>%@`,?'.includes(first) || isSequenceItem(line, start)) return null
+    end = -1
+    for (let i = start; i < line.length && end === -1; i++) {
+      if (line[i] === '#' && isBlank(line[i - 1])) return null
+      if (line[i] === ':' && (i + 1 >= line.length || isBlank(line[i + 1]))) end = i
     }
-    const colon = skipBlanks(line, end + 1)
-    if (line[colon] !== ':' || !(colon + 1 >= line.length || isBlank(line[colon + 1]))) return null
-    const raw = line.slice(col + 1, end)
-    const key =
-      first === "'"
-        ? raw.replace(/''/g, "'")
-        : (() => {
-            try {
-              return JSON.parse(`"${raw}"`) as string
-            } catch {
-              return raw
-            }
-          })()
-    return { key, valueCol: colon + 1 }
+    if (end === -1) return null
+    key = line.slice(start, end).trim()
   }
-  if ('[]{}#&*!|>%@`,?'.includes(first) || isSequenceItem(line, col)) return null
-  for (let i = col; i < line.length; i++) {
-    if (line[i] === '#' && isBlank(line[i - 1])) return null
-    if (line[i] === ':' && (i + 1 >= line.length || isBlank(line[i + 1]))) {
-      return { key: line.slice(col, i).trim(), valueCol: i + 1 }
-    }
-  }
-  return null
+  const colon = skipBlanks(line, end)
+  if (!isIndicator(line, colon, ':')) return null
+  if (props.anchor) r.anchors.set(props.anchor, { kind: 'scalar', value: key })
+  return { key, valueCol: colon + 1 }
 }
 
 function readBlockNode(r: Reader, parentIndent: number, depth: number): YamlNode {
-  enter(depth)
   skipEmptyRows(r)
   if (r.row >= r.lines.length) return NULL
   const indent = indentOf(r, r.row)
   if (indent <= parentIndent) return NULL
-  const line = r.lines[r.row]
-  let col = indent
-  let anchor: string | undefined
-  while (line[col] === '&' || line[col] === '!') {
-    const end = nameEnd(line, col + 1)
-    if (line[col] === '&') anchor = line.slice(col + 1, end)
-    col = skipBlanks(line, end)
+  if (depth > MAX_DEPTH) {
+    skipBlockRows(r, parentIndent)
+    return NULL
   }
+  const line = r.lines[r.row]
+  const { col, anchor } = readProperties(line, indent)
   let node: YamlNode
   if (col !== indent && atLineEnd(line, col)) {
     r.row++
     node = readBlockNode(r, parentIndent, depth + 1)
+  } else if (keyAt(r, r.row, indent)) {
+    // Properties on the row of a mapping's first key belong to that key.
+    return readMapping(r, indent, depth)
   } else {
     if (col !== indent) r.starts[r.row] = col
     if (isSequenceItem(line, col)) node = readSequence(r, col, depth)
-    else if (keyAt(line, col)) node = readMapping(r, col, depth)
+    else if (isIndicator(line, col, '?')) node = readMapping(r, col, depth)
     else node = readValue(r, col, parentIndent, depth)
   }
   if (anchor) r.anchors.set(anchor, node)
@@ -398,30 +486,50 @@ function readMapping(r: Reader, indent: number, depth: number): YamlNode {
     const rowIndent = indentOf(r, r.row)
     if (rowIndent < indent) break
     const line = r.lines[r.row]
-    const key = rowIndent === indent ? keyAt(line, indent) : null
+    const keyRow = r.row
+    if (rowIndent === indent && isIndicator(line, indent, '?')) {
+      const key = readIndicatedNode(r, indent, depth + 1)
+      skipEmptyRows(r)
+      const hasValue =
+        r.row < r.lines.length &&
+        indentOf(r, r.row) === indent &&
+        isIndicator(r.lines[r.row], indent, ':')
+      const value = hasValue ? readIndicatedNode(r, indent, depth + 1) : NULL
+      entries.push({ key: scalarText(key), line: r.firstLine + keyRow, value })
+      continue
+    }
+    const key = rowIndent === indent ? keyAt(r, r.row, indent) : null
     if (!key) {
       if (rowIndent === indent && isSequenceItem(line, indent)) break
       // A row that is neither a key nor part of a value is passed over.
+      r.unread.push(r.firstLine + r.row)
       r.row++
       continue
     }
-    const keyRow = r.row
     const value = readValueAfterKey(r, key.valueCol, indent, depth + 1)
     entries.push({ key: key.key, line: r.firstLine + keyRow, value })
   }
   return { kind: 'map', entries }
 }
 
-function readValueAfterKey(r: Reader, col: number, mapIndent: number, depth: number): YamlNode {
-  enter(depth)
+// The node after a `? ` or `: ` indicator at `indent`, on its row or below it.
+function readIndicatedNode(r: Reader, indent: number, depth: number): YamlNode {
   const line = r.lines[r.row]
-  col = skipBlanks(line, col)
-  let anchor: string | undefined
-  while (line[col] === '&' || line[col] === '!') {
-    const end = nameEnd(line, col + 1)
-    if (line[col] === '&') anchor = line.slice(col + 1, end)
-    col = skipBlanks(line, end)
+  const content = skipBlanks(line, indent + 1)
+  if (atLineEnd(line, content)) r.row++
+  else r.starts[r.row] = content
+  return readBlockNode(r, indent, depth)
+}
+
+function readValueAfterKey(r: Reader, col: number, mapIndent: number, depth: number): YamlNode {
+  if (depth > MAX_DEPTH) {
+    skipBlockRows(r, mapIndent)
+    return NULL
   }
+  const line = r.lines[r.row]
+  const props = readProperties(line, skipBlanks(line, col))
+  const anchor = props.anchor
+  col = props.col
   let node: YamlNode
   if (atLineEnd(line, col)) {
     r.row++
@@ -513,22 +621,22 @@ function readBlockScalar(r: Reader, header: string, parentIndent: number): strin
   return header.includes('-') ? text : `${text}\n`
 }
 
-/**
- * The YAML document in `lines`, whose first line is line `firstLine` of the
- * file, or null when it nests deeper than the reader follows.
- */
-export function readYaml(lines: readonly string[], firstLine: number): YamlNode | null {
+/** The YAML document in `lines`, whose first line is line `firstLine` of the file. */
+export function readYaml(lines: readonly string[], firstLine: number): YamlDocument {
   const reader: Reader = {
     lines: lines.map((line) => line.replace(/\r$/, '')),
     firstLine,
     starts: new Int32Array(lines.length).fill(-1),
     row: 0,
     anchors: new Map(),
+    tooDeep: false,
+    unread: [],
   }
   try {
-    return readBlockNode(reader, -1, 0)
+    const root = readBlockNode(reader, -1, 0)
+    return { root, tooDeep: reader.tooDeep, unread: reader.unread }
   } catch (error) {
-    if (error instanceof TooDeep || error instanceof RangeError) return null
+    if (error instanceof RangeError) return { root: NULL, tooDeep: true, unread: [] }
     throw error
   }
 }

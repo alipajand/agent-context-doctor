@@ -4,7 +4,7 @@ import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
-import { readYaml, type YamlNode } from './yamlSubset.js'
+import { readYaml, type YamlEntry, type YamlNode } from './yamlSubset.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
 
@@ -221,9 +221,38 @@ export function declaresFrontmatterHooks(rel: string): boolean {
   return RUNS_SHELL.test(rel) || SUBAGENT.test(rel)
 }
 
+const UNREAD_RECOMMENDATION =
+  'Write frontmatter hooks as plain YAML mappings and lists, and review every hook command and the scripts it runs by hand.'
+
 function frontmatterHookFindings(content: string): LineFinding[] {
   const findings: LineFinding[] = []
-  for (const { event, command, line } of frontmatterHooks(content)) {
+  const { hooks, tooDeep, unread } = readFrontmatterHooks(content)
+  if (tooDeep) {
+    findings.push({
+      line: 1,
+      severity: 'medium',
+      message: 'Frontmatter is too deeply nested to audit; hooks in the deepest part were not read',
+      recommendation: UNREAD_RECOMMENDATION,
+    })
+  }
+  if (unread.length > 0) {
+    findings.push({
+      line: unread[0],
+      severity: 'medium',
+      message: `Frontmatter hooks have ${unread.length === 1 ? 'a row' : `${unread.length} rows`} that could not be read, so a hook there may not be audited`,
+      recommendation: UNREAD_RECOMMENDATION,
+    })
+  }
+  if (hooks.length > MAX_FRONTMATTER_HOOKS) {
+    findings.push({
+      line: hooks[MAX_FRONTMATTER_HOOKS].line,
+      severity: 'medium',
+      message: `Frontmatter declares more than ${MAX_FRONTMATTER_HOOKS} hook commands; the scripts of the rest were not followed`,
+      recommendation:
+        'Keep frontmatter to the hooks the file needs, and review the scripts of the remaining hooks by hand.',
+    })
+  }
+  for (const { event, command, line } of hooks) {
     for (const risk of findShellRisks(command)) {
       findings.push({
         line,
@@ -239,7 +268,8 @@ function frontmatterHookFindings(content: string): LineFinding[] {
 
 export type FrontmatterHook = { event: string; command: string; line: number }
 
-const MAX_FRONTMATTER_HOOKS = 200
+/** Scripts are followed for this many of a file's frontmatter hooks; every command is still checked. */
+export const MAX_FRONTMATTER_HOOKS = 200
 
 /**
  * A YAML scalar at the start of `text`: double- or single-quoted, or plain up
@@ -337,32 +367,67 @@ function blockScalar(lines: string[], at: number, end: number, style: string): s
  * that it read is still checked.
  */
 export function frontmatterHooks(content: string): FrontmatterHook[] {
+  return readFrontmatterHooks(content).hooks
+}
+
+type FrontmatterReading = {
+  hooks: FrontmatterHook[]
+  tooDeep: boolean
+  /** Lines under `hooks` that the YAML reading passed over. */
+  unread: number[]
+}
+
+function readFrontmatterHooks(content: string): FrontmatterReading {
   const fm = parseFrontmatter(content)
-  if (!fm || fm.endLine === -1) return []
+  if (!fm || fm.endLine === -1) return { hooks: [], tooDeep: false, unread: [] }
   const lines = content.split('\n')
-  const parsed = yamlHooks(lines.slice(1, fm.endLine - 1))
+  const { root, tooDeep, unread } = readYaml(lines.slice(1, fm.endLine - 1), 2)
+  const parsed = yamlHooks(root)
   const parsedLines = new Set(parsed.map((hook) => hook.line))
   // An alias the YAML reading could not resolve is not a command to run.
   const unparsed = lineHooks(lines, fm.endLine).filter(
     (hook) => !parsedLines.has(hook.line) && !/^\*\S*$/.test(hook.command),
   )
-  const hooks = [...parsed, ...unparsed]
-  return hooks.sort((a, b) => a.line - b.line).slice(0, MAX_FRONTMATTER_HOOKS)
+  const hooks = [...parsed, ...unparsed].sort((a, b) => a.line - b.line)
+  return { hooks, tooDeep, unread: unreadUnderHooks(root, unread) }
 }
 
-function yamlHooks(frontmatter: string[]): FrontmatterHook[] {
-  const root = readYaml(frontmatter, 2)
-  if (root?.kind !== 'map') return []
-  const events = root.entries.find((entry) => entry.key === 'hooks')?.value
-  if (events?.kind !== 'map') return []
+// Every top-level `hooks` key: a parser that keeps the last of duplicate keys
+// would run hooks the first one does not have.
+function hooksEntries(root: YamlNode): YamlEntry[] {
+  return root.kind === 'map' ? root.entries.filter((entry) => entry.key === 'hooks') : []
+}
+
+// Entries and unread rows both come in line order, so one pass pairs them.
+function unreadUnderHooks(root: YamlNode, unread: number[]): number[] {
+  if (root.kind !== 'map' || unread.length === 0) return []
+  const ranges: { start: number; end: number }[] = []
+  root.entries.forEach((entry, i) => {
+    if (entry.key === 'hooks') {
+      ranges.push({ start: entry.line, end: root.entries[i + 1]?.line ?? Infinity })
+    }
+  })
+  const found: number[] = []
+  let at = 0
+  for (const line of unread) {
+    while (at < ranges.length && ranges[at].end <= line) at++
+    if (at < ranges.length && line > ranges[at].start) found.push(line)
+  }
+  return found
+}
+
+function yamlHooks(root: YamlNode): FrontmatterHook[] {
   const hooks: FrontmatterHook[] = []
   // Aliases share nodes, so one node can be named any number of times; each
   // is walked once, for the first event that reaches it, which keeps the walk
   // linear in the frontmatter however the anchors are nested.
   const walked = new Set<YamlNode>()
-  for (const { key: event, value } of events.entries) {
+  const events = hooksEntries(root).flatMap(({ value }) =>
+    value.kind === 'map' ? value.entries : [],
+  )
+  for (const { key: event, value } of events) {
     const pending: YamlNode[] = [value]
-    while (pending.length > 0 && hooks.length < MAX_FRONTMATTER_HOOKS) {
+    while (pending.length > 0) {
       const node = pending.pop() ?? { kind: 'null' }
       if (walked.has(node)) continue
       walked.add(node)
@@ -392,7 +457,7 @@ function lineHooks(lines: string[], endLine: number): FrontmatterHook[] {
   const hooks: FrontmatterHook[] = []
   let event: string | undefined
   let eventIndent = -1
-  for (let i = start + 1; i < end && hooks.length < MAX_FRONTMATTER_HOOKS; i++) {
+  for (let i = start + 1; i < end; i++) {
     const line = lines[i].replace(/\r$/, '')
     if (line.trim() === '' || /^\s*#/.test(line)) continue
     const indent = line.length - line.trimStart().length
