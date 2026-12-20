@@ -8,6 +8,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- A failing run (`--fail-on` or `--min-score`) now writes its whole report when stdout is a pipe. The CLI used to call `process.exit` right after writing, which ends the process before an asynchronous pipe write drains, so `acd audit --format sarif --fail-on medium | consumer` could stop at 64 or 128 KiB. Exit codes and error messages are unchanged.
+
 ## [1.2.2] - 2026-12-19
 
 ### Security
