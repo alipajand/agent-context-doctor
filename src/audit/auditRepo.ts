@@ -249,7 +249,8 @@ async function isGitignored(
  * True when a partial path exists deeper in the tree: a single folder name
  * anywhere (`tests/`, `fixtures/`), a longer path anywhere below the
  * referencing file's directory (`src/plugin.rs` in `lib/backends/AGENTS.md`
- * names each backend's file), or at exactly one place in the repository
+ * names each backend's file) or, for a file in a hidden tool directory,
+ * below the project that directory belongs to, or at exactly one place in the repository
  * (`server/dev-server.ts` for `packages/vinext/src/server/dev-server.ts`).
  */
 async function existsBelow(
@@ -272,8 +273,20 @@ async function existsBelow(
   }
   // "Exactly one place" needs the whole tree; a cut-off index cannot show it.
   if (matches.length === 1 && (await context.paths.complete())) return true
-  const dir = path.posix.dirname(toPosix(filePath))
+  const dir = projectDirOf(filePath)
   return dir === '.' ? matches.length > 0 : matches.some((match) => match.startsWith(`${dir}/`))
+}
+
+/**
+ * The directory whose tree a file's partial paths are read in: its own, or,
+ * for a file in a tool's hidden directory (`.claude/agents/reviewer.md`,
+ * `.github/copilot-instructions.md`), the project that directory belongs to.
+ */
+function projectDirOf(filePath: string): string {
+  const segments = path.posix.dirname(toPosix(filePath)).split('/')
+  const hidden = segments.findIndex((segment) => segment.startsWith('.') && segment !== '.')
+  if (hidden < 0) return segments.join('/')
+  return hidden === 0 ? '.' : segments.slice(0, hidden).join('/')
 }
 
 /**
@@ -516,7 +529,8 @@ function directoryCandidates(names: readonly string[], fileDir: string): string[
  * ancestor. Any other command may mean the Makefiles of those directories or
  * of any directory the file changes into or names next to a command. When
  * the directories a command names have no Makefile, the wider set is used.
- * Null for a command when no Makefile is in scope.
+ * Pattern rules count in that wider set only for the file's own directory
+ * and those above it. Null for a command when no Makefile is in scope.
  */
 async function makeTargetsFor(
   filePath: string,
@@ -526,18 +540,25 @@ async function makeTargetsFor(
   const refs = extractMakeTargets(content)
   const fileDir = path.posix.dirname(toPosix(filePath))
   const ancestors = ancestorDirs(filePath)
-  const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
-    let all: Set<string> | null = null
+  const union = async (
+    dirs: Iterable<string>,
+    patterns = true,
+    into: Set<string> | null = null,
+  ): Promise<Set<string> | null> => {
+    let all = into
     for (const dir of new Set(dirs)) {
       const targets = await readTargets(dir)
       if (targets === null) continue
       all ??= new Set<string>()
-      for (const target of targets) all.add(target)
+      for (const target of targets) if (patterns || !target.includes('%')) all.add(target)
     }
     return all
   }
   const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
-  const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
+  // A pattern rule of a directory the file only names (the catch-all of
+  // `docs/Makefile`) builds targets there, not every target a command
+  // elsewhere in the file names.
+  const wide = await union(directoryCandidates(named, fileDir), false, await union(ancestors))
   const byRef = new Map<string, ReadonlySet<string> | null>()
   // `cd ui && make lint && cd api && make lint` runs the same command in two
   // directories, so each invocation is looked up by where it is.

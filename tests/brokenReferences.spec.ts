@@ -1035,3 +1035,128 @@ describe('remaining false-positive classes (#103)', () => {
     })
   })
 })
+
+describe('reference precision long tail (#130)', () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-refs-130-'))
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, content = 'x'): Promise<void> {
+    const full = path.join(tmpDir, rel)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
+  }
+
+  const refIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => `${i.file}:${i.line}: ${i.message.replace(/^.*: /, '')}`)
+
+  describe('sentences wrapped across lines', () => {
+    it.each([
+      [
+        'a production verb on the line before',
+        'Also write the three artifacts before submission —\n`out/recommended.md`, `reproduced_commands.sh`, and `notes.md`.',
+      ],
+      [
+        'another repository named on the line after',
+        'The build variable is read by `frontend-predeploy.yml` in\n`Org/cloud` before deploying.',
+      ],
+      [
+        'an example cue on the line before',
+        'Keep the layout of a package such as\n`packages/demo/README.md` when adding one.',
+      ],
+      [
+        'a list item continuation',
+        '- Name each candidate after the run, for example\n  `runs/candidate-01/` for the first one.',
+      ],
+      [
+        'a block quote',
+        '> Type references point into a package store such as\n> `store/.pnpm/` in the default layout.',
+      ],
+    ])('reads the cue across the line break: %s', async (_name, body) => {
+      await write('AGENTS.md', `# Agents\n\n${body}\n`)
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('reports the paths the same text names on one line when the sentence does not wrap', async () => {
+      await write(
+        'AGENTS.md',
+        '# Agents\n\nKeep the layout of a package.\n`packages/demo/README.md` explains it.\n',
+      )
+      expect(await refIssues()).toEqual(['AGENTS.md:4: "packages/demo/README.md"'])
+    })
+
+    it('does not join a line whose code spans do not pair up', () => {
+      expect(targets('Run `make\nall` and read `docs/a.md`, such as\n`docs/b.md`.')).toEqual([
+        'docs/a.md',
+        'docs/b.md',
+      ])
+    })
+  })
+
+  describe('names the file places under a run-time directory', () => {
+    it('reads a bare mention as the run-time file', async () => {
+      await write(
+        'agents/deployer/AGENTS.md',
+        [
+          '# Deployer',
+          '',
+          '- `user_workload.yaml` provides the Kubernetes context.',
+          '- Recompute the supplied `user_workload.yaml` SHA256.',
+          '',
+          'Return:',
+          '',
+          '- exact synthesized `<EXP_ROOT>/user_workload.yaml` path',
+          '- exact `<DEPLOY_ROOT>/next-candidate/deploy-draft.yaml` path',
+          '',
+          'Return the existing `next-candidate/deploy-draft.yaml` path.',
+          'Never overwrite an existing `next-candidate/` record.',
+          '',
+        ].join('\n'),
+      )
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a name the file never places under one', async () => {
+      await write(
+        'AGENTS.md',
+        '# Agents\n\nWrite `<EXP_ROOT>/final/report.md`.\nThen run `reproduced_commands.sh`.\n',
+      )
+      expect(await refIssues()).toEqual(['AGENTS.md:4: "reproduced_commands.sh"'])
+    })
+  })
+
+  describe('example lists that end in "etc."', () => {
+    it.each([
+      ['etc.', 'Agent folders use lowercase: `.squad/agents/lead/`, `.squad/agents/tester/`, etc.'],
+      ['and so on', 'Use `runs/a/`, `runs/b/`, and so on for each run.'],
+      ['an "and" before the last item', 'Name them `jobs/x/`, `jobs/y/`, and `jobs/z/`, etc.'],
+    ])('does not report sibling directories that illustrate a pattern: %s', async (_name, line) => {
+      await write('AGENTS.md', `# Agents\n\n${line}\n`)
+      expect(await refIssues()).toEqual([])
+    })
+  })
+
+  describe('partial paths from a hidden tool directory', () => {
+    it('reads a partial path from a root tool directory as from the root', async () => {
+      await write('src/app/agents/tools/a.py')
+      await write('tests/unit/agents/tools/test_a.py')
+      await write('.claude/agents/reviewer.md', '# Reviewer\n\nReuse code in `agents/tools/`.\n')
+      expect(await refIssues()).toEqual([])
+    })
+
+    it('reads a nested tool directory from the project it belongs to', async () => {
+      await write('packages/a/.claude/CLAUDE.md', '# A\n\nReuse `lib/util.ts` helpers.\n')
+      await write('packages/a/one/lib/util.ts')
+      await write('packages/a/two/lib/util.ts')
+      expect(await refIssues()).toEqual([])
+    })
+  })
+})

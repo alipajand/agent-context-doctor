@@ -300,6 +300,144 @@ function isPlaceholderDirectory(token: string): boolean {
   return !REPOSITORY_VARIABLE.test(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '')
 }
 
+// Any path whose first segment stands for a value supplied at run time:
+// `<EXP_ROOT>/user_workload.yaml`, `DEPLOY_ROOT/next-candidate/`.
+const PLACEHOLDER_ROOTED =
+  /^(?:<([\w-]+)>|\$\{?([A-Za-z_]\w*)\}?|\{([\w-]+)\}|([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]))\/(.+)$/
+// Only a variable in upper case names a location given at run time
+// (`<EXP_ROOT>`, `$OUT`, `DEPLOY_ROOT`); a lower-case placeholder such as
+// `<package>/README.md` stands for each directory of a kind in the
+// repository.
+const RUN_TIME_VARIABLE = /^[A-Z][A-Z0-9_]*$/
+// Variables that may name the repository (`$REPO`, `$TOP`, `$SRCDIR`,
+// `$WORKSPACE_DIR`), and home or configuration directories, which have the
+// layout of a project (`$HOME/.claude/settings.json`), say nothing about where
+// a name elsewhere in the file lives.
+const NOT_RUN_TIME_VARIABLE =
+  /^(?:REPO|PROJECT|TOP|SRC|SOURCE|WORK|CHECKOUT|GIT|HOME$|USERPROFILE$|APPDATA$|LOCALAPPDATA$|XDG_)|(?:_HOME|CONFIG_DIR)$/
+const MAX_RUN_TIME_PATHS = 200
+const MAX_RUN_TIME_SEGMENTS = 8
+
+/**
+ * The parts of every path the file writes under a run-time directory, read
+ * as relative to it: `<DEPLOY_ROOT>/next-candidate/deploy-draft.yaml` gives
+ * the file `deploy-draft.yaml`, `next-candidate/deploy-draft.yaml`, and the
+ * directory `next-candidate/`. A mention of one of them elsewhere in the file
+ * is the same run-time file. Directories end in `/`. Only inline code
+ * outside fenced blocks counts.
+ */
+function runTimeNames(lines: readonly string[], fenced: readonly boolean[]): Set<string> {
+  const names = new Set<string>()
+  let paths = 0
+  for (const [idx, text] of lines.entries()) {
+    if (fenced[idx] || !text.includes('`')) continue
+    for (const m of text.matchAll(/`([^`\s]+)`/g)) {
+      if (m[1].length > MAX_TARGET_LENGTH) continue
+      const rooted = PLACEHOLDER_ROOTED.exec(m[1])
+      if (!rooted) continue
+      const variable = rooted[1] ?? rooted[2] ?? rooted[3] ?? rooted[4] ?? ''
+      if (!RUN_TIME_VARIABLE.test(variable) || NOT_RUN_TIME_VARIABLE.test(variable)) continue
+      if (REPOSITORY_VARIABLE.test(variable)) continue
+      if (++paths > MAX_RUN_TIME_PATHS) return names
+      const segments = rooted[5].replace(/\/+$/, '').split('/').slice(-MAX_RUN_TIME_SEGMENTS)
+      for (let from = 0; from < segments.length; from++) {
+        for (let to = from + 1; to <= segments.length; to++) {
+          const run = segments.slice(from, to).join('/')
+          names.add(to === segments.length ? run : `${run}/`)
+        }
+      }
+    }
+  }
+  return names
+}
+
+function isRunTimeName(token: string, names: ReadonlySet<string>): boolean {
+  const name = token.replace(/^\.\//, '').replace(/\/+$/, '')
+  return names.has(name) || (token.endsWith('/') && names.has(`${name}/`))
+}
+
+// A list of sibling directories that ends in "etc." illustrates a naming
+// pattern ("Agent folders use lowercase: `.squad/agents/lead/`,
+// `.squad/agents/tester/`, etc."). Files listed before "etc." are usually
+// real ones (`config/dev.yaml`, `config/prod.yaml`, etc.), so they are checked.
+const LIST_COMMA = /^\s*,\s*(?:and\s+|or\s+)?$/i
+const ETC_AFTER = /^[`*_)]*\s*,?\s*(?:etc\b|and\s+so\s+on\b)/i
+
+function parentOf(target: string): string | null {
+  const clean = target.replace(/^\.\//, '').replace(/\/+$/, '')
+  const slash = clean.lastIndexOf('/')
+  return slash <= 0 ? null : clean.slice(0, slash)
+}
+
+/** For each code span of a sentence, whether it is an item of a list of sibling directories that ends in "etc.". */
+function etceteraItems(sentence: string, spans: readonly RegExpMatchArray[]): boolean[] {
+  const result = spans.map(() => false)
+  let first = 0
+  for (let i = 0; i < spans.length; i++) {
+    const end = (spans[i].index ?? 0) + spans[i][0].length
+    const next = spans[i + 1]
+    const between = next === undefined ? '' : sentence.slice(end, next.index ?? 0)
+    if (next !== undefined && between.length <= MAX_SEPARATOR_LENGTH && LIST_COMMA.test(between)) {
+      continue
+    }
+    const run = spans.slice(first, i + 1)
+    const parent = parentOf(run[0][1])
+    if (
+      run.length >= 2 &&
+      parent !== null &&
+      run.every((span) => span[1].endsWith('/')) &&
+      run.every((span) => parentOf(span[1]) === parent) &&
+      ETC_AFTER.test(sentence.slice(end, end + CUE_WINDOW))
+    ) {
+      for (let k = first; k <= i; k++) result[k] = true
+    }
+    first = i + 1
+  }
+  return result
+}
+
+// A sentence wraps onto the next line of its paragraph or list item. These
+// lines start a block of their own, so nothing wraps into them: list items,
+// headings, tables, HTML, and setext underlines.
+const STARTS_BLOCK = /^\s*(?:[-*+][ \t]|\d+[.)][ \t]|#|\||<|(?:=+|-+)\s*$)/
+const OPENS_NO_SENTENCE = /^\s*(?:#|\||<|(?:=+|-+)\s*$)/
+const QUOTED = /^\s*>/
+const QUOTE_MARKERS = /^\s*(?:>\s*)*/
+const ENDS_SENTENCE = /[.!?][`'"*_)\]]*\s*$/
+const MARKERS = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?/
+// The cue windows read at most this far, so a neighbouring line is cut to it.
+const WRAP_CONTEXT = 160
+
+function backticks(text: string): number {
+  let count = 0
+  for (const ch of text) if (ch === '`') count++
+  return count
+}
+
+/** True when `next` continues the sentence that `line` leaves open. */
+function wrapsInto(line: string, next: string): boolean {
+  if (line.trim() === '' || next.trim() === '') return false
+  const unquoted = (text: string) => text.replace(QUOTE_MARKERS, '')
+  if (OPENS_NO_SENTENCE.test(unquoted(line)) || STARTS_BLOCK.test(unquoted(next))) return false
+  if (QUOTED.test(line) !== QUOTED.test(next) || ENDS_SENTENCE.test(line)) return false
+  // A code span that itself wraps would pair backticks across the lines.
+  return backticks(line) % 2 === 0 && backticks(next) % 2 === 0
+}
+
+/** The open sentence `line` ends with, cut to its last `WRAP_CONTEXT` characters on a span boundary. */
+function openTail(line: string): string {
+  let tail = (line.replace(MARKERS, '').split(SENTENCE_BREAK).pop() ?? '').slice(-WRAP_CONTEXT)
+  if (backticks(tail) % 2 === 1) tail = tail.slice(tail.indexOf('`') + 1)
+  return tail.trim()
+}
+
+/** The words `line` opens with up to its first sentence break, cut on a span boundary. */
+function openHead(line: string): string {
+  let head = (line.replace(MARKERS, '').split(SENTENCE_BREAK)[0] ?? '').slice(0, WRAP_CONTEXT)
+  if (backticks(head) % 2 === 1) head = head.slice(0, head.lastIndexOf('`'))
+  return head.trim()
+}
+
 // Between a placeholder directory and a name relative to it: "at `<X>/` —
 // `summary.md`", "`<X>/`: `a.md`".
 const DIRECTLY_AFTER = /^\s*[—–:-]?\s*$/
@@ -489,7 +627,19 @@ export function extractFileReferences(content: string): FileReference[] {
     return { produced, placeholderBase, ...(candidates !== undefined ? { candidates } : {}) }
   }
 
-  content.split('\n').forEach((text, idx) => {
+  const lines = content.split('\n')
+  const fenced: boolean[] = []
+  let fence = false
+  for (const text of lines) {
+    const toggles = /^\s*(```|~~~)/.test(text)
+    if (toggles) fence = !fence
+    fenced.push(toggles || fence)
+  }
+  const runTime = runTimeNames(lines, fenced)
+  const prose = (idx: number): string | null =>
+    idx >= 0 && idx < lines.length && !fenced[idx] ? lines[idx] : null
+
+  lines.forEach((text, idx) => {
     if (/^\s*(```|~~~)/.test(text)) {
       inFence = !inFence
       previousLine = ''
@@ -550,17 +700,42 @@ export function extractFileReferences(content: string): FileReference[] {
     let sentenceStart = 0
     // Past the cap nothing more is added, so the rest is not read.
     const full = refs.length >= MAX_REFERENCES_PER_FILE
-    for (const sentence of hasTick && !full ? text.split(SENTENCE_BREAK) : []) {
+    const parts = hasTick && !full ? text.split(SENTENCE_BREAK) : []
+    // A sentence wrapped across lines is read whole, so a cue on the line
+    // before ("write the artifacts — ⏎ `a.sh`") or after ("`a.yml` in ⏎
+    // `Org/cloud`") applies to the paths on this one.
+    const previousText = prose(idx - 1)
+    const nextText = prose(idx + 1)
+    const opening =
+      parts.length > 0 && previousText !== null && wrapsInto(previousText, text)
+        ? openTail(previousText)
+        : ''
+    const closing =
+      parts.length > 0 && nextText !== null && wrapsInto(text, nextText) ? openHead(nextText) : ''
+    for (const [p, part] of parts.entries()) {
       if (refs.length >= MAX_REFERENCES_PER_FILE) break
-      const offset = text.indexOf(sentence, sentenceStart)
-      sentenceStart = offset + sentence.length
-      if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
-      const moduleLike = MENTIONS_MODULES.test(sentence)
+      const offset = text.indexOf(part, sentenceStart)
+      sentenceStart = offset + part.length
+      const before = p === 0 && opening !== '' ? `${opening} ` : ''
+      // A continuation line's own quote markers and indentation are not words.
+      const markers = before === '' ? 0 : (MARKERS.exec(part)?.[0].length ?? 0)
+      const after = p === parts.length - 1 && closing !== '' ? ` ${closing}` : ''
+      const sentence = `${before}${part.slice(markers)}${after}`
+      const shift = before.length - markers
+      // These read the whole sentence rather than a window around a path, so
+      // they read only this line's part of it.
+      if (DESCRIBES_EXCLUDED.test(part) || mentionsOtherRepository(part)) continue
+      const moduleLike = MENTIONS_MODULES.test(part)
       const masked = maskCodeSpans(sentence)
       const spans = [...sentence.matchAll(/`([^`\s]+)`/g)]
       const alternativesOf = inlineAlternatives(sentence, masked, spans, () => ++groups)
+      const illustrative = etceteraItems(sentence, spans)
       spans.forEach((m, i) => {
         if (refs.length >= MAX_REFERENCES_PER_FILE) return
+        // Spans on the neighbouring lines are read when those lines are.
+        if (m.index < before.length) return
+        const local = m.index - shift
+        if (local >= part.length) return
         const end = m.index + m[0].length
         // A single name directly after a placeholder directory is relative to
         // it: "at `<EXP_ROOT>/final/` — `summary.md`".
@@ -574,7 +749,8 @@ export function extractFileReferences(content: string): FileReference[] {
         const isPath = looksLikePath(m[1])
         if (!isPath && !isBareFile(m[1])) return
         if (underPlaceholder && SINGLE_SEGMENT.test(m[1])) return
-        const leading = itemLead !== null && offset + m.index === itemStart
+        if (illustrative[i] || isRunTimeName(m[1], runTime)) return
+        const leading = itemLead !== null && offset + local === itemStart
         if (leading && itemLead?.produced) return
         if (leading && itemLead?.placeholderBase && SINGLE_SEGMENT.test(m[1])) return
         // A path the clause forbids creating or says was removed ("Do not add

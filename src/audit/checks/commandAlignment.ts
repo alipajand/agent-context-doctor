@@ -480,6 +480,25 @@ export type MakeReference = ExtractedCommand & {
   column: number
 }
 
+// Options of `make` that take the next word as their value.
+const OPTION_WITH_VALUE = new Set(['-C', '-f', '--directory', '--file', '--makefile'])
+// Options that run another directory's or another file's Makefile:
+// `-C docs`, `-Cdocs`, `--directory=docs`, `-f docker.mk`, `--file=docker.mk`.
+const OTHER_DIRECTORY = /^(?:-C|--directory(?:=|$))/
+const FILE_OPTION = /^(?:-f|--(?:file|makefile)(?==|$))=?/
+const DEFAULT_MAKEFILE = /^(?:\.\/)?(?:GNUmakefile|makefile|Makefile)$/
+
+/** True when the options before a target choose another directory or a Makefile other than the default one. */
+function namesOtherMakefile(options: readonly string[]): boolean {
+  return options.some((option, k) => {
+    if (OTHER_DIRECTORY.test(option)) return true
+    const file = FILE_OPTION.exec(option)
+    if (!file) return false
+    const value = option.length > file[0].length ? option.slice(file[0].length) : options[k + 1]
+    return value === undefined || !DEFAULT_MAKEFILE.test(value)
+  })
+}
+
 // Words after "make" in prose: "make sure", "make it worthwhile".
 const MAKE_PROSE = new Set(
   'sure certain it its them this that these those a an the your our their any some no one sense changes things use room progress clear way'.split(
@@ -687,13 +706,14 @@ export function extractMakeTargets(content: string): MakeReference[] {
         const tokens = match[1].trim().split(/\s+/)
         let i = 0
         while (i < tokens.length && tokens[i].startsWith('-')) {
-          i += ['-C', '-f', '--directory', '--file'].includes(tokens[i]) ? 2 : 1
+          i += OPTION_WITH_VALUE.has(tokens[i]) ? 2 : 1
         }
         const target = tokens[i] === undefined ? undefined : withoutTrailingPunctuation(tokens[i])
         if (!target || target.includes('=') || !TOKEN.test(target)) continue
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
-        if (tokens.slice(0, i).some((t) => t === '-C' || t === '--directory')) continue
+        // Another directory or Makefile has its own targets.
+        if (namesOtherMakefile(tokens.slice(0, i))) continue
         // A `cd` later on the line does not move this command.
         changes ??= directoryChangesOn(line)
         const changedTo = changedDirectoryBefore(changes, match.index)
@@ -737,19 +757,80 @@ export function parseMakeIncludes(makefile: string): string[] {
   return includes
 }
 
-/** Targets defined in a Makefile (`name:` rules, excluding special targets and assignments). */
+// A recipe that passes the goal on: `$@`, `$(@F)`, `$*`, `$(MAKECMDGOALS)`.
+const USES_GOAL = /\$(?:@|\*|\(\s*(?:@|\*)\w?\s*\)|\{\s*(?:@|\*)\w?\s*\}|\(\s*MAKECMDGOALS\s*\))/
+
+/**
+ * Targets defined in a Makefile (`name:` rules, excluding special targets and
+ * assignments), with a target list continued over lines and grouped targets
+ * (`a b &:`). Pattern rules are kept as written (`test-%`); see
+ * `definesTarget`. The match-anything rule `%` is kept only when its recipe
+ * passes the goal on, as the catch-all of a Sphinx Makefile does
+ * (`@$(SPHINXBUILD) -M $@ …`); `%: ;@:`, which swallows extra arguments,
+ * builds nothing.
+ */
 export function parseMakeTargets(makefile: string): Set<string> {
   const targets = new Set<string>()
-  for (const line of makefile.split('\n')) {
+  const lines = makefile.replace(/\\\r?\n/g, ' ').split('\n')
+  for (const [idx, line] of lines.entries()) {
     // Names and the blanks between them cannot overlap, which keeps matching
     // linear on long lines of blanks that end without a colon.
-    const match = /^ *([A-Za-z0-9_.\/-]+(?:[ \t]+[A-Za-z0-9_.\/-]+)*)[ \t]*::?(?![:=])/.exec(line)
+    const match = /^ *([\w.\/%-]+(?:[ \t]+[\w.\/%-]+)*)[ \t]*&?::?(?![:=])/.exec(line)
     if (!match) continue
+    let forwards: boolean | undefined
     for (const name of match[1].split(/\s+/)) {
-      if (name && !name.startsWith('.')) targets.add(name)
+      if (!name || name.startsWith('.')) continue
+      if (name === '%') {
+        forwards ??= forwardsGoal(lines, idx, match[0].length)
+        if (!forwards) continue
+      }
+      targets.add(name)
     }
   }
   return targets
+}
+
+/** True when the recipe of the rule on `lines[idx]` uses the goal it was asked for. */
+function forwardsGoal(lines: readonly string[], idx: number, ruleEnd: number): boolean {
+  const inline = lines[idx].indexOf(';', ruleEnd)
+  if (inline !== -1 && USES_GOAL.test(lines[idx].slice(inline))) return true
+  for (let next = idx + 1; next < lines.length && lines[next].startsWith('\t'); next++) {
+    if (USES_GOAL.test(lines[next])) return true
+  }
+  return false
+}
+
+// A Makefile with more pattern rules than this is matched against the first ones.
+const MAX_PATTERN_RULES = 100
+const patternCache = new WeakMap<ReadonlySet<string>, string[]>()
+
+/**
+ * True when the targets define `name`, as a rule of that name or a pattern
+ * rule it matches: `test-%` builds `test-unit`, and the catch-all `%` of a
+ * Sphinx Makefile forwards any target to `sphinx-build`. The `%` stands for a
+ * stem of at least one character.
+ */
+export function definesTarget(targets: ReadonlySet<string>, name: string): boolean {
+  if (targets.has(name)) return true
+  let patterns = patternCache.get(targets)
+  if (!patterns) {
+    patterns = []
+    for (const target of targets) {
+      if (patterns.length >= MAX_PATTERN_RULES) break
+      if (target.includes('%')) patterns.push(target)
+    }
+    patternCache.set(targets, patterns)
+  }
+  return patterns.some((pattern) => {
+    const at = pattern.indexOf('%')
+    const prefix = pattern.slice(0, at)
+    const suffix = pattern.slice(at + 1)
+    return (
+      name.length > prefix.length + suffix.length &&
+      name.startsWith(prefix) &&
+      name.endsWith(suffix)
+    )
+  })
 }
 
 /**
@@ -783,7 +864,10 @@ export function checkMakeTargets(
   }
 
   return referenced
-    .filter((ref) => !targetsFor(ref)?.has(ref.script))
+    .filter((ref) => {
+      const targets = targetsFor(ref)
+      return targets === null || !definesTarget(targets, ref.script)
+    })
     .map((ref) => ({
       id: `command-alignment-make-${filePath}-${ref.line}-${ref.script}`,
       severity: 'medium' as const,
