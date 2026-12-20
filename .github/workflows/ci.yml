@@ -155,7 +155,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, check, package]
+    needs: [changes, check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
