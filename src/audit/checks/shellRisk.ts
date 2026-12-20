@@ -42,16 +42,20 @@ const isShellName = (name: string): boolean => SHELL_PROGRAM.test(name)
 /**
  * A pipeline stage as written, its words as the programs in it read them,
  * and those words without output redirections, which is how a program sees
- * its arguments.
+ * its arguments. `plain` is the stage split at white space only, as 1.3.1
+ * read it, without output redirections; the fallbacks read it so that
+ * reading words more precisely never misses a shell 1.3.1 found.
  */
-type Stage = { text: string; words: string[]; program: string[] }
+type Stage = { text: string; words: string[]; program: string[]; plain: string[] }
 
 // A shell or interpreter, also behind wrappers or quoted: `| command sh`, `| 'bash'`.
-function isShellStage({ text, program: words }: Stage): boolean {
+function isShellStage({ text, program: words, plain }: Stage): boolean {
   if (SHELL_STAGE.test(text)) return true
-  if (shellInvocation(words, 0) !== null) return true
-  const i = programStart(words, 0)
-  return i !== -1 && INTERPRETER.test(commandName(words[i] ?? ''))
+  if (shellInvocation(words, 0, plain) !== null) return true
+  return [words, plain].some((list) => {
+    const i = programStart(list, 0)
+    return i !== -1 && INTERPRETER.test(commandName(list[i] ?? ''))
+  })
 }
 // A download in `$(…)`, `<(…)` or backticks that `eval`, `source`, `.` or
 // `sh -c` runs: `eval "$(curl -s URL)"`, `source <(wget -qO- URL)`.
@@ -71,8 +75,12 @@ const SHELL_READS_DOWNLOAD = new RegExp(
 )
 // The same for an interpreter given a download as its script, its input or
 // its code: `python3 <(curl URL)`, `ruby -e "$(curl URL)"`, `node <<< "$(curl URL)"`.
+// Options may carry a value, joined with `=` or, for those that take one,
+// as the next word (`-W ignore`, `--require ./x`); a value cannot start
+// like the download, so each run of options is still read one way.
+const INTERPRETER_OPTION = String.raw`(?:\s+(?:-[WXQrCIM]|--(?:require|import|loader|experimental-loader))\s+[^\s"'$<\`-]\S*|\s+-[A-Za-z-]*(?:=[^\s"'$<\`]*)?)`
 const INTERPRETER_READS_DOWNLOAD = new RegExp(
-  String.raw`(?:^|[\s;&|(/])${INTERPRETER_NAME}(?:\s+-[A-Za-z-]*)*\s+(?:<<<\s*|<\s*)?["']?(?:\$\(|<\(|\`)\s*(?:sudo\s+)?(?:curl|wget)\b`,
+  String.raw`(?:^|[\s;&|(/])${INTERPRETER_NAME}${INTERPRETER_OPTION}*\s+(?:<<<\s*|<\s*)?["']?(?:\$\(|<\(|\`)\s*(?:sudo\s+)?(?:curl|wget)\b`,
   'i',
 )
 const CURL_UPLOAD =
@@ -127,7 +135,22 @@ const LITERAL_PRINT =
 const SHELL_PREFIX = String.raw`(?:sudo\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?(?:env\s+(?:-\S+\s+)*)?(?:(?:\/usr)?\/bin\/)?`
 const SHELL_NAME = SHELL
 // xargs options that take their value as the next word: `xargs -I {} …`.
-const XARGS_VALUE_OPTIONS = new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a'])
+const XARGS_VALUE_OPTIONS = new Set([
+  '-I',
+  '-L',
+  '-n',
+  '-P',
+  '-s',
+  '-d',
+  '-E',
+  '-a',
+  '--max-args',
+  '--max-procs',
+  '--max-chars',
+  '--delimiter',
+  '--arg-file',
+  '--process-slot-var',
+])
 // An output redirection, which does not change what a shell reads as its script.
 const OUTPUT_REDIRECT = /^(?:\d*>>?|&>>?|>&)/
 const ANSI_ESCAPES: Record<string, string> = {
@@ -252,7 +275,7 @@ type Wrapper = {
 }
 const WRAPPERS: Record<string, Wrapper> = {
   sudo: {
-    values: 'ugCDhprtTU',
+    values: 'ugCDhprRtTU',
     longValues: new Set([
       '--user',
       '--group',
@@ -264,6 +287,7 @@ const WRAPPERS: Record<string, Wrapper> = {
       '--type',
       '--command-timeout',
       '--other-user',
+      '--chroot',
     ]),
     shellOptions: 'si',
     longShellOptions: new Set(['--shell', '--login']),
@@ -343,17 +367,23 @@ function wrappedProgram(
     if (!wrapper) break
     shell = wrapper.shell === true
     i++
-    while (words[i]?.startsWith('-') && words[i] !== '--') {
-      const arity = optionArity(wrapper, words[i])
+    let option = optionWord(words[i])
+    while (option?.startsWith('-') && option !== '--') {
+      const arity = optionArity(wrapper, option)
       if (arity === -1) return { index: -1, shell: false }
-      shell ||= asksForShell(wrapper, words[i])
+      shell ||= asksForShell(wrapper, option)
       i += 1 + arity
+      option = optionWord(words[i])
     }
-    if (words[i] === '--') i++
+    if (option === '--') i++
     i += wrapper.operands ?? 0
   }
   return { index: i, shell: shell && i >= words.length }
 }
+
+// A word as an option, also when quoted or escaped: `'-s'`, `"-i"`, `$'-s'`, `\-s`.
+const optionWord = (word: string | undefined): string | undefined =>
+  word !== undefined && /^["'$\\]/.test(word) ? unquoteWord(word) : word
 
 const programStart = (words: readonly string[], start: number): number =>
   wrappedProgram(words, start).index
@@ -491,12 +521,25 @@ const MAX_COMMAND_STRINGS = 4
 function shellArguments(words: readonly string[], i: number): [string[], string[]] {
   const options: string[] = []
   i++
-  while (words[i]?.startsWith('-') && words[i] !== '--') options.push(words[i++])
+  while (i < words.length && /^(?:-|\+[A-Za-z])/.test(words[i]) && words[i] !== '--') {
+    if (SHELL_VALUE_OPTION.test(words[i]) && i + 1 < words.length) options.push(words[i++])
+    options.push(words[i++])
+  }
   if (words[i] === '--') {
     options.push(words[i++])
   }
   return [options, words.slice(i)]
 }
+
+// Shell options whose value is the next word: `-o pipefail`, `-O extglob`,
+// `+o posix`, `--rcfile f`.
+const SHELL_VALUE_OPTION = /^(?:[-+][A-Za-z]*[oO]|--rcfile|--init-file)$/
+// A shell told to read its script without running it: `bash -n`, `sh -en`.
+const noExecute = (options: readonly string[]): boolean =>
+  options.some(
+    (o, k) =>
+      /^-[a-z]*n[a-z]*$/.test(o) || (o === 'noexec' && /^-[A-Za-z]*o$/.test(options[k - 1] ?? '')),
+  )
 
 /**
  * The words after a shell named at `start` of `words`, behind any wrappers
@@ -506,7 +549,27 @@ function shellArguments(words: readonly string[], i: number): [string[], string[
  * (`su -c sh`, `script -qc 'bash -s'`) has its own. Words are scanned once,
  * and command strings a bounded number of times, so matching stays linear.
  */
-function shellInvocation(words: readonly string[], start: number): [string[], string[]] | null {
+function shellInvocation(
+  words: readonly string[],
+  start: number,
+  plain: readonly string[] = words,
+): [string[], string[]] | null {
+  if (start !== 0) return readShellInvocation(words, start, plain)
+  const known = invocations.get(words)
+  if (known !== undefined) return known
+  const invocation = readShellInvocation(words, 0, plain)
+  invocations.set(words, invocation)
+  return invocation
+}
+
+// Several checks ask for the shell of one stage's words; it is read once.
+const invocations = new WeakMap<readonly string[], [string[], string[]] | null>()
+
+function readShellInvocation(
+  words: readonly string[],
+  start: number,
+  plain: readonly string[],
+): [string[], string[]] | null {
   let current = words
   let i = start
   let strings = 0
@@ -527,8 +590,48 @@ function shellInvocation(words: readonly string[], start: number): [string[], st
     current = switched.command
     i = 0
   }
-  const legacy = legacyShellStart(words, start)
-  return isShellName(commandName(words[legacy] ?? '')) ? shellArguments(words, legacy) : null
+  for (const list of plain === words ? [words] : [words, plain]) {
+    const legacy = legacyShellStart(list, start)
+    if (isShellName(commandName(list[legacy] ?? ''))) return shellArguments(list, legacy)
+  }
+  return null
+}
+
+// A word that starts a download's output: `"$(curl`, `` `wget ``.
+const SUBSTITUTED_DOWNLOAD = /^["']?(?:\$\(|`)\s*(?:sudo\s+)?(?:curl|wget)\b/i
+
+/**
+ * True when the program that runs at the start of `words`, past wrappers and
+ * user switches, is named by a download, or is a shell given one as its
+ * command string: `sudo -s "$(curl URL)"` (which runs `$SHELL -c` on it),
+ * `su -c "$(curl URL)"`, `script -qc "$(curl URL)"`, `env -S"sh -c" "$(curl URL)"`.
+ * Read like `shellInvocation`, so it stays linear.
+ */
+function runsDownloadedCommand(words: readonly string[]): boolean {
+  let current = words
+  let i = 0
+  for (let strings = 0; strings <= MAX_COMMAND_STRINGS;) {
+    const { index } = wrappedProgram(current, i)
+    if (index === -1 || index >= current.length) return false
+    if (SUBSTITUTED_DOWNLOAD.test(current[index])) return true
+    const name = commandName(current[index])
+    if (isShellName(name)) {
+      const [options, operands] = shellArguments(current, index)
+      const command = options.some((o) => /^-[a-z]*c[a-z]*$/i.test(o))
+      return command && SUBSTITUTED_DOWNLOAD.test(operands[0] ?? '')
+    }
+    if (!SWITCHES.has(name)) return false
+    const switched = switchedProgram(current, index)
+    if ('shellArgs' in switched) return false
+    if ('program' in switched) {
+      i = switched.program
+      continue
+    }
+    strings++
+    current = switched.command
+    i = 0
+  }
+  return false
 }
 
 // The command line that `env -S` or `env --split-string` takes, or null.
@@ -553,35 +656,47 @@ function withoutGrouping(word: string): string {
   return word.slice(start, end)
 }
 
+// `env -S` command lines are split this many levels deep (`env -S"env -S…"`);
+// a deeper one is left as an option word, which env reads as taking no value.
+const MAX_ENV_STRINGS = 4
+
 /**
  * The words of a stage as the programs in it read them: without grouping
  * (`(sh)`, `( sh )`, `{ sh; }`), and with the command line that `env -S`
- * or `--split-string` takes as words of its own (`env -S"sh -x"` runs
- * `sh -x`). Each word is read once.
+ * or `--split-string` takes split into further arguments of env, as env
+ * splits it: `env -S"sh -x"` runs `sh -x`, `env -S'-i FOO=1 sh'` runs `sh`,
+ * and `env -S'' bash` runs `bash`. Each word is read a bounded number of
+ * times.
  */
 function wordsOf(stage: string): string[] {
   const words: string[] = []
   let envOptions = false
   let envValue = false
-  for (const raw of stage.trim().split(/\s+/)) {
-    const word = withoutGrouping(raw)
-    if (word === '' || word === '{' || word === '}') continue
-    if (envValue) {
-      envValue = false
-    } else if (envOptions && word.startsWith('-')) {
-      const string = envSplitString(word)
-      if (string !== null) {
-        envOptions = isEnv(string)
-        if (string !== '') words.push(string)
-        continue
+  const add = (list: readonly string[], depth: number): void => {
+    for (let k = 0; k < list.length; k++) {
+      const word = withoutGrouping(list[k])
+      if (word === '' || word === '{' || word === '}') continue
+      if (envValue) {
+        envValue = false
+      } else if (envOptions && word.startsWith('-')) {
+        const string = depth < MAX_ENV_STRINGS ? envSplitString(word) : null
+        if (string !== null) {
+          const first = string === '' ? list[++k] : string
+          if (first === undefined) continue
+          const split = commandString(first, list, k)
+          k = split.end
+          add(split.words, depth + 1)
+          continue
+        }
+        envValue = optionArity(WRAPPERS.env, word) === 1
+      } else if (envOptions && !ASSIGNMENT.test(word)) {
+        envOptions = false
       }
-      envValue = optionArity(WRAPPERS.env, word) === 1
-    } else if (envOptions && !ASSIGNMENT.test(word)) {
-      envOptions = false
+      if (isEnv(word)) envOptions = true
+      words.push(word)
     }
-    if (isEnv(word)) envOptions = true
-    words.push(word)
   }
+  add(stage.trim().split(/\s+/), 0)
   return words
 }
 
@@ -604,10 +719,11 @@ function withoutOutputRedirects(words: readonly string[]): string[] {
 }
 
 /** True when the stage is a shell that reads its script from stdin: `sh`, `bash -s -- a`, `sh -`. */
-function isStdinShell({ program }: Stage): boolean {
-  const invocation = shellInvocation(program, 0)
+function isStdinShell({ program, plain }: Stage): boolean {
+  const invocation = shellInvocation(program, 0, plain)
   if (!invocation) return false
   const [options, operands] = invocation
+  if (noExecute(options)) return false
   if (options.some((o) => o === '-' || /^-[a-z]*s[a-z]*$/i.test(o))) return true
   if (operands[0] === '-') return true
   return operands.length === 0 && !options.includes('--')
@@ -622,8 +738,10 @@ function isStdinShell({ program }: Stage): boolean {
 function fedToShell({ text, words, program }: Stage): string | null {
   for (let j = 1; j < program.length; j++) {
     const word = program[j]
-    if (!(word === '<' && program[j + 1]?.startsWith('<(')) && !word.startsWith('<<<')) continue
-    if (!isStdinShell({ text, words, program: program.slice(0, j) })) return null
+    const substitution = /^\d*<$/.test(word) && program[j + 1]?.startsWith('<(')
+    if (!substitution && !/^\d*<<</.test(word)) continue
+    const before = program.slice(0, j)
+    if (!isStdinShell({ text, words, program: before, plain: before })) return null
     return program.slice(j).join(' ')
   }
   return null
@@ -631,24 +749,29 @@ function fedToShell({ text, words, program }: Stage): string | null {
 
 /**
  * For an `xargs` stage that runs a shell, the words of the script it gives
- * `sh -c` (empty when the input is the script); otherwise null. A shell with
- * no script and no `-c` (`xargs sh`) takes its options and script from the
- * input, where `-c 'cmd'` runs any command, so the input is its script too.
+ * `sh -c` (empty when the input is the script); otherwise null. A shell
+ * given no script, no `-c`, `-s` or `--` (`xargs sh`, `xargs bash -e`) takes
+ * further options and its script from the input, where `-c 'cmd'` runs any
+ * command, so the input is its script too. A shell told not to run what it
+ * reads (`xargs bash -n`, a syntax check) runs nothing.
  */
 function xargsShellScript({ words }: Stage): string[] | null {
-  if (commandName(words[0] ?? '') !== 'xargs') return null
-  for (let i = 1; i < words.length; i++) {
-    if (XARGS_VALUE_OPTIONS.has(words[i])) {
+  const start = programStart(words, 0)
+  if (start === -1 || commandName(words[start] ?? '') !== 'xargs') return null
+  for (let i = start + 1; i < words.length; i++) {
+    const option = optionWord(words[i]) ?? ''
+    if (XARGS_VALUE_OPTIONS.has(option)) {
       i++
       continue
     }
-    if (words[i].startsWith('-')) continue
+    if (option.startsWith('-')) continue
     const invocation = shellInvocation(words, i)
     if (!invocation) return null
     const [options, operands] = invocation
+    if (noExecute(options)) return null
     if (options.some((o) => /^-[a-z]*c[a-z]*$/i.test(o))) return operands
     const readsStdin = options.some((o) => /^-[a-z]*s[a-z]*$/i.test(o))
-    return operands.length === 0 && !readsStdin ? [] : null
+    return operands.length === 0 && !readsStdin && !options.includes('--') ? [] : null
   }
   return null
 }
@@ -714,7 +837,10 @@ function parsedStages(command: string): Stage[][] {
   return stagesOf(command).map((stages) =>
     stages.map((text) => {
       const words = wordsOf(text)
-      return { text, words, program: withoutOutputRedirects(words) }
+      const program = withoutOutputRedirects(words)
+      const split = text.trim().split(/\s+/)
+      const same = split.length === words.length && split.every((word, i) => word === words[i])
+      return { text, words, program, plain: same ? program : withoutOutputRedirects(split) }
     }),
   )
 }
@@ -729,8 +855,8 @@ function isUnpinnedRunner(stage: string): boolean {
 // A run of characters between shell separators, read as one word.
 const SHELL_WORD = /[^\s|;&()<>]+/g
 // A program named by looking it up: `$(which sh)`, `` `command -v bash` ``.
-const LOOKED_UP =
-  /\$\(\s*(?:which|command\s+-v|type\s+-[pP])\s+([\w.+-]+)\s*\)|`\s*(?:which|command\s+-v|type\s+-[pP])\s+([\w.+-]+)\s*`/g
+const LOOKUP = String.raw`(?:(?:\/usr)?\/bin\/)?(?:which|command\s+-v(?:\s+--)?|type\s+-[pP])\s+["']?([\w.+-]+)["']?`
+const LOOKED_UP = new RegExp(String.raw`\$\(\s*${LOOKUP}\s*\)|\`\s*${LOOKUP}\s*\``, 'g')
 // The user's login shell: `$SHELL`, `${SHELL}`, `${SHELL:-/bin/sh}`.
 const SHELL_VARIABLE = /^\$(?:SHELL|\{SHELL(?::?[-=?+][^}]*)?\})$/
 
@@ -754,7 +880,7 @@ function spellingsOf(command: string): Set<string> {
         )
         .replace(SHELL_WORD, (word) => {
           if (!/["'\\$]/.test(word)) return word
-          if (SHELL_VARIABLE.test(unquoteWord(word))) return 'sh'
+          if (!word.includes("'") && SHELL_VARIABLE.test(unquoteWord(word))) return 'sh'
           return /["'\\]/.test(word) && isShellName(commandName(word)) ? unquoteWord(word) : word
         }),
     )
@@ -784,8 +910,8 @@ function withoutTrailingSlashes(path: string): string {
 
 /**
  * The files a `curl` or `wget` stage saves its download to: `curl -o f`,
- * `curl -fsSLo f`, `curl --output=f`, `curl -O URL`, `wget URL`,
- * `wget -O f`, `wget -P dir URL`, or `> f`.
+ * `curl -fsSLo f`, `curl --output=f`, `curl -O URL`, `curl --output-dir d`,
+ * `wget URL`, `wget -O f`, `wget -P dir URL`, `> f` or `&> f`.
  */
 function stageDownloads({ text, words }: Stage): string[] {
   const i = programStart(words, 0)
@@ -793,20 +919,24 @@ function stageDownloads({ text, words }: Stage): string[] {
   if (tool !== 'curl' && tool !== 'wget') return []
   const curl = tool === 'curl'
   const outputs: string[] = []
+  const redirected: string[] = []
   const names: string[] = []
   let remoteName = false
   let prefix = ''
   for (let k = i + 1; k < words.length; k++) {
     const word = words[k]
     const name = urlFileName(word)
+    const both = /^&>>?(.*)$/.exec(word)
     if (name !== null) {
       names.push(name)
+    } else if (both) {
+      redirected.push(both[1] === '' ? (words[++k] ?? '') : both[1])
     } else if (word.startsWith('--')) {
       const eq = word.indexOf('=')
       const option = eq === -1 ? word : word.slice(0, eq)
       if (curl && (option === '--remote-name' || option === '--remote-name-all')) remoteName = true
       const output = curl ? option === '--output' : option === '--output-document'
-      const directory = !curl && option === '--directory-prefix'
+      const directory = option === (curl ? '--output-dir' : '--directory-prefix')
       if (!output && !directory) continue
       const value = eq === -1 ? (words[++k] ?? '') : word.slice(eq + 1)
       if (output) outputs.push(value)
@@ -822,12 +952,13 @@ function stageDownloads({ text, words }: Stage): string[] {
       }
     }
   }
-  const files = writtenFiles(text).concat(outputs)
-  if (curl && remoteName) files.push(...names)
-  if (!curl && outputs.length === 0) {
-    const directory = prefix === '' ? '' : `${withoutTrailingSlashes(unquoteWord(prefix))}/`
-    files.push(...names.map((name) => directory + name))
-  }
+  const directory = prefix === '' ? '' : `${withoutTrailingSlashes(unquoteWord(prefix))}/`
+  // curl --output-dir also holds a relative -o file; wget -P only the URL's name.
+  const inDirectory = (file: string) =>
+    curl && file !== '-' && !/^["']?[/~$]/.test(file) ? directory + unquoteWord(file) : file
+  const files = writtenFiles(text).concat(redirected, outputs.map(inDirectory))
+  if (curl && remoteName) files.push(...names.map(inDirectory))
+  if (!curl && outputs.length === 0) files.push(...names.map((name) => directory + name))
   return files
     .map((file) => normalizeFile(unquoteWord(file)))
     .filter((file) => file !== '' && file !== '-' && file !== '/dev/null')
@@ -838,21 +969,67 @@ export function downloadedFiles(command: string): string[] {
   return parsedStages(command).flatMap((stages) => stages.flatMap(stageDownloads))
 }
 
+// Interpreter options whose value is the next word: `python3 -W ignore f`.
+const INTERPRETER_VALUES: Record<string, ReadonlySet<string>> = {
+  python: new Set(['-W', '-X', '-Q']),
+  node: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C']),
+  perl: new Set(['-I', '-M', '-m']),
+  ruby: new Set(['-I', '-r', '-C']),
+}
+// Interpreter options after which the first operand is code, a module, or
+// a file that is only checked, not run: `python3 -c`, `python3 -m`,
+// `node -e`, `node --check`, `ruby -c`, `perl -e`. `perl -c` runs `BEGIN`
+// blocks, so it still runs the file.
+const NOT_A_SCRIPT: Record<string, RegExp> = {
+  python: /^-[A-Za-z]*[cm]/,
+  node: /^(?:-[ecp]|--(?:eval|print|check))$/,
+  perl: /^-[A-Za-z]*[eE]/,
+  ruby: /^-[A-Za-z]*[ec]/,
+}
+const interpreterFamily = (name: string): string => (name.startsWith('python') ? 'python' : name)
+
+// The script file the interpreter at `words[i]` runs, or undefined.
+function interpreterScript(words: readonly string[], i: number): string | undefined {
+  const family = interpreterFamily(commandName(words[i]))
+  let k = i + 1
+  while (words[k]?.startsWith('-') && words[k] !== '--' && words[k] !== '-') {
+    if (NOT_A_SCRIPT[family]?.test(words[k])) return undefined
+    k += INTERPRETER_VALUES[family]?.has(words[k]) ? 2 : 1
+  }
+  if (words[k] === '--') k++
+  return words[k]
+}
+
 /**
  * True when the stage runs a file that `has` accepts: as a program
- * (`./f`, `/tmp/f`, `sudo ./f`), or as the script of a shell, an
- * interpreter, `source` or `.` (`sh f`, `bash -x -- f`, `python3 f`).
+ * (`./f`, `/tmp/f`, `sudo ./f`), as the script of a shell, an interpreter,
+ * `source` or `.` (`sh f`, `bash -o pipefail -- f`, `python3 -W ignore f`),
+ * or as the input of a shell that reads stdin (`sh < f`, `sudo -s <f`).
+ * A syntax check (`bash -n f`, `node --check f`) does not run it.
  */
-function stageRunsFile({ program: words }: Stage, has: (file: string) => boolean): boolean {
+function stageRunsFile(stage: Stage, has: (file: string) => boolean): boolean {
+  const words = stage.program
+  const saved = (word: string | undefined) =>
+    word !== undefined && has(normalizeFile(unquoteWord(word)))
+  for (let j = 1; j < words.length; j++) {
+    const input = /^\d*<(?![<(&])(.*)$/.exec(words[j])
+    if (!input) continue
+    const file = input[1] === '' ? words[j + 1] : input[1]
+    const before = words.slice(0, j)
+    if (saved(file) && isStdinShell({ ...stage, program: before, plain: before })) return true
+    break
+  }
   const i = programStart(words, 0)
   if (i === -1 || i >= words.length) return false
-  if (words[i].includes('/') && has(normalizeFile(unquoteWord(words[i])))) return true
+  if (words[i].includes('/') && saved(words[i])) return true
   const name = commandName(words[i])
-  if (!INTERPRETER.test(name) && name !== 'source' && name !== '.') return false
-  let k = i + 1
-  while (words[k]?.startsWith('-') && words[k] !== '--' && words[k] !== '-') k++
-  if (words[k] === '--') k++
-  return words[k] !== undefined && has(normalizeFile(unquoteWord(words[k])))
+  if (isShellName(name)) {
+    const [options, operands] = shellArguments(words, i)
+    return !noExecute(options) && !options.includes('-') && saved(operands[0])
+  }
+  if (name === 'source' || name === '.')
+    return saved(words[i + 1] === '--' ? words[i + 2] : words[i + 1])
+  return INTERPRETER.test(name) && saved(interpreterScript(words, i))
 }
 
 /**
@@ -916,6 +1093,7 @@ function addShellRisks(command: string, labels: Set<string>): void {
       if (stdinShellLater && !LITERAL_PRINT.test(stage) && !DOWNLOADER.test(stage)) {
         labels.add(RUNS_PRINTED)
       }
+      if (runsDownloadedCommand(stages[i].program)) labels.add(REMOTE_SCRIPT)
       const fed = fedToShell(stages[i])
       if (fed !== null) labels.add(DOWNLOADER.test(fed) ? REMOTE_SCRIPT : RUNS_PRINTED)
       stdinShellLater ||= isStdinShell(stages[i]) || xargsRunsInput(stages[i])

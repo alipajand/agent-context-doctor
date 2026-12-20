@@ -569,6 +569,7 @@ export function checkClaudeScript(
         /\\\r?$/.test(text) ? text.replace(/\\\r?$/, '') + line : `${text} ${line}`,
       )
       const risks = [...risksOf(joined), ...(asShell === joined ? [] : risksOf(asShell))]
+      for (const file of [joined, asShell].flatMap(downloadedFiles)) downloaded.add(file)
       for (const risk of risks) {
         if (!shown.has(risk.label)) {
           report(start, risk.label, risk.severity)
