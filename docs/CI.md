@@ -16,9 +16,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # 8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 is v1.2.1. Pin the commit SHA: tags can be moved.
+      # 87873ac479de7601e61b6bb6d58cbb691c628eae is v1.2.2. Pin the commit SHA: tags can be moved.
       # --allow-git=all is required on npm 12, which refuses git packages by default.
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 -- acd audit --fail-on high
+      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#87873ac479de7601e61b6bb6d58cbb691c628eae -- acd audit --fail-on high
 ```
 
 To produce a report artifact, add `--output docs/agent-context-report.md` (and `--json` if you also want machine-readable output).
@@ -28,7 +28,7 @@ To produce a report artifact, add `--output docs/agent-context-report.md` (and `
 `--format github` prints workflow annotations, so findings show up on the pull request diff:
 
 ```yaml
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 -- acd audit --format github --fail-on high
+      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#87873ac479de7601e61b6bb6d58cbb691c628eae -- acd audit --format github --fail-on high
 ```
 
 `--format sarif` prints SARIF 2.1.0 for GitHub code scanning:
@@ -39,7 +39,7 @@ To produce a report artifact, add `--output docs/agent-context-report.md` (and `
       security-events: write
     steps:
       # ... checkout and setup-node as above ...
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#8cb735d3b6403adcccd7c03b4e9cea782e9cd2a2 -- acd audit --format sarif > acd.sarif
+      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#87873ac479de7601e61b6bb6d58cbb691c628eae -- acd audit --format sarif > acd.sarif
       - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: acd.sarif
