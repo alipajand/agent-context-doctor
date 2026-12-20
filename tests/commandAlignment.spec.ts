@@ -6,6 +6,8 @@ import {
   checkMakeTargets,
   extractMakeTargets,
   parseMakeTargets,
+  parseMakefile,
+  patternPrerequisitesFor,
   extractCommands,
   checkCommandAlignment,
   checkCommandsWithoutPackageJson,
@@ -691,5 +693,267 @@ describe('nested package scripts after explicit cd commands (#115 review)', () =
     expect((await found()).filter((f) => f.includes('missing package script'))).toEqual([
       'docs/AGENTS.md:1 Instruction references missing package script: "test" | Update the instruction file or add ui/package.json script "test".',
     ])
+  })
+})
+
+describe('make targets that GNU make runs (#131)', () => {
+  it('puts the stem only in place of the first % of a prerequisite, as GNU make does', () => {
+    const rule = { target: 't%', prerequisites: ['p%.x%', 'q.txt'] }
+    expect(patternPrerequisitesFor(rule, 't1')).toEqual(['p1.x%', 'q.txt'])
+    expect(patternPrerequisitesFor(rule, 'x1')).toBeNull()
+  })
+
+  async function write(rel: string, content: string): Promise<void> {
+    await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+    await fs.writeFile(path.join(tmpDir, rel), content)
+  }
+  const makeIssues = async () =>
+    (await auditRepo(tmpDir)).issues
+      .filter((i) => i.category === 'command-alignment')
+      .map((i) => `${i.file}:${i.line ?? 0} ${i.message}`)
+
+  const sphinxMakefile = [
+    '# Minimal makefile for Sphinx documentation',
+    'SPHINXBUILD   ?= sphinx-build',
+    'SOURCEDIR     = source',
+    'BUILDDIR      = build',
+    '',
+    'help:',
+    '\t@$(SPHINXBUILD) -M help "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)',
+    '',
+    '.PHONY: help Makefile',
+    '',
+    '%: Makefile',
+    '\t@$(SPHINXBUILD) -M $@ "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)',
+    '',
+  ].join('\n')
+
+  it('does not follow the match-anything rule of a Sphinx Makefile', async () => {
+    await write('docs/Makefile', sphinxMakefile)
+    await write('AGENTS.md', '# Agents\n\n```bash\ncd docs\nmake html\n```\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:5 Instruction references missing make target: "html"',
+    ])
+  })
+
+  it('accepts a target that a named pattern rule builds', async () => {
+    await write('Makefile', 'test-%:\n\tgo test ./$*/...\n')
+    await write('AGENTS.md', '# Agents\n\nRun `make test-unit` before pushing.\n')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('still reports a target that no pattern matches', async () => {
+    await write('Makefile', 'test-%:\n\tgo test ./$*/...\n%.o: %.c\n\tcc -c $<\n')
+    await write('AGENTS.md', '# Agents\n\nRun `make lint` and `make test-` first.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "lint"',
+      'AGENTS.md:3 Instruction references missing make target: "test-"',
+    ])
+  })
+
+  it('accepts targets of a rule whose target list continues on the next line', async () => {
+    await write('Makefile', '.PHONY: all\nbuild test \\\n  lint:\n\techo $@\n')
+    await write('AGENTS.md', '# Agents\n\nRun `make build`, `make test` and `make lint`.\n')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('accepts grouped targets', async () => {
+    await write('Makefile', 'gen-a gen-b &: spec.yaml\n\tgen\n')
+    await write('AGENTS.md', '# Agents\n\nRun `make gen-a`.\n')
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it.each([
+    ['-f', 'make -f docker.mk image'],
+    ['--file=', 'make --file=docker.mk image'],
+    ['--makefile', 'make --makefile docker.mk image'],
+    ['-f attached', 'make -fdocker.mk image'],
+  ])('checks a command against the Makefile it names: %s', async (_n, cmd) => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('docker.mk', 'image:\n\tdocker build .\n')
+    await write(
+      'AGENTS.md',
+      `# Agents\n\nRun \`${cmd}\` and \`${cmd.replace('image', 'build')}\`.\n`,
+    )
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "build"',
+    ])
+  })
+
+  it.each([
+    ['--directory=', 'make --directory=docs html'],
+    ['-C attached', 'make -Cdocs html'],
+  ])('does not check a command that changes directory: %s', async (_n, cmd) => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', `# Agents\n\nRun \`${cmd}\`.\n`)
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it('still checks a command whose options do not change the Makefile', async () => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', '# Agents\n\nRun `make -j4 --keep-going image`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "image"',
+    ])
+  })
+
+  it('does not let the catch-all of a named directory define targets run elsewhere', async () => {
+    await write('Makefile', 'test:\n\tgo test ./...\n')
+    await write('docs/Makefile', sphinxMakefile)
+    await write(
+      'AGENTS.md',
+      '# Agents\n\nBuild the docs with `cd docs && make html`.\n\nRun `make tset` before you push.\n',
+    )
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:5 Instruction references missing make target: "tset"',
+    ])
+  })
+
+  it.each([
+    ['a recipe line', 'test:\n\tgo test ./...\n%:\n\t@:\n'],
+    ['an inline recipe', 'test:\n\tgo test ./...\n%: ;@:\n'],
+  ])('does not count a catch-all that swallows arguments: %s', async (_name, makefile) => {
+    await write('Makefile', makefile)
+    await write('AGENTS.md', '# Agents\n\nRun `make tset`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "tset"',
+    ])
+  })
+
+  it('never counts the match-anything rule', () => {
+    expect(parseMakefile('%:\n\t$(MAKE) -C sub $@\n')).toEqual({ targets: new Set(), patterns: [] })
+    expect(parseMakefile('%: Makefile\n\t@sphinx-build -M $@ . _build\nbuild:\n\techo\n')).toEqual({
+      targets: new Set(['build']),
+      patterns: [],
+    })
+  })
+
+  it('reads pattern rules with a recipe and without variables', () => {
+    expect(
+      parseMakefile(
+        [
+          'test-%: tests/test_%.py | venv',
+          '\tpytest $<',
+          '%.html: %.md ; pandoc $< -o $@',
+          '%.o: %.c',
+          '%-docker: ARCH=amd64',
+          'gen-%: $(SPEC_DIR)/%.yaml',
+          '\tgen $<',
+          'lint-%: src/*.py',
+          '\truff $^',
+        ].join('\n'),
+      ).patterns,
+    ).toEqual([
+      { target: 'test-%', prerequisites: ['tests/test_%.py', 'venv'] },
+      { target: '%.html', prerequisites: ['%.md'] },
+    ])
+  })
+
+  it.each([
+    ['make -f Makefile lint'],
+    ['make --file=./Makefile lint'],
+    ['make -fGNUmakefile lint'],
+  ])('checks a command that names the default Makefile: %s', async (cmd) => {
+    await write('Makefile', 'build:\n\tgo build\n')
+    await write('AGENTS.md', `# Agents\n\nRun \`${cmd}\`.\n`)
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:3 Instruction references missing make target: "lint"',
+    ])
+  })
+
+  describe('targets GNU make does not run (review of #155)', () => {
+    it.each([
+      [
+        'm1: a match-anything rule that rejects the goal',
+        {
+          Makefile:
+            'test:\n\t@echo test\n\n%:\n\t@echo "Unknown target $@. Run make help." >&2; exit 1\n',
+        },
+        'Run `make tset` before pushing.',
+        'tset',
+      ],
+      [
+        'm2: a pattern whose prerequisite does not exist',
+        { Makefile: '%.html: %.md\n\tpandoc $< -o $@\n', 'intro.md': '# i\n' },
+        'Run `make guide.html` to build the guide.',
+        'guide.html',
+      ],
+      [
+        'm3: a pattern whose stem names no test file',
+        { Makefile: 'test-%: tests/test_%.py\n\tpytest $<\n', 'tests/test_auth.py': '' },
+        'Run `make test-billing` for the billing tests.',
+        'test-billing',
+      ],
+      [
+        'm4: a Makefile named with -f that does not exist',
+        { Makefile: 'test:\n\t@echo t\n' },
+        'Run `make -f build/old.mk image` to build the image.',
+        'image',
+      ],
+      [
+        'm5: a pattern-specific variable',
+        { Makefile: 'test:\n\t@echo t\n%-docker: ARCH=amd64\n' },
+        'Run `make app-docker`.',
+        'app-docker',
+      ],
+      [
+        'm6: a pattern rule with no recipe',
+        { Makefile: 'test:\n\t@echo t\n%.o: %.c\n' },
+        'Run `make main.o`.',
+        'main.o',
+      ],
+    ])('%s', async (_name, files, line, target) => {
+      for (const [rel, body] of Object.entries(files)) await write(rel, body)
+      await write('AGENTS.md', `# Guide\n\n${line}\n`)
+      expect(await makeIssues()).toEqual([
+        `AGENTS.md:3 Instruction references missing make target: "${target}"`,
+      ])
+    })
+
+    it('m7: a forwarding catch-all at the root hides no target, there or below', async () => {
+      await write('Makefile', '%:\n\t@$(MAKE) -C build $@\n')
+      await write('build/Makefile', 'test:\n\t@echo build-test\n')
+      await write('services/api/Makefile', 'test:\n\t@echo api\n')
+      await write('AGENTS.md', '# Guide\n\nRun `make tset` before pushing.\n')
+      await write('services/api/AGENTS.md', '# API\n\nRun `make lnit` here.\n')
+      expect((await makeIssues()).sort()).toEqual([
+        'AGENTS.md:3 Instruction references missing make target: "tset"',
+        'services/api/AGENTS.md:3 Instruction references missing make target: "lnit"',
+      ])
+    })
+
+    it('does not apply a root pattern rule to a nested file', async () => {
+      await write('Makefile', 'test-%:\n\tgo test ./$*/...\n')
+      await write('services/api/Makefile', 'build:\n\tgo build\n')
+      await write('services/api/AGENTS.md', '# API\n\nRun `make test-unit` here.\n')
+      expect(await makeIssues()).toEqual([
+        'services/api/AGENTS.md:3 Instruction references missing make target: "test-unit"',
+      ])
+    })
+
+    it('accepts a pattern target whose prerequisite exists or is a target', async () => {
+      await write(
+        'Makefile',
+        'test-%: tests/test_%.py\n\tpytest $<\n%.html: %.md\n\tpandoc $< -o $@\nnotes.md:\n\techo > $@\n',
+      )
+      await write('tests/test_auth.py', '')
+      await write('intro.md', '# i\n')
+      await write(
+        'AGENTS.md',
+        '# Guide\n\nRun `make test-auth`, `make intro.html` and `make notes.html`.\n',
+      )
+      expect(await makeIssues()).toEqual([])
+    })
+  })
+
+  it('parses pattern, grouped and continued targets in linear time', () => {
+    const start = performance.now()
+    parseMakeTargets(`${'a% '.repeat(200_000)}\\\n`.repeat(4))
+    parseMakeTargets(`a${' '.repeat(1024 * 1024)}&x`)
+    parseMakeTargets('\\\n'.repeat(500_000))
+    parseMakeTargets(`${'% '.repeat(200_000)}:\n${'\techo\n'.repeat(200_000)}`)
+    parseMakefile(`${'a-% '.repeat(200_000)}: ${'export '.repeat(200_000)}x\n\techo\n`)
+    parseMakefile(`${'a-%: b-%\n\techo\n'.repeat(200_000)}`)
+    expect(performance.now() - start).toBeLessThan(5_000)
   })
 })

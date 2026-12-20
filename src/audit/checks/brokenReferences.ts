@@ -142,6 +142,7 @@ const GENERATED_AFTER =
 const COMMITTED = /\bcommit(?:s|ted|ting)?\b|\bchecked\s+in\b/i
 const AFTER_CUE =
   /^[`'"*)]*\s*(?:(?:re-?)?renders?\b|\(if\s+(?:it\s+)?(?:exists|present)\)|(?:in|from)\s+`[\w.-]+\/[\w.-]+`(?!\/)|files\b)/i
+const OTHER_REPOSITORY_AFTER = /^[`'"*)]*\s*(?:in|from)\s+`[\w.-]+\/[\w.-]+`(?!\/)/i
 // "exists" only makes a path optional after a condition: "if `x` exists",
 // not "Verify `x` exists".
 const EXISTS_AFTER = /^[`'"*)]*\s*(?:exists?|is\s+present|is\s+missing)\b/i
@@ -200,22 +201,31 @@ function producesIn(clause: string, sentence: string): boolean {
   return !COMMITTED.test(sentence)
 }
 
-function cueBefore(sentence: string, masked: string, start: number): boolean {
+function cueBefore(sentence: string, masked: string, start: number, continued: string): boolean {
   const before = sentence.slice(Math.max(0, start - CUE_WINDOW), start)
   if (EXAMPLE_OR_ABSENT_BEFORE.test(before)) return true
-  return producesIn(clauseBefore(masked, start, CREATION_WINDOW), sentence)
+  return producesIn(clauseBefore(masked, start, CREATION_WINDOW), continued)
 }
 
 // A verb that uses an existing file, between a production verb and a path.
 const READS = /\b(?:read|see|open|consult|follow|check|load|review|edit|update|modify|run|use)\b/i
 
-function cueAfter(sentence: string, start: number, end: number): boolean {
+/**
+ * `sentence` is the path's own line; `continued` adds the start of the next
+ * line when the sentence wraps onto it. Past the end of the line only a
+ * strong cue counts: "is generated", or another repository named in code.
+ */
+function cueAfter(sentence: string, start: number, end: number, continued: string): boolean {
   const after = sentence.slice(end, end + CUE_WINDOW)
-  if (GENERATED_AFTER.test(after)) return !COMMITTED.test(sentence)
+  if (GENERATED_AFTER.test(after)) return !COMMITTED.test(continued)
   if (EXISTS_AFTER.test(after)) {
     return CONDITION_BEFORE.test(sentence.slice(Math.max(0, start - CUE_WINDOW), start))
   }
-  return AFTER_CUE.test(after)
+  if (AFTER_CUE.test(after)) return true
+  if (continued.length === sentence.length || end + CUE_WINDOW <= sentence.length) return false
+  const across = continued.slice(end, end + CUE_WINDOW)
+  if (GENERATED_AFTER.test(across)) return !COMMITTED.test(continued)
+  return OTHER_REPOSITORY_AFTER.test(across)
 }
 
 const MAX_LINKED_REPOSITORIES = 50
@@ -298,6 +308,109 @@ function isPlaceholderDirectory(token: string): boolean {
   const m = PLACEHOLDER_DIRECTORY.exec(token)
   if (!m) return false
   return !REPOSITORY_VARIABLE.test(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '')
+}
+
+// Any path whose first segment stands for a value supplied at run time:
+// `<EXP_ROOT>/user_workload.yaml`, `DEPLOY_ROOT/next-candidate/`.
+const PLACEHOLDER_ROOTED =
+  /^(?:<([\w-]+)>|\$\{?([A-Za-z_]\w*)\}?|\{([\w-]+)\}|([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]))\/(.+)$/
+// Only an upper-case variable with a word for a run-time location counts:
+// output, temporary, cache, artifact, result, run, experiment and deployment
+// directories. Other variables (`$APP_ROOT`, `$BASE_DIR`, `<SERVICE>`,
+// `$TRAVIS_BUILD_DIR`) may name the repository or a directory in it.
+const RUN_TIME_WORD =
+  /^(?:OUT|OUTPUT|OUTDIR|TMP|TMPDIR|TEMP|CACHE|ARTIFACTS?|RESULTS?|RUNS?|EXP|EXPERIMENTS?|DEPLOY|DEPLOYMENT|SCRATCH|LOGS?)$/
+const NOT_RUN_TIME_WORD =
+  /^(?:REPO|REPOSITORY|PROJECT|SRC|SOURCE|CHECKOUT|WORKSPACE|PLUGIN|HOME|CONFIG)$/
+const MAX_RUN_TIME_PATHS = 200
+const MAX_RUN_TIME_SEGMENTS = 8
+
+function isRunTimeVariable(variable: string): boolean {
+  if (!/^[A-Z][A-Z0-9_]*$/.test(variable)) return false
+  const words = variable.split('_')
+  return (
+    words.some((word) => RUN_TIME_WORD.test(word)) && !words.some((w) => NOT_RUN_TIME_WORD.test(w))
+  )
+}
+
+/**
+ * The trailing parts of every path the file writes under a run-time
+ * directory: `<DEPLOY_ROOT>/next-candidate/deploy-draft.yaml` gives
+ * `next-candidate/deploy-draft.yaml` and `deploy-draft.yaml`. A mention of
+ * one of them elsewhere in the file is the same run-time file. A sentence
+ * that copies, links, installs, syncs, moves or deploys into the directory
+ * names repository sources, and a conventional repository file
+ * (`README.md`, `package.json`) still means the repository's own one. Only
+ * inline code outside fenced blocks counts.
+ */
+function runTimeNames(lines: readonly string[], fenced: readonly boolean[]): Set<string> {
+  const names = new Set<string>()
+  let paths = 0
+  for (const [idx, text] of lines.entries()) {
+    if (fenced[idx] || !text.includes('`')) continue
+    for (const sentence of text.split(SENTENCE_BREAK)) {
+      if (!sentence.includes('`') || COPIES_INTO.test(maskCodeSpans(sentence))) continue
+      for (const m of sentence.matchAll(/`([^`\s]+)`/g)) {
+        if (m[1].length > MAX_TARGET_LENGTH) continue
+        const rooted = PLACEHOLDER_ROOTED.exec(m[1])
+        if (!rooted || !isRunTimeVariable(rooted[1] ?? rooted[2] ?? rooted[3] ?? rooted[4] ?? '')) {
+          continue
+        }
+        if (++paths > MAX_RUN_TIME_PATHS) return names
+        const segments = rooted[5].replace(/\/+$/, '').split('/').slice(-MAX_RUN_TIME_SEGMENTS)
+        for (let from = 0; from < segments.length; from++) {
+          const run = segments.slice(from).join('/')
+          if (run.includes('/') || !(BARE_DOCUMENT.test(run) || BARE_CONFIG_JSON.test(run))) {
+            names.add(run)
+          }
+        }
+      }
+    }
+  }
+  return names
+}
+
+function isRunTimeName(token: string, names: ReadonlySet<string>): boolean {
+  return names.has(token.replace(/^\.\//, '').replace(/\/+$/, ''))
+}
+
+// A sentence wraps onto the next line of its paragraph or list item. These
+// lines start a block of their own, so nothing wraps into or out of them:
+// list items, headings, tables, HTML, setext underlines, and a line that is
+// all bold or emphasis, which reads as a heading ("**Writing tests**").
+const STARTS_BLOCK = /^\s*(?:[-*+][ \t]|\d+[.)][ \t]|#|\||<|(?:=+|-+)\s*$)/
+const OPENS_NO_SENTENCE = /^\s*(?:#|\||<|(?:=+|-+)\s*$)/
+const EMPHASIS_LINE = /^([*_]{1,2})(?=\S).*\S\1:?$/
+const QUOTED = /^\s*>/
+const QUOTE_MARKERS = /^\s*(?:>\s*)*/
+const ENDS_SENTENCE = /[.!?][`'"*_)\]]*\s*$/
+const MARKERS = /^\s*(?:>\s*)*/
+// The cue windows read at most this far, so the next line is cut to it.
+const WRAP_CONTEXT = 160
+
+function backticks(text: string): number {
+  let count = 0
+  for (const ch of text) if (ch === '`') count++
+  return count
+}
+
+/** True when `next` continues the sentence that `line` leaves open. */
+function wrapsInto(line: string, next: string): boolean {
+  if (line.trim() === '' || next.trim() === '') return false
+  const first = line.replace(QUOTE_MARKERS, '')
+  const second = next.replace(QUOTE_MARKERS, '')
+  if (OPENS_NO_SENTENCE.test(first) || STARTS_BLOCK.test(second)) return false
+  if (EMPHASIS_LINE.test(first.trim()) || EMPHASIS_LINE.test(second.trim())) return false
+  if (QUOTED.test(line) !== QUOTED.test(next) || ENDS_SENTENCE.test(line)) return false
+  // A code span that itself wraps would pair backticks across the lines.
+  return backticks(line) % 2 === 0 && backticks(next) % 2 === 0
+}
+
+/** The words `line` opens with up to its first sentence break, cut on a span boundary. */
+function openHead(line: string): string {
+  let head = (line.replace(MARKERS, '').split(SENTENCE_BREAK)[0] ?? '').slice(0, WRAP_CONTEXT)
+  if (backticks(head) % 2 === 1) head = head.slice(0, head.lastIndexOf('`'))
+  return head.trim()
 }
 
 // Between a placeholder directory and a name relative to it: "at `<X>/` —
@@ -489,7 +602,19 @@ export function extractFileReferences(content: string): FileReference[] {
     return { produced, placeholderBase, ...(candidates !== undefined ? { candidates } : {}) }
   }
 
-  content.split('\n').forEach((text, idx) => {
+  const lines = content.split('\n')
+  const fenced: boolean[] = []
+  let fence = false
+  for (const text of lines) {
+    const toggles = /^\s*(```|~~~)/.test(text)
+    if (toggles) fence = !fence
+    fenced.push(toggles || fence)
+  }
+  const runTime = runTimeNames(lines, fenced)
+  const prose = (idx: number): string | null =>
+    idx >= 0 && idx < lines.length && !fenced[idx] ? lines[idx] : null
+
+  lines.forEach((text, idx) => {
     if (/^\s*(```|~~~)/.test(text)) {
       inFence = !inFence
       previousLine = ''
@@ -550,10 +675,20 @@ export function extractFileReferences(content: string): FileReference[] {
     let sentenceStart = 0
     // Past the cap nothing more is added, so the rest is not read.
     const full = refs.length >= MAX_REFERENCES_PER_FILE
-    for (const sentence of hasTick && !full ? text.split(SENTENCE_BREAK) : []) {
+    const parts = hasTick && !full ? text.split(SENTENCE_BREAK) : []
+    // A sentence that wraps onto the next line is read on, so "commit" there
+    // makes a generated path one that has to exist, and a strong cue right
+    // after a path at the end of the line applies to it ("`a.yml` in ⏎
+    // `Org/cloud`"). Every other cue is read on the path's own line.
+    const nextText = prose(idx + 1)
+    const closing =
+      parts.length > 0 && nextText !== null && wrapsInto(text, nextText) ? openHead(nextText) : ''
+    for (const [p, sentence] of parts.entries()) {
       if (refs.length >= MAX_REFERENCES_PER_FILE) break
       const offset = text.indexOf(sentence, sentenceStart)
       sentenceStart = offset + sentence.length
+      const continued =
+        p === parts.length - 1 && closing !== '' ? `${sentence} ${closing}` : sentence
       if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
       const moduleLike = MENTIONS_MODULES.test(sentence)
       const masked = maskCodeSpans(sentence)
@@ -574,6 +709,7 @@ export function extractFileReferences(content: string): FileReference[] {
         const isPath = looksLikePath(m[1])
         if (!isPath && !isBareFile(m[1])) return
         if (underPlaceholder && SINGLE_SEGMENT.test(m[1])) return
+        if (isRunTimeName(m[1], runTime)) return
         const leading = itemLead !== null && offset + m.index === itemStart
         if (leading && itemLead?.produced) return
         if (leading && itemLead?.placeholderBase && SINGLE_SEGMENT.test(m[1])) return
@@ -582,7 +718,12 @@ export function extractFileReferences(content: string): FileReference[] {
         // absent, and so is one it offers as an example, a fallback, or
         // something to produce.
         if (forbidsCreating(sentence, masked, m.index, end) || saysRemoved(sentence, end)) return
-        if (cueBefore(sentence, masked, m.index) || cueAfter(sentence, m.index, end)) return
+        if (
+          cueBefore(sentence, masked, m.index, continued) ||
+          cueAfter(sentence, m.index, end, continued)
+        ) {
+          return
+        }
         if (inLinkedRepository(m[1], repositories)) return
         const alternatives = leading ? itemLead?.candidates : alternativesOf[i]
         add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'), false, alternatives)

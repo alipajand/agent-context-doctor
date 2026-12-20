@@ -583,6 +583,297 @@
         "config.yaml": "x"
       },
       "expected": ["AGENTS.md:3 config.yml"]
+    },
+    {
+      "name": "wrap-sentence-ended",
+      "files": {
+        "AGENTS.md": "# Agents\n\nExamples live in the template repo.\n`docs/SETUP.md` explains setup.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/SETUP.md"]
+    },
+    {
+      "name": "wrap-next-list-item",
+      "files": {
+        "AGENTS.md": "# Agents\n\n- Use templates such as\n- `docs/SETUP.md` for setup\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/SETUP.md"]
+    },
+    {
+      "name": "wrap-next-quoted-list-item",
+      "files": {
+        "AGENTS.md": "# Agents\n\n> Use templates such as\n> - `docs/SETUP.md` for setup\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/SETUP.md"]
+    },
+    {
+      "name": "wrap-after-heading",
+      "files": {
+        "AGENTS.md": "# Agents\n\n## Files to create\n`docs/PLAN.md` holds the plan.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/PLAN.md"]
+    },
+    {
+      "name": "wrap-after-blank-line",
+      "files": {
+        "AGENTS.md": "# Agents\n\nWrite the report to\n\n`docs/REPORT.md` is read first.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:5 docs/REPORT.md"]
+    },
+    {
+      "name": "wrap-committed-generated",
+      "files": {
+        "AGENTS.md": "# Agents\n\n- `config/rbac/role.yaml` is generated: run `make manifests` and\n  commit `config/rbac/role.yaml` with the chart.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 config/rbac/role.yaml", "AGENTS.md:4 config/rbac/role.yaml"]
+    },
+    {
+      "name": "run-time-name-other-directory",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRead the inputs from `<EXP_ROOT>/inputs.yaml`.\nThe defaults are in `config/inputs.yaml`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 config/inputs.yaml"]
+    },
+    {
+      "name": "run-time-name-repository-variable",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRun `$REPO_ROOT/scripts/setup.sh` once.\nThen run `scripts/setup.sh` again.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 scripts/setup.sh"]
+    },
+    {
+      "name": "run-time-name-home",
+      "files": {
+        "AGENTS.md": "# Agents\n\nUser settings live in `$HOME/.claude/settings.json`.\nProject settings live in `.claude/settings.json`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 .claude/settings.json"]
+    },
+    {
+      "name": "run-time-name-in-fence",
+      "files": {
+        "AGENTS.md": "# Agents\n\n```\n$OUT/deploy.yaml\n```\n\nApply `deploy.yaml` with kubectl.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:7 deploy.yaml"]
+    },
+    {
+      "name": "etc-different-parents",
+      "files": {
+        "AGENTS.md": "# Agents\n\nKey files: `docs/ARCH.md`, `src/api.ts`, etc.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 docs/ARCH.md", "AGENTS.md:3 src/api.ts"]
+    },
+    {
+      "name": "siblings-without-etc",
+      "files": {
+        "AGENTS.md": "# Agents\n\nAgent folders: `agents/lead/`, `agents/qa/`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 agents/lead/", "AGENTS.md:3 agents/qa/"]
+    },
+    {
+      "name": "etc-then-other-path",
+      "files": {
+        "AGENTS.md": "# Agents\n\nName folders `agents/lead/`, `agents/qa/`, etc., and read `docs/GUIDE.md` first.\n",
+        "README.md": "# r\n"
+      },
+      "expected": [
+        "AGENTS.md:3 agents/lead/",
+        "AGENTS.md:3 agents/qa/",
+        "AGENTS.md:3 docs/GUIDE.md"
+      ]
+    },
+    {
+      "name": "etc-single-path",
+      "files": {
+        "AGENTS.md": "# Agents\n\nConfigure `config/app.yml`, etc.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 config/app.yml"]
+    },
+    {
+      "name": "hidden-dir-partial-no-match",
+      "files": {
+        ".claude/agents/reviewer.md": "# Reviewer\n\nReuse helpers in `agents/tools/`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": [".claude/agents/reviewer.md:3 agents/tools/"]
+    },
+    {
+      "name": "nested-partial-two-matches",
+      "files": {
+        "packages/a/AGENTS.md": "# A\n\nReuse `lib/util.ts`.\n",
+        "packages/b/lib/util.ts": "",
+        "packages/c/lib/util.ts": "",
+        "README.md": "# r\n"
+      },
+      "expected": ["packages/a/AGENTS.md:3 lib/util.ts"]
+    },
+    {
+      "name": "nested-hidden-dir-partial-two-matches",
+      "files": {
+        "packages/a/.claude/CLAUDE.md": "# X\n\nReuse `lib/util.ts`.\n",
+        "packages/b/lib/util.ts": "",
+        "packages/c/lib/util.ts": "",
+        "README.md": "# r\n"
+      },
+      "expected": ["packages/a/.claude/CLAUDE.md:3 lib/util.ts"]
+    },
+    {
+      "name": "wrap-nested-continuation-line-numbers",
+      "files": {
+        "AGENTS.md": "# Agents\n\n- item\n    - nested item about the tooling in `docs/`\n        and the guide at `guide/x.md` too\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/", "AGENTS.md:5 guide/x.md"]
+    },
+    {
+      "name": "wrap-excluded-word-on-previous-line",
+      "files": {
+        "AGENTS.md": "# Agents\n\nVendored code is excluded from lint, but always run the formatter on\n`src/index.ts` before you commit.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 src/index.ts"]
+    },
+    {
+      "name": "wrap-repository-word-on-previous-line",
+      "files": {
+        "AGENTS.md": "# Agents\n\nCompare the output with the upstream repo when you change\n`src/render.ts` or its tests.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 src/render.ts"]
+    },
+    {
+      "name": "run-time-name-lower-case-template",
+      "files": {
+        "AGENTS.md": "# Agents\n\nEach package has `<package>/docs/GUIDE.md` and `<package>/src/index.ts`.\nRead `docs/GUIDE.md` and `src/index.ts` first.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 docs/GUIDE.md", "AGENTS.md:4 src/index.ts"]
+    },
+    {
+      "name": "run-time-name-repository-word",
+      "files": {
+        "AGENTS.md": "# Agents\n\nRun `$REPO/scripts/build.sh` once.\nThen edit `scripts/build.sh`.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:4 scripts/build.sh"]
+    },
+    {
+      "name": "etc-sibling-files",
+      "files": {
+        "AGENTS.md": "# Agents\n\nConfig lives in `config/dev.yaml`, `config/prod.yaml`, etc.\n",
+        "README.md": "# r\n"
+      },
+      "expected": ["AGENTS.md:3 config/dev.yaml", "AGENTS.md:3 config/prod.yaml"]
+    },
+    {
+      "name": "review-wrap-emphasis-line-is-a-heading",
+      "files": {
+        "AGENTS.md": "# Guide\n\n**Writing tests**\n`docs/testing.md` covers fixtures and naming.\n\n**Generated code**\n`src/client/README.md` explains how the client is laid out.\n",
+        "src/.keep": ""
+      },
+      "expected": ["AGENTS.md:4 docs/testing.md", "AGENTS.md:7 src/client/README.md"]
+    },
+    {
+      "name": "review-wrap-subordinate-production-clause",
+      "files": {
+        "AGENTS.md": "# Guide\n\nIf you write a new check, register it in\n`src/checks/index.ts` and add a test.\n\nWhen you create a migration, copy the header from\n`db/migrations/0001_init.sql`.\n"
+      },
+      "expected": ["AGENTS.md:4 src/checks/index.ts", "AGENTS.md:7 db/migrations/0001_init.sql"]
+    },
+    {
+      "name": "review-wrap-weak-cues-on-neighbour-lines",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe API client is generated, but the hand-written wrapper in\n`src/api/wrapper.ts` must be updated by hand.\n\nCoverage output goes to the terminal; the thresholds are set in\n`config/coverage.json` and should not be lowered.\n\nDocs pages are created by the docs team and the index in\n`docs/index.md` lists them all.\n\nKeep the public types in\n`src/types/public.ts`\nfiles small.\n"
+      },
+      "expected": [
+        "AGENTS.md:10 docs/index.md",
+        "AGENTS.md:13 src/types/public.ts",
+        "AGENTS.md:4 src/api/wrapper.ts",
+        "AGENTS.md:7 config/coverage.json"
+      ]
+    },
+    {
+      "name": "review-run-time-plugin-root",
+      "files": {
+        ".claude/agents/reviewer.md": "---\nname: reviewer\ndescription: Reviews changes\n---\n\nRun `${CLAUDE_PLUGIN_ROOT}/scripts/lint.sh` before reviewing.\n\nStyle rules are in `scripts/lint.sh` and `docs/style-guide.md`.\n"
+      },
+      "expected": [
+        ".claude/agents/reviewer.md:8 docs/style-guide.md",
+        ".claude/agents/reviewer.md:8 scripts/lint.sh"
+      ]
+    },
+    {
+      "name": "review-run-time-upper-case-placeholder",
+      "files": {
+        "AGENTS.md": "# Guide\n\nEach service follows the same layout: `<SERVICE>/src/main.ts` is the entry point.\n\nStart by reading `src/main.ts` in the root service.\n"
+      },
+      "expected": ["AGENTS.md:5 src/main.ts"]
+    },
+    {
+      "name": "review-run-time-app-root",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are loaded from `$APP_ROOT/config/settings.yaml` at startup.\n\nEdit `config/settings.yaml` to change defaults.\n"
+      },
+      "expected": ["AGENTS.md:5 config/settings.yaml"]
+    },
+    {
+      "name": "review-run-time-copies-into-output",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe build copies the docs to `$OUT/docs/api/`.\n\nRead `docs/api/` before changing endpoints. The architecture is in `docs/ARCHITECTURE.md`.\n"
+      },
+      "expected": ["AGENTS.md:5 docs/ARCHITECTURE.md", "AGENTS.md:5 docs/api/"]
+    },
+    {
+      "name": "review-run-time-checkout-variables",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI checks out into `$TRAVIS_BUILD_DIR/scripts/ci.sh`, `$CODEBUILD_SRC_DIR/tools/setup.sh`, `$BASE_DIR/lib/core.py`.\n\nRun `scripts/ci.sh`, then `tools/setup.sh`; core logic lives in `lib/core.py`.\n"
+      },
+      "expected": [
+        "AGENTS.md:5 lib/core.py",
+        "AGENTS.md:5 scripts/ci.sh",
+        "AGENTS.md:5 tools/setup.sh"
+      ]
+    },
+    {
+      "name": "review-run-time-conventional-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nWrite the report to `$OUT/README.md`.\n\nBefore you start, read `CONTRIBUTING.md` and `README.md`.\n"
+      },
+      "expected": ["AGENTS.md:5 CONTRIBUTING.md", "AGENTS.md:5 README.md"]
+    },
+    {
+      "name": "review-etc-missing-parent",
+      "files": {
+        "AGENTS.md": "# Guide\n\nFeature code is split by area: `src/features/auth/`, `src/features/billing/`, etc.\n"
+      },
+      "expected": ["AGENTS.md:3 src/features/auth/", "AGENTS.md:3 src/features/billing/"]
+    },
+    {
+      "name": "review-etc-renamed-siblings",
+      "files": {
+        "AGENTS.md": "# Guide\n\nFeature code is split by area: `src/features/auth/`, `src/features/billing/`, etc.\n",
+        "src/features/accounts/a.ts": "",
+        "src/features/payments/p.ts": ""
+      },
+      "expected": ["AGENTS.md:3 src/features/auth/", "AGENTS.md:3 src/features/billing/"]
+    },
+    {
+      "name": "review-etc-hidden-tool-dir",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCursor rules are split into `.cursor/rules/`, `.cursor/prompts/`, and so on.\n"
+      },
+      "expected": ["AGENTS.md:3 .cursor/prompts/", "AGENTS.md:3 .cursor/rules/"]
     }
   ]
 }
