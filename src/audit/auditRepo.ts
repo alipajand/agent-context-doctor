@@ -460,6 +460,21 @@ async function makeTargetsFor(
 }
 
 /**
+ * Where an explicit `cd <dir>` leads, from the file's directory and from the
+ * root, without dropping segments: `cd ../ui` keeps its `..`, and a path that
+ * leaves the repository is not replaced by a directory inside it.
+ */
+function changedDirectoryCandidates(dir: string, fileDir: string): string[] {
+  const dirs = new Set<string>()
+  for (const base of [fileDir === '.' ? '' : fileDir, '']) {
+    const resolved = path.posix.normalize(path.posix.join(base, dir))
+    if (resolved === '..' || resolved.startsWith('../') || path.posix.isAbsolute(resolved)) continue
+    dirs.add(resolved === '.' ? '' : resolved)
+  }
+  return [...dirs]
+}
+
+/**
  * In a repository without a root package.json, commands that a `cd` on the
  * same line moves into a package (`cd ui && npm run test`) checked against
  * that package's scripts. The first directory the name can mean that holds a
@@ -474,7 +489,7 @@ async function nestedScriptIssues(
   const issues: { script: string; issue: ContextIssue }[] = []
   for (const cmd of extractCommands(content)) {
     if (cmd.dir === undefined) continue
-    for (const dir of directoryCandidates([cmd.dir], fileDir)) {
+    for (const dir of changedDirectoryCandidates(cmd.dir, fileDir)) {
       const scripts = await readScripts(dir)
       if (scripts === null) continue
       if (!Object.hasOwn(scripts, cmd.script)) {

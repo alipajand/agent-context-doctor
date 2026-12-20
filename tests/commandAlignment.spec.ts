@@ -678,4 +678,18 @@ describe('nested package scripts after explicit cd commands (#115 review)', () =
     await write('AGENTS.md', 'Run `cd ui && npm run test && npm run test`.')
     expect(await found()).toHaveLength(1)
   })
+
+  it('leaves a cd out of the repository unchecked instead of using a package inside it', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('AGENTS.md', 'Run `cd ../ui && npm run test`.')
+    expect((await found()).filter((f) => f.includes('missing package script'))).toEqual([])
+  })
+
+  it('resolves a cd with .. from a nested instruction file', async () => {
+    await write('ui/package.json', '{"scripts":{"lint":"eslint ."}}')
+    await write('docs/AGENTS.md', 'Run `cd ../ui && npm run test`.')
+    expect((await found()).filter((f) => f.includes('missing package script'))).toEqual([
+      'docs/AGENTS.md:1 Instruction references missing package script: "test" | Update the instruction file or add ui/package.json script "test".',
+    ])
+  })
 })
