@@ -62,12 +62,22 @@ const ABOUT_MARKERS_BEFORE =
   /(?:\b(?:a|an|the|any|no|each|every|this|that|these|those|unresolved|open|remaining|leftover|stray|new)\s+|[/.])$/i
 const ABOUT_MARKERS_AFTER =
   /^(?:\/|s?\s+(?:comments?|markers?|items?|lists?|notes?|tags?|entries|tracking)\b|,\s*(?:[\w-]+,?\s+)?(?:or|and)\b)/i
+// Marker names joined by "or" or "and" ("TODO or FIXME markers", "FIXME
+// and TODO") name kinds of markers. Only upper-case names count, so "TODO
+// or later" is still a placeholder.
+const MARKER_BEFORE = /\b(?:TODO|TBD|FIXME|XXX|HACK)\s+(?:or|and)\s+$/
+const MARKER_AFTER = /^\s+(?:or|and)\s+(?:TODO|TBD|FIXME|XXX|HACK)\b/
 const CONTEXT_WINDOW = 24
 
 function aboutMarkers(line: string, start: number, end: number): boolean {
   const before = line.slice(Math.max(0, start - CONTEXT_WINDOW), start)
   const after = line.slice(end, end + CONTEXT_WINDOW)
-  return ABOUT_MARKERS_BEFORE.test(before) || ABOUT_MARKERS_AFTER.test(after)
+  return (
+    ABOUT_MARKERS_BEFORE.test(before) ||
+    ABOUT_MARKERS_AFTER.test(after) ||
+    MARKER_BEFORE.test(before) ||
+    MARKER_AFTER.test(after)
+  )
 }
 
 function hasPlaceholder(line: string, pattern: RegExp): boolean {

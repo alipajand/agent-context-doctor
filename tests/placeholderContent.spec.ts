@@ -196,3 +196,26 @@ describe('checkPlaceholderContent with CRLF line endings (#114)', () => {
     expect(checkPlaceholderContent('AGENTS.md', content).map((i) => i.line)).toEqual([4])
   })
 })
+
+describe('checkPlaceholderContent marker names joined by a conjunction (#103)', () => {
+  const lines = (content: string) =>
+    checkPlaceholderContent('AGENTS.md', content).map((i) => i.line)
+
+  it.each([
+    'Use TODO or FIXME markers for follow-ups.',
+    'Mark follow-ups with FIXME or TODO.',
+    'Search for TODO and FIXME before you finish.',
+    'Leave TBD or TODO notes only in drafts.',
+  ])('does not report a sentence about markers: %s', (line) => {
+    expect(lines(line)).toEqual([])
+  })
+
+  it.each([
+    'TODO: write the deploy steps or ask the team.',
+    'TODO or later: decide the release process.',
+    'Deploy: TODO and then document it.',
+    'Release process: TBD and owners TODO.',
+  ])('still reports a placeholder next to a conjunction: %s', (line) => {
+    expect(lines(line)).toContain(1)
+  })
+})
