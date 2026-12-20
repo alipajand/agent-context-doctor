@@ -107,13 +107,13 @@ describe('paths and named non-credential tokens (M2)', () => {
 
 describe('JSON escapes in agent configuration (H1)', () => {
   const values = [value(11), value(12), value(13), value(14), value(15), value(16)]
-  const [multiLine, slash, escapedFlag, escapedKey, escapedPassword, escapedEquals] = values
+  const [multiLine, slash, escapedFlag, escapedKey, escapedDbValue, escapedEquals] = values
   const slashValue = slash.slice(0, 3) + '/' + slash.slice(3)
 
   const content = [
     '{',
     `  "other": {"\\u0074oken": "${escapedKey}"},`,
-    `  "more": {"DB_PASSWORD": "${escapedJson(escapedPassword)}"},`,
+    `  "more": {"DB_PASSWORD": "${escapedJson(escapedDbValue)}"},`,
     '  "mcpServers": {',
     '    "a": {',
     '      "command": "npx",',
@@ -130,12 +130,12 @@ describe('JSON escapes in agent configuration (H1)', () => {
     '}',
     '',
   ].join('\n')
-  const decoded = [multiLine, slashValue, escapedFlag, escapedKey, escapedPassword, escapedEquals]
+  const decoded = [multiLine, slashValue, escapedFlag, escapedKey, escapedDbValue, escapedEquals]
   const raw = [
     escapedJson(multiLine),
     slashValue.replace('/', '\\/'),
     escapedJson(escapedFlag),
-    escapedJson(escapedPassword),
+    escapedJson(escapedDbValue),
     escapedJson(escapedEquals),
   ]
 
