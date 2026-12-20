@@ -11,6 +11,7 @@ import {
   fingerprintIssue,
   loadBaseline,
 } from '../src/audit/baseline.js'
+import { checkAgentConfig } from '../src/audit/checks/agentConfig.js'
 import { checkSecrets, redactSecrets } from '../src/audit/checks/secrets.js'
 import { toJsonReport } from '../src/report/jsonReport.js'
 import { toMarkdownReport } from '../src/report/markdownReport.js'
@@ -589,5 +590,141 @@ describe('version 2 baselines without fingerprints', () => {
     )
     const result = applyBaseline(await auditRepo(repo), await loadBaseline(baselineFile), 'b')
     expect(result.baseline).toMatchObject({ new: 0 })
+  })
+})
+
+describe('configured credentials behind an auth scheme', () => {
+  it.each(['token', 'Bot', 'Bearer'])(
+    'are reported once for an Authorization header with the %s scheme',
+    async (scheme) => {
+      await writeFiles(repo, {
+        '.mcp.json': `${JSON.stringify(
+          {
+            mcpServers: {
+              gh: {
+                type: 'http',
+                url: 'https://api.example.com/mcp',
+                headers: { Authorization: `${scheme} ${githubToken(1)}` },
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      })
+      const credentials = (await auditRepo(repo)).issues.filter(isCredential)
+      expect(credentials).toHaveLength(1)
+    },
+  )
+
+  it('are reported once for a private key inside a JSON value', async () => {
+    const credentials = JSON.stringify({
+      private_key: `-----BEGIN PRIVATE KEY-----\n${fakeBody(3, 64)}\n-----END PRIVATE KEY-----\n`,
+    })
+    await writeFiles(repo, {
+      '.mcp.json': `${JSON.stringify(
+        {
+          mcpServers: {
+            g: { command: 'node', args: ['x'], env: { GOOGLE_CREDENTIALS_JSON: credentials } },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    })
+    expect((await auditRepo(repo)).issues.filter(isCredential)).toHaveLength(1)
+  })
+})
+
+describe('duplicate keys in agent configuration', () => {
+  const values = ['Old' + fakeBody(21, 10) + '7', 'New' + fakeBody(22, 10) + '8']
+  const header = ['Hdr' + fakeBody(23, 10) + '5', 'Hdx' + fakeBody(24, 10) + '6']
+
+  async function outputs(): Promise<string[]> {
+    await writeBaseline()
+    const result = await auditAgainstBaseline()
+    return [
+      await fs.readFile(baselineFile, 'utf-8'),
+      toJsonReport(result),
+      toSarifReport(result, repo),
+      toMarkdownReport(result),
+      toGithubAnnotations(result, repo),
+    ]
+  }
+
+  function expectHidden(texts: string[]): void {
+    for (const secret of [...values, ...header]) {
+      for (let i = 0; i + 5 <= secret.length; i++) {
+        for (const text of texts) expect(text).not.toContain(secret.slice(i, i + 5))
+      }
+    }
+  }
+
+  it('never print a credential that a later duplicate key hides, in JSON', async () => {
+    await writeFiles(repo, {
+      '.mcp.json': `{"mcpServers":{"a":{"command":"npx","args":["pkg"],"env":{"API_KEY":"${values[0]}","API_KEY":"${values[1]}"},"headers":{"X-Api-Key":"${header[0]}","X-Api-Key":"${header[1]}"}}}}\n`,
+    })
+    expectHidden(await outputs())
+    const messages = (await auditRepo(repo)).issues.filter(isCredential).map((i) => i.message)
+    expect(
+      messages.filter((m) => m === 'MCP server "a" hardcodes a credential in "API_KEY"'),
+    ).toHaveLength(2)
+    expect(
+      messages.filter((m) => m === 'MCP server "a" hardcodes a credential in "X-Api-Key"'),
+    ).toHaveLength(2)
+  })
+
+  it('never print a credential that a later duplicate key hides, in JSONC', async () => {
+    await writeFiles(repo, {
+      '.vscode/mcp.json': [
+        '{',
+        '  // servers for this workspace',
+        '  "servers": {',
+        '    "a": {',
+        '      "command": "npx", /* runner */',
+        `      "env": { "API_KEY": "${values[0]}", "API_KEY": "${values[1]}", },`,
+        `      "headers": {`,
+        `        "X-Api-Key": "${header[0]}",`,
+        `        "X-Api-Key": "${header[1]}",`,
+        '      },',
+        '    },',
+        '  },',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    expectHidden(await outputs())
+    const messages = (await auditRepo(repo)).issues.filter(isCredential).map((i) => i.message)
+    expect(messages.filter((m) => m.endsWith('hardcodes a credential in "API_KEY"'))).toHaveLength(
+      2,
+    )
+    expect(
+      messages.filter((m) => m.endsWith('hardcodes a credential in "X-Api-Key"')),
+    ).toHaveLength(2)
+  })
+})
+
+describe('duplicate keys at scale', () => {
+  it('reads many duplicate and deeply nested keys in linear time', () => {
+    const wide = `{"mcpServers":{"a":{"env":{${Array.from(
+      { length: 20_000 },
+      (_, i) => `"API_KEY":"abcd1234ef${i}"`,
+    ).join(',')}}}}}`
+    const deep = `${'{"x":'.repeat(20_000)}{"env":{"API_KEY":"abcd1234efgh"}}${'}'.repeat(20_000)}`
+    const started = Date.now()
+    expect(checkAgentConfig('.mcp.json', wide).filter((i) => isCredential(i))).toHaveLength(20_000)
+    checkAgentConfig('.mcp.json', deep)
+    expect(Date.now() - started).toBeLessThan(5_000)
+  })
+})
+
+describe('match counts', () => {
+  it('do not reveal whether two tokens on a line are equal', async () => {
+    const audit = async (second: string): Promise<string> => {
+      await writeFiles(repo, agents(`A=${githubToken(1)} B=${second}`))
+      const [issue] = (await auditRepo(repo)).issues.filter((i) => i.category === 'secrets')
+      return JSON.stringify([issue.message, issue.evidence, issue.fingerprint])
+    }
+    expect(await audit(githubToken(1))).toBe(await audit(githubToken(2)))
   })
 })

@@ -88,9 +88,9 @@ Findings are matched by fingerprint: category, file, message, and evidence, with
 
 Credentials are masked, so two different tokens can read the same (`GITHUB_TOKEN=ghp_************`), and nothing computed from a credential's value goes into reports, ids, or fingerprints: no hash, and no length, since a mask is always twelve `*`. Credential findings are told apart by what is not secret instead:
 
-- A line with more than one credential says how many the patterns matched, as in `Possible GitHub token (2 matches)`. The count is part of the fingerprint, so a credential added to a line that already holds one changes it, even past the end of the evidence or when the evidence is fully masked.
+- A line with more than one credential says how many matches the patterns found, as in `Possible GitHub token (2 matches)`. Every match counts, repeats included, so the number does not reveal whether two credentials are equal. The count is part of the fingerprint, so a credential added to a line that already holds one changes it, even past the end of the evidence or when the evidence is fully masked.
 - Credential findings in one file that still read the same are numbered in line order.
-- A credential configured under a key such as `API_KEY` that the token patterns do not match gets its own `agent-config` finding, also on a line that holds other credentials.
+- A credential configured under a key such as `API_KEY` that the token patterns do not match gets its own `agent-config` finding, also on a line that holds other credentials. One that the token patterns do match, also behind an auth scheme (`token ghp_…`), or that holds a private key, is counted in its line's `secrets` finding instead of being reported twice.
 
 **What a baseline guarantees.** A run reports a new credential finding, and `--fail-on` fails, whenever a file holds more credential findings of one kind (same message and masked evidence) than the baseline recorded, or a line holds more matches than it did. Adding a credential anywhere therefore always shows up.
 

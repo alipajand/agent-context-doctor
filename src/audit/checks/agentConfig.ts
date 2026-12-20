@@ -1,6 +1,11 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { checkSecrets, MAX_VALUES_PER_LINE, secretValuesOn } from './secrets.js'
+import {
+  checkSecrets,
+  hasPrivateKeyHeader,
+  MAX_VALUES_PER_LINE,
+  secretValuesOn,
+} from './secrets.js'
 import {
   asRecord,
   asStrings,
@@ -103,6 +108,126 @@ function credentialFindings(where: string, entries: Record<string, unknown> | nu
       recommendation:
         'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
       needle: value,
+      secret: true,
+    })
+  }
+  return findings
+}
+
+type StringMember = {
+  key: string
+  value: string
+  /** Keys of the objects that hold the member, from the root; at most the last three. */
+  path: string[]
+  /** How many objects and arrays hold the member, below the root. */
+  depth: number
+  /** A later member of the same object has the same key, so JSON.parse drops this one. */
+  shadowed: boolean
+}
+
+type Frame = {
+  object: boolean
+  key: string
+  pendingKey?: string
+  afterColon: boolean
+  members: StringMember[]
+}
+
+/**
+ * Every string-valued member of every object in JSON `text`, including
+ * members that a later duplicate key hides from JSON.parse. One pass over the
+ * text; a string that is not valid JSON is skipped.
+ */
+function stringMembers(text: string): StringMember[] {
+  const all: StringMember[] = []
+  const stack: Frame[] = []
+  const close = (frame: Frame): void => {
+    const last = new Map<string, StringMember>()
+    for (const member of frame.members) last.set(member.key, member)
+    for (const member of frame.members) member.shadowed = last.get(member.key) !== member
+  }
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    const top = stack[stack.length - 1]
+    if (char === '{' || char === '[') {
+      const key = top?.object ? (top.afterColon ? (top.pendingKey ?? '') : '') : (top?.key ?? '')
+      stack.push({ object: char === '{', key, afterColon: false, members: [] })
+    } else if (char === '}' || char === ']') {
+      const frame = stack.pop()
+      if (frame?.object) close(frame)
+    } else if (char === ':') {
+      if (top?.object) top.afterColon = true
+    } else if (char === ',') {
+      if (top?.object) {
+        top.afterColon = false
+        top.pendingKey = undefined
+      }
+    } else if (char === '"') {
+      const start = i
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++
+      if (!top?.object) continue
+      let decoded: unknown
+      try {
+        decoded = JSON.parse(text.slice(start, i + 1))
+      } catch {
+        continue
+      }
+      if (typeof decoded !== 'string') continue
+      if (!top.afterColon) {
+        top.pendingKey = decoded
+      } else if (top.pendingKey !== undefined) {
+        const member: StringMember = {
+          key: top.pendingKey,
+          value: decoded,
+          // Only the innermost keys matter, and copying a deep path for every
+          // member would grow with the square of the nesting.
+          path: stack.slice(Math.max(1, stack.length - 3)).map((frame) => frame.key),
+          depth: stack.length - 1,
+          shadowed: false,
+        }
+        top.members.push(member)
+        all.push(member)
+        top.pendingKey = undefined
+      }
+    }
+  }
+  return all
+}
+
+// A literal credential under a credential-named key in an `env` or `headers`
+// object, where credentialFindings looks.
+function isConfiguredCredential(member: StringMember): boolean {
+  const holder = member.path[member.path.length - 1]
+  return (
+    (holder === 'env' || holder === 'headers') &&
+    CREDENTIAL_KEY.test(member.key) &&
+    isLiteralCredential(withoutAuthScheme(member.value))
+  )
+}
+
+/**
+ * Credentials that a later duplicate key hides from JSON.parse, reported as
+ * if they were the only value of their key: a reviewer reading the parsed
+ * settings would not see them.
+ */
+function shadowedCredentialFindings(members: StringMember[], settings: boolean): Finding[] {
+  const findings: Finding[] = []
+  for (const member of members) {
+    if (!member.shadowed || !isConfiguredCredential(member)) continue
+    const [top, name] = member.path
+    let where: string | undefined
+    if (member.depth === 3 && (top === 'mcpServers' || top === 'servers')) {
+      where = `MCP server "${name}"`
+    } else if (settings && member.depth === 1 && top === 'env') {
+      where = 'Claude Code settings'
+    }
+    if (where === undefined) continue
+    findings.push({
+      severity: 'high',
+      message: `${where} hardcodes a credential in "${member.key}"`,
+      recommendation:
+        'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
+      needle: member.value,
       secret: true,
     })
   }
@@ -296,8 +421,9 @@ function credentialForms(value: string): string[] {
  */
 export function checkAgentConfig(filePath: string, content: string): ContextIssue[] {
   let parsed: unknown
+  const stripped = stripJsonComments(content)
   try {
-    parsed = JSON.parse(stripJsonComments(content))
+    parsed = JSON.parse(stripped)
   } catch {
     return [
       {
@@ -314,7 +440,8 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   const root = asRecord(parsed) ?? {}
   const findings: Finding[] = []
 
-  if (filePath.replace(/\\/g, '/').endsWith('.claude/settings.json')) {
+  const settings = filePath.replace(/\\/g, '/').endsWith('.claude/settings.json')
+  if (settings) {
     findings.push(...claudeSettingsFindings(root))
     findings.push(...credentialFindings('Claude Code settings', asRecord(root.env)))
   }
@@ -324,16 +451,21 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
     const server = asRecord(value)
     if (server) findings.push(...mcpServerFindings(name, server))
   }
+  const members = stringMembers(stripped)
+  findings.push(...shadowedCredentialFindings(members, settings))
 
   const lines = content.split('\n')
   const lineOf = createLineLookup(lines)
 
+  // Values found in the text as well as through JSON.parse, so a value that
+  // a duplicate key hides is masked too.
   const credentials = [
-    ...new Set(
-      findings.flatMap((finding) =>
+    ...new Set([
+      ...findings.flatMap((finding) =>
         finding.secret === true && finding.needle ? credentialForms(finding.needle) : [],
       ),
-    ),
+      ...members.filter(isConfiguredCredential).flatMap((member) => credentialForms(member.value)),
+    ]),
   ]
   const masksFor = createMaskLookup(credentials)
   // Built once per line: many findings can quote the same long line.
@@ -371,7 +503,12 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
       detected = secretValuesOn(lines[line - 1] ?? '')
       detectedByLine.set(line, detected)
     }
-    return detected.has(needle) || detected.has(withoutAuthScheme(needle))
+    const text = lines[line - 1] ?? ''
+    return (
+      detected.has(needle) ||
+      detected.has(needle.replace(/^\w+\s+/, '')) ||
+      (hasPrivateKeyHeader(needle) && hasPrivateKeyHeader(text))
+    )
   }
   const issues: ContextIssue[] = []
   findings.forEach((finding, i) => {

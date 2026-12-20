@@ -109,6 +109,8 @@ type LineSecrets = {
   tokens: Set<string>
   /** Where each private key header ends; what follows it is key material. */
   headerEnds: number[]
+  /** Every accepted match, counting a value each time it appears. */
+  matches: number
   labels: string[]
   severity: Severity | null
 }
@@ -137,6 +139,7 @@ function findSecrets(line: string): LineSecrets {
   const values = new Set<string>()
   const tokens = new Set<string>()
   const headerEnds: number[] = []
+  let matches = 0
   const labels: string[] = []
   let severity: Severity | null = null
 
@@ -153,6 +156,7 @@ function findSecrets(line: string): LineSecrets {
       const value = match[group]
       if (!value || PLACEHOLDER.test(value)) continue
       if (looksReal && !looksReal(value)) continue
+      matches++
       if (shown) headerEnds.push(match.index + match[0].length)
       else values.add(value)
       if (!shown && !generic) tokens.add(value)
@@ -160,7 +164,18 @@ function findSecrets(line: string): LineSecrets {
       if (severity !== 'high') severity = patternSeverity
     }
   }
-  return { values, tokens, headerEnds, labels, severity }
+  return { values, tokens, headerEnds, matches, labels, severity }
+}
+
+const PRIVATE_KEY_HEADER = new RegExp(
+  SECRET_PATTERNS.filter((p) => p.shown)
+    .map((p) => p.pattern.source)
+    .join('|'),
+)
+
+/** Whether `text` holds a private key header. */
+export function hasPrivateKeyHeader(text: string): boolean {
+  return PRIVATE_KEY_HEADER.test(text)
 }
 
 /** The credentials the patterns find on `line`, however many there are. */
@@ -255,7 +270,7 @@ function scanLine(line: string): LineScan {
     redacted: maskFound(line, found, []),
     labels: found.labels,
     severity: found.severity,
-    matches: found.values.size + found.headerEnds.length,
+    matches: found.matches,
   }
 }
 
@@ -277,9 +292,10 @@ export function checkSecrets(filePath: string, content: string): ContextIssue[] 
   content.split('\n').forEach((line, idx) => {
     const { redacted: redactedLine, labels, severity, matches } = scanLine(line)
     if (severity === null) return
-    // The number of matches names no value, and tells apart a line that
-    // gains a credential from the same line before, even when the new one
-    // lies past the end of the evidence or the evidence is fully masked.
+    // Every match counts, repeats included, so the number reveals neither a
+    // value nor whether two are equal. It tells apart a line that gains a
+    // credential from the same line before, even when the new one lies past
+    // the end of the evidence or the evidence is fully masked.
     const count = matches > 1 ? ` (${matches} matches)` : ''
 
     issues.push({
