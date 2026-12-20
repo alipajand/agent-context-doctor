@@ -976,19 +976,24 @@ describe('remaining false-positive classes (#103)', () => {
     })
   })
 
-  it('handles hostile lead-ins, alternatives, and placeholder runs in linear time', () => {
+  describe('handles hostile input in linear time', () => {
     const mib = 1 << 20
-    const start = Date.now()
-    extractFileReferences('a:\n'.repeat(mib / 3))
-    extractFileReferences('Write these files:\n'.repeat(mib / 19))
-    extractFileReferences(`Use the first one found:\n${'- `a/b.md`\n'.repeat(mib / 11)}`)
-    extractFileReferences(`Write ${'x '.repeat(mib / 2)}:\n- \`a/b.md\``)
-    extractFileReferences('`a/b.md` or '.repeat(mib / 12))
-    extractFileReferences('`a/b.yml`/'.repeat(mib / 10))
-    extractFileReferences(`\`a/b.md\`${' '.repeat(mib)}or \`a/b.yml\``)
-    extractFileReferences(`\`$X/\` ${'`a.sh` '.repeat(mib / 7)}`)
-    extractFileReferences(`\`a/b.md\` or \`a/b.yml\` if ${'x'.repeat(mib)}`)
-    expect(Date.now() - start).toBeLessThan(5_000)
+    const inputs: [string, string][] = [
+      ['colon lines', 'a:\n'.repeat(mib / 3)],
+      ['production lead-ins', 'Write these files:\n'.repeat(mib / 19)],
+      ['a long candidate list', `Use the first one found:\n${'- `a/b.md`\n'.repeat(mib / 11)}`],
+      ['a long lead-in', `Write ${'x '.repeat(mib / 2)}:\n- \`a/b.md\``],
+      ['an alternatives chain', '`a/b.md` or '.repeat(mib / 12)],
+      ['a slash-separated chain', '`a/b.yml`/'.repeat(mib / 10)],
+      ['a long gap before an alternative', `\`a/b.md\`${' '.repeat(mib)}or \`a/b.yml\``],
+      ['spans after a placeholder', `\`$X/\` ${'`a.sh` '.repeat(mib / 7)}`],
+      ['a long fallback clause', `\`a/b.md\` or \`a/b.yml\` if ${'x'.repeat(mib)}`],
+    ]
+    it.each(inputs)('%s', (_name, input) => {
+      const start = Date.now()
+      extractFileReferences(input)
+      expect(Date.now() - start).toBeLessThan(5_000)
+    })
   })
 
   describe('links and module specifiers', () => {
