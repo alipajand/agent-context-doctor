@@ -19,7 +19,7 @@ Install from npm as `@alipajand/agent-context-doctor` (Node.js 22.12 or later). 
 npx @alipajand/agent-context-doctor@1.4.0 audit
 ```
 
-The examples below call `acd` directly; with `npx`, put `npx @alipajand/agent-context-doctor@1.4.0` in front of them. For dev dependencies, global installs, checking provenance, and building from source, see [docs/INSTALL.md](docs/INSTALL.md).
+The examples below call `acd` directly; to run them with `npx`, replace `acd` with `npx @alipajand/agent-context-doctor@1.4.0`. For dev dependencies, global installs, checking provenance, and building from source, see [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Example
 
