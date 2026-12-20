@@ -16,9 +16,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # 2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f is v1.4.0. Pin the commit SHA: tags can be moved.
-      # --allow-git=all is required on npm 12, which refuses git packages by default.
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f -- acd audit --fail-on high
+      # Pin the version: a published npm version never changes.
+      - run: npx --yes @alipajand/agent-context-doctor@1.4.0 audit --fail-on high
 ```
 
 To produce a report artifact, add `--output docs/agent-context-report.md` (and `--json` if you also want machine-readable output).
@@ -28,7 +27,7 @@ To produce a report artifact, add `--output docs/agent-context-report.md` (and `
 `--format github` prints workflow annotations, so findings show up on the pull request diff:
 
 ```yaml
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f -- acd audit --format github --fail-on high
+      - run: npx --yes @alipajand/agent-context-doctor@1.4.0 audit --format github --fail-on high
 ```
 
 `--format sarif` prints SARIF 2.1.0 for GitHub code scanning:
@@ -39,7 +38,7 @@ To produce a report artifact, add `--output docs/agent-context-report.md` (and `
       security-events: write
     steps:
       # ... checkout and setup-node as above ...
-      - run: npx --yes --allow-git=all --package=github:alipajand/agent-context-doctor#2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f -- acd audit --format sarif > acd.sarif
+      - run: npx --yes @alipajand/agent-context-doctor@1.4.0 audit --format sarif > acd.sarif
       - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: acd.sarif

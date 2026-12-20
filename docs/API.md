@@ -6,7 +6,7 @@ This document describes the public contracts for each module in `src/`. Import p
 
 ## Library use
 
-The package is not on npm yet; add it from GitHub as shown in [INSTALL.md](INSTALL.md), then:
+Add the package as a dependency (`npm install @alipajand/agent-context-doctor@1.4.0`, see [INSTALL.md](INSTALL.md)), then:
 
 ```ts
 import { auditRepo } from '@alipajand/agent-context-doctor'
