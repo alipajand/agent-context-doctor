@@ -537,7 +537,9 @@ async function makeTargetsFor(
   const named = [...extractChangedDirectories(content), ...refs.flatMap((ref) => ref.dirs)]
   const wide = await union([...ancestors, ...directoryCandidates(named, fileDir)])
   const byRef = new Map<string, ReadonlySet<string> | null>()
-  const key = (ref: MakeReference): string => `${ref.line}\0${ref.script}\0${ref.raw}`
+  // `cd ui && make lint && cd api && make lint` runs the same command in two
+  // directories, so each invocation is looked up by where it is.
+  const key = (ref: MakeReference): string => `${ref.line}\0${ref.column}`
   for (const ref of refs) {
     let targets: ReadonlySet<string> | null
     if (ref.dirs.length > 0) {
@@ -627,6 +629,16 @@ async function findPluginHookFiles(repoPath: string, extraIgnore: string[]): Pro
     .filter((rel) => rel !== '.claude/hooks/hooks.json')
     .sort()
     .slice(0, MAX_PLUGIN_HOOK_FILES)
+}
+
+/**
+ * The plugin directory of a skill found as `<plugin>/skills/<name>/SKILL.md`:
+ * `<plugin>`, or `.` at the repository root. Read from path segments, so a
+ * skill named `dev-skills` does not end the plugin path early.
+ */
+export function pluginRootOfSkill(rel: string): string {
+  const segments = rel.split('/')
+  return segments.slice(0, Math.max(0, segments.length - 3)).join('/') || '.'
 }
 
 // Guidance a file delegates to is read up to this many characters in total,
@@ -905,12 +917,14 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     }
     const contextPaths = new Set(fileContents.map((f) => toPosix(f.path)))
     for (const rel of await findPluginHookFiles(absoluteRepo, opts.ignoreFiles ?? [])) {
-      if (contextPaths.has(rel)) continue
+      // Hooks the loop above already took from an instruction file are not
+      // read again; any other plugin skill, instruction file or not, is.
+      if (contextPaths.has(rel) && declaresFrontmatterHooks(rel)) continue
       const content = await readRepoFile(absoluteRepo, rel)
       if (content === '') continue
       if (rel.endsWith('SKILL.md')) {
         issues.push(...filterSuppressedIssues(rel, content, checkFrontmatterHooks(rel, content)))
-        const pluginRoot = rel.slice(0, Math.max(0, rel.lastIndexOf('skills/') - 1)) || '.'
+        const pluginRoot = pluginRootOfSkill(rel)
         for (const hook of frontmatterHooks(content)) {
           declared.push({ ...hook, declaredIn: rel, pluginRoot })
         }

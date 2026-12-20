@@ -4,6 +4,7 @@ import { getLineEvidence } from '../evidence.js'
 import { allowRuleFindings, clip } from './claudeSettings.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { findShellRisks, runsFile, RUNS_PRINTED, writtenFiles } from './shellRisk.js'
+import { readYaml, type YamlNode } from './yamlSubset.js'
 
 type LineFinding = { line: number; severity: Severity; message: string; recommendation: string }
 
@@ -327,16 +328,69 @@ function blockScalar(lines: string[], at: number, end: number, style: string): s
   return style.includes('-') ? text : `${text}\n`
 }
 
+// Nodes visited when collecting hook commands; aliases can name a node many
+// times over, so this bounds the walk however the anchors are nested.
+const MAX_HOOK_NODES = 10_000
+
 /**
  * Hook commands in a leading YAML frontmatter block, under a top-level
- * `hooks:` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
- * or flow style. Only the shape Claude Code reads is parsed.
+ * `hooks` key: `hooks: { <Event>: [ { hooks: [ { command } ] } ] }` in block
+ * or flow style, with quoted keys and aliases. Every `command` under an event
+ * counts, wherever it is nested. Commands the earlier line-by-line reader
+ * finds on lines the YAML reading has none for are kept, so malformed YAML
+ * that it read is still checked.
  */
 export function frontmatterHooks(content: string): FrontmatterHook[] {
   const fm = parseFrontmatter(content)
   if (!fm || fm.endLine === -1) return []
   const lines = content.split('\n')
-  const end = fm.endLine - 1
+  const parsed = yamlHooks(lines.slice(1, fm.endLine - 1))
+  const parsedLines = new Set(parsed.map((hook) => hook.line))
+  // An alias the YAML reading could not resolve is not a command to run.
+  const unparsed = lineHooks(lines, fm.endLine).filter(
+    (hook) => !parsedLines.has(hook.line) && !/^\*\S*$/.test(hook.command),
+  )
+  const hooks = [...parsed, ...unparsed]
+  return hooks.sort((a, b) => a.line - b.line).slice(0, MAX_FRONTMATTER_HOOKS)
+}
+
+function yamlHooks(frontmatter: string[]): FrontmatterHook[] {
+  const root = readYaml(frontmatter, 2)
+  if (root?.kind !== 'map') return []
+  const events = root.entries.find((entry) => entry.key === 'hooks')?.value
+  if (events?.kind !== 'map') return []
+  const hooks: FrontmatterHook[] = []
+  const seen = new Set<string>()
+  let budget = MAX_HOOK_NODES
+  for (const { key: event, value } of events.entries) {
+    const pending: YamlNode[] = [value]
+    while (pending.length > 0 && budget-- > 0 && hooks.length < MAX_FRONTMATTER_HOOKS) {
+      const node = pending.pop() ?? { kind: 'null' }
+      if (node.kind === 'seq') {
+        for (let i = node.items.length - 1; i >= 0; i--) pending.push(node.items[i])
+      } else if (node.kind === 'map') {
+        for (let i = node.entries.length - 1; i >= 0; i--) {
+          const entry = node.entries[i]
+          if (entry.key === 'command' && entry.value.kind === 'scalar') {
+            const command = entry.value.value
+            const id = `${entry.line}\0${event}\0${command}`
+            if (command.trim() !== '' && !seen.has(id)) {
+              seen.add(id)
+              hooks.push({ event, command, line: entry.line })
+            }
+          } else {
+            pending.push(entry.value)
+          }
+        }
+      }
+    }
+  }
+  return hooks
+}
+
+/** The hook commands the line-by-line reader of 1.2.1 finds. */
+function lineHooks(lines: string[], endLine: number): FrontmatterHook[] {
+  const end = endLine - 1
   const start = lines.findIndex((l, i) => i > 0 && i < end && /^hooks\s*:\s*(?:#.*)?\r?$/.test(l))
   if (start === -1) return []
 
@@ -432,12 +486,21 @@ export function checkClaudeScript(
       for (const file of writtenFiles(lines[i])) written.add(file)
     }
     if (end > start && !/^\s*#/.test(lines[start])) {
-      const joined = lines
-        .slice(start, end + 1)
+      const continued = lines.slice(start, end + 1)
+      const joined = continued
         .map((line, k) => (k === 0 ? line : line.trim()).replace(/\\\s*$/, ''))
         .join(' ')
-      for (const risk of risksOf(joined)) {
-        if (!shown.has(risk.label)) report(start, risk.label, risk.severity)
+      // The shell removes an escaped newline without adding a space, so
+      // `ba\<newline>sh` runs `bash`; both joins are checked.
+      const asShell = continued.reduce((text, line) =>
+        /\\\r?$/.test(text) ? text.replace(/\\\r?$/, '') + line : `${text} ${line}`,
+      )
+      const risks = [...risksOf(joined), ...(asShell === joined ? [] : risksOf(asShell))]
+      for (const risk of risks) {
+        if (!shown.has(risk.label)) {
+          report(start, risk.label, risk.severity)
+          shown.add(risk.label)
+        }
       }
     }
     start = end + 1

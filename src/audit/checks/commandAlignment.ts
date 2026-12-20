@@ -447,6 +447,8 @@ export type MakeReference = ExtractedCommand & {
    * starts; undefined otherwise.
    */
   sessionDir?: string
+  /** Where on the line the command starts, which tells two equal commands on one line apart. */
+  column: number
 }
 
 // Words after "make" in prose: "make sure", "make it worthwhile".
@@ -485,14 +487,47 @@ function codeDirectoriesOn(line: string): string[] {
   return dirs.filter((dir) => dir !== '' && dir !== '.')
 }
 
-type DirectoryChange = { index: number; dir: string }
+/** A `cd` on a line: where it starts, the directory, and where its effect ends. */
+type DirectoryChange = { index: number; dir: string; end: number }
 
-/** The first `cd` commands on a line, where each starts and the directory it names. */
+/**
+ * For each position of `line`, where the innermost subshell around it ends:
+ * the index of the `)` that closes the `(` before it, or the line's length
+ * outside any subshell or in one left open. One pass with a stack.
+ */
+function subshellEnds(line: string): (index: number) => number {
+  const closeOf = new Map<number, number>()
+  const open: number[] = []
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '(') open.push(i)
+    else if (line[i] === ')' && open.length > 0) closeOf.set(open.pop() ?? 0, i)
+  }
+  const starts = [...closeOf.keys()].sort((a, b) => a - b)
+  return (index) => {
+    let end = line.length
+    // Subshells nest, so the innermost one around `index` is the last opened
+    // before it that closes after it.
+    for (const start of starts) {
+      if (start >= index) break
+      const close = closeOf.get(start) ?? line.length
+      if (close > index) end = close
+    }
+    return end
+  }
+}
+
+/**
+ * The first `cd` commands on a line, where each starts, the directory it
+ * names, and where it stops applying: a `cd` in a subshell (`(cd ui) && …`,
+ * `$(cd ui && pwd)`) only moves the commands inside it.
+ */
 function directoryChangesOn(line: string): DirectoryChange[] {
   const changes: DirectoryChange[] = []
+  let endOf: ((index: number) => number) | undefined
   for (const m of line.matchAll(CHANGE_DIRECTORY)) {
     if (changes.length >= MAX_DIRS_PER_LINE) break
-    changes.push({ index: m.index, dir: m[1] })
+    endOf ??= line.includes('(') ? subshellEnds(line) : () => line.length
+    changes.push({ index: m.index, dir: m[1], end: endOf(m.index + 1) })
   }
   return changes
 }
@@ -510,6 +545,7 @@ function changedDirectoryBefore(
   let dir: string | undefined
   for (const change of changes) {
     if (change.index >= index) break
+    if (change.end < index) continue
     dir = path.posix.normalize(path.posix.join(dir ?? '', change.dir)).replace(/\/+$/, '')
   }
   return dir === '.' ? '' : dir
@@ -604,7 +640,13 @@ export function extractMakeTargets(content: string): MakeReference[] {
         changes ??= directoryChangesOn(line)
         const changedTo = changedDirectoryBefore(changes, match.index)
         const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
-        const ref: MakeReference = { script: target, raw: match[0].trim(), line: idx + 1, dirs }
+        const ref: MakeReference = {
+          script: target,
+          raw: match[0].trim(),
+          line: idx + 1,
+          dirs,
+          column: match.index,
+        }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
         else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)

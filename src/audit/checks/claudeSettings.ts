@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { Severity } from '../../types.js'
 import { findShellRisks } from './shellRisk.js'
 import { redactSecrets } from './secrets.js'
+import type { JsonPath } from './jsonLocations.js'
 
 export type ConfigFinding = {
   severity: Severity
@@ -11,6 +12,8 @@ export type ConfigFinding = {
   needle?: string
   /** Set when the needle is a secret that must not appear in evidence. */
   secret?: boolean
+  /** Where the value is in the parsed file, which places it more exactly than the needle. */
+  path?: JsonPath
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -279,7 +282,7 @@ const CREDENTIAL_HELPERS = [
   'otelHeadersHelper',
 ]
 
-export type SettingsCommand = { source: string; command: string }
+export type SettingsCommand = { source: string; command: string; path?: JsonPath }
 
 /** Shorten repository-provided text quoted in a message. */
 export function clip(text: string, max = 80): string {
@@ -294,14 +297,20 @@ export function settingsCommands(settings: Record<string, unknown>): SettingsCom
   const hooks = asRecord(settings.hooks) ?? {}
   for (const [event, entries] of Object.entries(hooks)) {
     if (!Array.isArray(entries)) continue
-    for (const entry of entries) {
+    entries.forEach((entry: unknown, i) => {
       const hookList = asRecord(entry)?.hooks
-      if (!Array.isArray(hookList)) continue
-      for (const hook of hookList) {
+      if (!Array.isArray(hookList)) return
+      hookList.forEach((hook: unknown, j) => {
         const command = asRecord(hook)?.command
-        if (typeof command === 'string') commands.push({ source: `${event} hook`, command })
-      }
-    }
+        if (typeof command === 'string') {
+          commands.push({
+            source: `${event} hook`,
+            command,
+            path: ['hooks', event, i, 'hooks', j, 'command'],
+          })
+        }
+      })
+    })
   }
 
   const statusLine = settings.statusLine
@@ -318,7 +327,7 @@ export function settingsCommands(settings: Record<string, unknown>): SettingsCom
 
 function commandFindings(settings: Record<string, unknown>): ConfigFinding[] {
   const findings: ConfigFinding[] = []
-  for (const { source, command } of settingsCommands(settings)) {
+  for (const { source, command, path: commandPath } of settingsCommands(settings)) {
     if (CREDENTIAL_HELPERS.includes(source)) {
       findings.push({
         severity: 'medium',
@@ -335,6 +344,7 @@ function commandFindings(settings: Record<string, unknown>): ConfigFinding[] {
         recommendation:
           'Commands in settings run automatically. Keep them to local, reviewed scripts in the repository.',
         needle: command,
+        ...(commandPath ? { path: commandPath } : {}),
       })
     }
   }

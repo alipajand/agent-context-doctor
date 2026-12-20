@@ -25,6 +25,8 @@ The tool has no runtime server, no database, no network dependencies, and no LLM
 | `src/audit/suppressions.ts` | Parses `acd-disable` inline comments; filters suppressed issues |
 | `src/audit/skipValidation.ts` | Finds advice to skip tests in any wording, shared by `risky-language` and `contradictions` |
 | `src/audit/lineContext.ts` | One pass over a line (clauses, negations, sentences, quotes) so many matches are checked in linear time |
+| `src/audit/checks/yamlSubset.ts` | Bounded YAML reader for frontmatter hooks: block and flow collections, quoted keys, anchors and aliases, nesting capped and aliases shared rather than copied |
+| `src/audit/checks/jsonLocations.ts` | Line of each string value in a JSON or JSONC file by its path, so hook findings point at their own `command` |
 | `src/config/loadConfig.ts` | Loads and validates `.acdrc` via Zod |
 | `src/config/schema.ts` | Zod schema for `.acdrc` (audit options, rule overrides) |
 | `src/report/terminalReport.ts` | Colored terminal output |
