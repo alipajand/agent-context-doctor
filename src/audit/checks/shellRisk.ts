@@ -49,7 +49,35 @@ const DEV_SOCKET = /\/dev\/(?:tcp|udp)\//
 const NETCAT = /(?:^|\s)(?:nc|ncat|netcat)\s/
 const PORT_ARGUMENT = /\s\d{2,5}(?:\s|$)/
 const BASE64_DECODE = /\bbase64\s+(?:-d|-D|--decode)\b/i
-const RM_HOME = /\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?(?=\s|$)/
+const HOME_OPERAND = /^["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?$/
+
+/**
+ * The options of an `rm` whose operand is `/` or the home directory, as group
+ * 1 of `/\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?(?=\s|$)/`.
+ * That expression rereads the options after every `rm` inside them
+ * (`rm -rm -rm …`), which is quadratic; here the command is read word by word
+ * and each run of options once.
+ */
+export function homeRemovalOptions(stage: string): string | null {
+  const words = [...stage.matchAll(/\S+/g)].map((m) => ({ text: m[0], start: m.index }))
+  // optionsEnd[i]: the first word from i on that is not an option followed by
+  // white space.
+  const optionsEnd = new Int32Array(words.length + 1).fill(words.length)
+  for (let i = words.length - 1; i >= 0; i--) {
+    const { text, start } = words[i]
+    const option = text.length > 1 && text[0] === '-' && start + text.length < stage.length
+    optionsEnd[i] = option ? optionsEnd[i + 1] : i
+  }
+  for (let i = 0; i + 1 < words.length; i++) {
+    const { text } = words[i]
+    if (!text.endsWith('rm') || (text.length > 2 && /\w/.test(text[text.length - 3]))) continue
+    const operand = optionsEnd[i + 1]
+    if (operand === i + 1 || operand >= words.length) continue
+    if (!HOME_OPERAND.test(words[operand].text)) continue
+    return stage.slice(words[i + 1].start, words[operand].start)
+  }
+  return null
+}
 const HOME_CREDENTIALS =
   /(?:~|\$HOME|\$\{HOME\})\/\.(?:ssh|aws|gnupg|kube|netrc|docker\/config\.json|config\/gh|npmrc)\b/i
 // Text run as a script: piped into a shell that reads stdin (`… | sh`,
@@ -287,8 +315,8 @@ export function findShellRisks(command: string): ShellRisk[] {
       if (/\bcurl\b/i.test(stage) && CURL_UPLOAD.test(stage)) labels.add(SENDS_DATA)
       if (/\bwget\b/i.test(stage) && WGET_POST.test(stage)) labels.add(SENDS_DATA)
       if (NETCAT.test(stage) && PORT_ARGUMENT.test(stage)) labels.add(RAW_SOCKET)
-      const rm = RM_HOME.exec(stage)
-      if (rm && /(?:^|\s)-(?:[a-zA-Z]*[rR]|-recursive\b)/.test(` ${rm[1]}`)) {
+      const rmOptions = homeRemovalOptions(stage)
+      if (rmOptions !== null && /(?:^|\s)-(?:[a-zA-Z]*[rR]|-recursive\b)/.test(` ${rmOptions}`)) {
         labels.add(DELETES_HOME)
       }
       if (isUnpinnedRunner(stage)) labels.add(UNPINNED_RUNNER)

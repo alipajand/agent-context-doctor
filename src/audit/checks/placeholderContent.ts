@@ -36,7 +36,10 @@ const PROHIBITED_VERB =
 // After a comma, a negation only reaches a marker in a list of markers ("Do
 // not leave TODO, TBD, or FIXME"); "Do not add dependencies, TODO: document
 // setup" starts a new clause at the comma.
-const LIST_ITEM = /^\s*(?:(?:and|or|nor)\s+)?(?:TODO|TBD|FIXME|XXX|HACK)?\s*$/i
+// The white space runs are matched once (a lookahead does not backtrack), so a
+// long run of spaces is not split between them in every way.
+export const LIST_ITEM =
+  /^(?=(\s*))\1(?:(?:and|or|nor)(?=(\s+))\2)?(?:TODO|TBD|FIXME|XXX|HACK)?\s*$/i
 
 function forbidsMarker(line: string, start: number, end: number): boolean {
   const scope = afterNegationBefore(line, start)

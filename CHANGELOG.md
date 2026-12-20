@@ -8,6 +8,11 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Security
+
+- Finding the scripts a hook runs now takes linear time. The pattern used before backtracked on a long run of path characters: one `.claude/settings.json` whose hook command was `echo` and 160,000 letters took 37 to 52 seconds to audit, and a command at the 1 MiB read cap about half an hour. Since 1.2.1 the same pattern also reads frontmatter hooks and plugin `hooks.json`, so a pull request could stall any CI job that audits it. The new code finds the same paths, in the same order, with the same handling of `"$CLAUDE_PROJECT_DIR"/`, `${CLAUDE_PROJECT_DIR}/` and `./` prefixes; a seeded test compares it with the old pattern on 20,000 random commands.
+- Eight more patterns that could run for seconds to minutes on hostile repository text now run in linear time, with the same results. They found trailing wildcards in `Bash(...)` permission rules; trailing punctuation on package manager and `make` arguments; comments in frontmatter hook commands; code fence openers in commands with `!` blocks; template path segments; the list after a forbidden `TODO`; `curl … | sh` on a line with many downloaders; and `rm` options that contain `rm`. Each rewrite is compared with the pattern it replaces on 5,000 random inputs.
+
 ## [1.2.1] - 2026-12-19
 
 ### Fixed

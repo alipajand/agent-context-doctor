@@ -76,7 +76,7 @@ export function injectedCommands(content: string): { command: string; line: numb
       }
       continue
     }
-    const opener = /^\s*(```+|~~~+)(.*)$/.exec(line)
+    const opener = FENCE_OPENER.exec(line)
     if (opener) {
       if (fence === null && opener[2].trim() === '!') {
         block = { start: i + 1, body: [] }
@@ -261,7 +261,36 @@ function yamlScalar(text: string, flow: boolean): string | null {
   }
   if (!flow && /^[|>][-+]?\s*(?:#.*)?$/.test(text)) return null
   const plain = flow ? text.split(/[,}]/)[0] : text
-  return plain.replace(/(?:^|\s+)#.*$/, '').trim()
+  return withoutComment(plain).trim()
+}
+
+// A fence line: the fence and the text after it. The fence is matched once (a
+// lookahead does not backtrack), so a long run of backticks before a carriage
+// return is not rescanned.
+export const FENCE_OPENER = /^\s*(?=(```+|~~~+))\1(.*)$/
+
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/
+
+/**
+ * `text` without a trailing `# comment`, as
+ * `text.replace(/(?:^|\s+)#.*$/, '')` removes it: the first `#` that starts
+ * the text or follows white space, with no line terminator after it, and the
+ * white space before it. The expression rescans a long run of spaces, or of
+ * ` #` before a line terminator, from each start.
+ */
+export function withoutComment(text: string): string {
+  let last = -1
+  for (let i = text.length - 1; i >= 0 && last === -1; i--) {
+    if (LINE_TERMINATOR.test(text[i])) last = i
+  }
+  for (let hash = text.indexOf('#', last + 1); hash !== -1; hash = text.indexOf('#', hash + 1)) {
+    if (hash === 0) return ''
+    if (!/\s/.test(text[hash - 1])) continue
+    let start = hash - 1
+    while (start > 0 && /\s/.test(text[start - 1])) start--
+    return text.slice(0, start)
+  }
+  return text
 }
 
 /** The lines of a block scalar after the key on `lines[at]`, as YAML reads them. */

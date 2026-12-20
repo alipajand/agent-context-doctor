@@ -65,7 +65,28 @@ function bashRuleCommand(rule: string): string | null {
   if (compact === 'Bash') return ''
   const inner = /^Bash\((.*)\)$/s.exec(compact)?.[1]
   if (inner === undefined) return null
-  return inner.replace(/(?::\*|\s*\*)+\s*$/, '').trim()
+  return withoutTrailingWildcards(inner).trim()
+}
+
+const isSpace = (char: string | undefined): boolean => char !== undefined && /\s/.test(char)
+
+/**
+ * `text` without the wildcards that end it (`:*`, `*`, ` *`, with the spaces
+ * around them), as `text.replace(/(?::\*|\s*\*)+\s*$/, '')` removes them. That
+ * expression backtracks quadratically on a long run of `*` or spaces; read
+ * from the end, each character is looked at once.
+ */
+export function withoutTrailingWildcards(text: string): string {
+  let end = text.length
+  while (isSpace(text[end - 1])) end--
+  let start = -1
+  while (text[end - 1] === '*') {
+    end--
+    if (text[end - 1] === ':') end--
+    else while (isSpace(text[end - 1])) end--
+    start = end
+  }
+  return start === -1 ? text : text.slice(0, start)
 }
 
 function runsAnything(words: string[]): boolean {
@@ -364,8 +385,133 @@ export function claudeSettingsFindings(settings: Record<string, unknown>): Confi
   return findings
 }
 
-const SCRIPT_TOKEN =
-  /(?:["']?\$\{?CLAUDE_PROJECT_DIR\}?["']?\/|\.\/)?((?:[\w.-]+\/)*[\w.-]+\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl))\b/g
+// `[\w.-]`: a character of a path segment.
+function isSegmentChar(code: number): boolean {
+  return (
+    (code >= 97 && code <= 122) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) ||
+    code === 95 ||
+    code === 46 ||
+    code === 45
+  )
+}
+
+function isWordChar(code: number): boolean {
+  return isSegmentChar(code) && code !== 46 && code !== 45
+}
+
+const SCRIPT_EXTENSIONS = ['sh', 'bash', 'zsh', 'py', 'js', 'mjs', 'cjs', 'ts', 'rb', 'pl']
+
+// The end of a script extension starting at `start` and ending at a word
+// boundary, or -1. No two extensions match at the same place.
+function extensionEnd(text: string, start: number): number {
+  for (const extension of SCRIPT_EXTENSIONS) {
+    if (!text.startsWith(extension, start)) continue
+    const end = start + extension.length
+    return end === text.length || !isWordChar(text.charCodeAt(end)) ? end : -1
+  }
+  return -1
+}
+
+const PROJECT_DIR = 'CLAUDE_PROJECT_DIR'
+
+function isQuote(text: string, index: number): boolean {
+  return text[index] === '"' || text[index] === "'"
+}
+
+// The length of `"$CLAUDE_PROJECT_DIR"/`, `${CLAUDE_PROJECT_DIR}/` or `./`
+// at `start`, or 0.
+function prefixLength(text: string, start: number): number {
+  if (text.startsWith('./', start)) return 2
+  let i = start
+  if (isQuote(text, i)) i++
+  if (text[i] !== '$') return 0
+  i++
+  if (text[i] === '{') i++
+  if (!text.startsWith(PROJECT_DIR, i)) return 0
+  i += PROJECT_DIR.length
+  if (text[i] === '}') i++
+  if (isQuote(text, i)) i++
+  return text[i] === '/' ? i + 1 - start : 0
+}
+
+/** A script path in a command: where its token starts and the path itself. */
+export type ScriptToken = { index: number; end: number; path: string }
+
+/**
+ * The script paths in a command, as the regular expression
+ * `(?:["']?\$\{?CLAUDE_PROJECT_DIR\}?["']?\/|\.\/)?((?:[\w.-]+\/)*[\w.-]+\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl))\b`
+ * finds them, in linear time; the expression backtracks for minutes on a
+ * long run of path characters.
+ *
+ * From a start, that expression reads segments of `[\w.-]` joined by single
+ * slashes, and ends the path in the last segment that holds `.<extension>`
+ * after at least one character, at the last such place in it. So each
+ * segment is scanned once for its last extension, and each start then finds
+ * its path from the segment it starts in and the segments linked after it.
+ */
+export function scriptTokens(text: string): ScriptToken[] {
+  const n = text.length
+  const runOf = new Int32Array(n).fill(-1)
+  const ends: number[] = []
+  const dots: number[] = []
+  const dotEnds: number[] = []
+  for (let i = 0; i < n;) {
+    if (!isSegmentChar(text.charCodeAt(i))) {
+      i++
+      continue
+    }
+    let j = i
+    while (j < n && isSegmentChar(text.charCodeAt(j))) runOf[j++] = ends.length
+    let dot = -1
+    let dotEnd = -1
+    for (let d = j - 1; d > i && dot < 0; d--) {
+      if (text.charCodeAt(d) !== 46) continue
+      const end = extensionEnd(text, d + 1)
+      if (end >= 0) [dot, dotEnd] = [d, end]
+    }
+    ends.push(j)
+    dots.push(dot)
+    dotEnds.push(dotEnd)
+    i = j
+  }
+
+  // The segment after a slash at the end of segment `run`, if there is one.
+  const linked = (run: number): number => {
+    const end = ends[run]
+    return end + 1 < n && text[end] === '/' && runOf[end + 1] >= 0 ? run + 1 : -1
+  }
+  // Where the path ends when it reaches segment `run`: in the last linked
+  // segment that holds an extension.
+  const deepest = new Int32Array(ends.length)
+  for (let run = ends.length - 1; run >= 0; run--) {
+    const next = linked(run)
+    deepest[run] = next >= 0 && deepest[next] >= 0 ? deepest[next] : dotEnds[run]
+  }
+  const pathEnd = (start: number): number => {
+    const run = start < n ? runOf[start] : -1
+    if (run < 0) return -1
+    const next = linked(run)
+    if (next >= 0 && deepest[next] >= 0) return deepest[next]
+    return dots[run] > start ? dotEnds[run] : -1
+  }
+
+  const tokens: ScriptToken[] = []
+  for (let index = 0; index < n;) {
+    const prefix = prefixLength(text, index)
+    let start = index + prefix
+    let end = prefix > 0 ? pathEnd(start) : -1
+    if (end < 0) [start, end] = [index, pathEnd(index)]
+    if (end < 0) {
+      index++
+      continue
+    }
+    tokens.push({ index, end, path: text.slice(start, end) })
+    index = end
+  }
+  return tokens
+}
 
 /**
  * Repository-relative scripts that settings commands run, such as
@@ -387,9 +533,9 @@ const PLUGIN_ROOT_BEFORE = /\$\{?CLAUDE_PLUGIN_ROOT\}?["']?\/$/
 export function scriptsRunBy(commands: readonly string[], pluginRoot?: string): string[] {
   const scripts = new Set<string>()
   for (const command of commands) {
-    for (const match of command.matchAll(SCRIPT_TOKEN)) {
-      const before = command.slice(0, match.index)
-      let rel = match[1].replace(/^\.\//, '')
+    for (const token of scriptTokens(command)) {
+      const before = command.slice(0, token.index)
+      let rel = token.path.replace(/^\.\//, '')
       if (pluginRoot !== undefined && PLUGIN_ROOT_BEFORE.test(before)) {
         rel = path.posix.normalize(path.posix.join(pluginRoot, rel))
       } else if (/(?:^|[\s"'=])(?:\/|~)$/.test(before) || /(?:~|\$HOME)\/?$/.test(before)) {
