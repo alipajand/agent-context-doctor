@@ -24,6 +24,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ### Fixed
 
+- A failing run (`--fail-on` or `--min-score`) now writes its whole report when stdout is a pipe. The CLI used to call `process.exit` right after writing, which ends the process before an asynchronous pipe write drains, so `acd audit --format sarif --fail-on medium | consumer` could stop at 64 or 128 KiB. Exit codes and error messages are unchanged.
+- A reader that closes the pipe early (`acd audit --json | head -c 100`) no longer makes `acd` print an unhandled `EPIPE` stack trace, or turn a passing run's exit code 0 into 1. Writing stops and the exit code is kept.
 - Issue ids are unique within a report. Ids that embed a masked target, such as two different tokens run as scripts on one line (`command-alignment-AGENTS.md-1-ghp_************`), were identical; the second and later copies now end in `-2`, `-3`, and so on. Ids that were already unique are unchanged ([#98](https://github.com/alipajand/agent-context-doctor/issues/98)).
 
 ### Changed

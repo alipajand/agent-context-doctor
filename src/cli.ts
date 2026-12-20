@@ -85,9 +85,25 @@ function printResult(result: AuditResult, format: OutputFormat): void {
   }
 }
 
+/**
+ * Stops the CLI with an exit code. The handler at the end sets `process.exitCode` instead of calling
+ * `process.exit`, because writes to a pipe are asynchronous and `process.exit` ends the process
+ * before they drain, which cut piped reports off at 64 KiB.
+ */
+class CliExit extends Error {
+  constructor(readonly code: number) {
+    super(`exit ${code}`)
+    this.name = 'CliExit'
+  }
+}
+
+function exitWith(code: number): never {
+  throw new CliExit(code)
+}
+
 function fail(message: string): never {
   process.stderr.write(`${message}\n`)
-  process.exit(1)
+  exitWith(1)
 }
 
 function resolveOutputOrExit(repoPath: string, output: string, allowOutside: boolean): string {
@@ -97,6 +113,14 @@ function resolveOutputOrExit(repoPath: string, output: string, allowOutside: boo
     if (err instanceof OutputPathError) fail(err.message)
     throw err
   }
+}
+
+// A reader that stops early (`acd audit --json | head`) closes the pipe. That is not an error:
+// writing stops and the exit code already set is kept, instead of an unhandled EPIPE stack trace.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') throw err
+  })
 }
 
 const program = new Command()
@@ -145,7 +169,7 @@ program
         config = await loadConfig(configSearchDir)
       } catch (err) {
         process.stderr.write(`Config error: ${err instanceof Error ? err.message : String(err)}\n`)
-        process.exit(1)
+        exitWith(1)
       }
 
       // Resolve repoPath: CLI arg > config.audit.repoPath > cwd
@@ -240,7 +264,7 @@ program
         process.stderr.write(`Score ${result.score.total} is below --min-score ${minScore}.\n`)
       }
       if (failingIssue || belowMinScore) {
-        process.exit(1)
+        exitWith(1)
       }
     },
   )
@@ -256,7 +280,7 @@ program
       config = await loadConfig(resolvedRepo)
     } catch (err) {
       process.stderr.write(`Config error: ${err instanceof Error ? err.message : String(err)}\n`)
-      process.exit(1)
+      exitWith(1)
     }
 
     const files = await detectContextFiles(resolvedRepo, config?.rules?.ignoreFiles)
@@ -287,7 +311,7 @@ program
 
     if (result.status === 'already-exists') {
       process.stderr.write('AGENTS.md already exists. Use --force to overwrite.\n')
-      process.exit(1)
+      exitWith(1)
     }
 
     if (result.status === 'symlink') {
@@ -315,6 +339,10 @@ program
   })
 
 program.parseAsync(process.argv).catch((err: unknown) => {
+  if (err instanceof CliExit) {
+    process.exitCode = err.code
+    return
+  }
   process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`)
-  process.exit(1)
+  process.exitCode = 1
 })
