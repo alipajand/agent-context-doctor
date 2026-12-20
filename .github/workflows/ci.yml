@@ -1,23 +1,63 @@
 name: CI
 
+# Planned with ci-kit (.github/ci-kit.json). "CI result" is the one check to require: it fails
+# unless every job ran as the plan required, so a job skipped by mistake can't pass.
+#
+# - A ready pull request runs "check" on Node 22 and 24, and the Package matrix when its changes
+#   can affect the published package. A file the config doesn't place runs every job.
+# - A push to main and a manual run plan every job.
+# - A draft runs only the plan and CI result, which fails it. Marking it ready runs CI.
+# - The plan and CI result read the config from the pull request's base commit
+#   (config-source: base), so a pull request can't change the policy that plans it.
 on:
-  push:
-    branches:
-      - main
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
+  changes:
+    name: Change impact
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      evidence: ${{ steps.plan.outputs.evidence }}
+      package: ${{ fromJSON(steps.plan.outputs.jobs)['package'] }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Plan the jobs
+        id: plan
+        uses: alipajand/ci-kit/plan@f8a7f560ef043a623a3494ef48d1164fa1432c7e # v2.2.0
+        with:
+          config-source: base
+
+  # Always-run: skipped only on a draft; runs whenever the plan failed.
+  check:
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (needs.changes.result != 'success' || needs.changes.outputs.mode != 'markdown') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
 
     strategy:
       fail-fast: false
@@ -29,6 +69,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Merge conflict
+        if: github.event_name == 'pull_request' && matrix.node-version == 24
+        uses: alipajand/ci-kit/merge-conflict@f8a7f560ef043a623a3494ef48d1164fa1432c7e # v2.2.0
+
+      - name: Workflow rules
+        if: matrix.node-version == 24
+        uses: alipajand/ci-kit/lint@f8a7f560ef043a623a3494ef48d1164fa1432c7e # v2.2.0
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -66,9 +114,13 @@ jobs:
       - name: Verify pack contents
         run: pnpm pack && rm *.tgz
 
+  # Planned: runs unless the plan succeeded and said skip.
   package:
     name: Package (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    needs: changes
+    if: ${{ !cancelled() && (github.event.pull_request.draft != true || needs.changes.result == 'success') && (needs.changes.result != 'success' || needs.changes.outputs.package != 'false') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
@@ -99,3 +151,25 @@ jobs:
 
       - name: Pack, install with npm and pnpm, run the CLI, and import the library
         run: node scripts/smoke-pack.mjs
+
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, check, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check every job against the plan
+        uses: alipajand/ci-kit/result@f8a7f560ef043a623a3494ef48d1164fa1432c7e # v2.2.0
+        with:
+          config-source: base
+          needs: ${{ toJSON(needs) }}
+          plan-evidence: recompute
