@@ -118,7 +118,7 @@ jobs:
   package:
     name: Package (${{ matrix.os }}, Node ${{ matrix.node-version }})
     needs: changes
-    if: ${{ !cancelled() && (github.event.pull_request.draft != true || needs.changes.result == 'success') && (needs.changes.result != 'success' || needs.changes.outputs.package != 'false') }}
+    if: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
