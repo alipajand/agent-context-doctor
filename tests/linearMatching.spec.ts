@@ -24,9 +24,9 @@ const OLD = {
   comment: /(?:^|\s+)#.*$/,
   fence: /^\s*(```+|~~~+)(.*)$/,
   listItem: /^\s*(?:(?:and|or|nor)\s+)?(?:TODO|TBD|FIXME|XXX|HACK)?\s*$/i,
-  // An illustrative `my-` name may follow a prefix since #103 (`05-10-my-post`).
+  // An illustrative `my-` name may follow a date since #103 (`05-10-my-post`).
   template:
-    /^(?:.*(?:N{3,}|X{3,}|YYYY).*|(?:[\w.-]*[-_])?my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?)$/,
+    /^(?:.*(?:N{3,}|X{3,}|YYYY).*|(?:\d{2,4}(?:-\d{1,2}){1,2}-)?my[-_].+|(?:foo|bar|baz)|Component(?:Name)?(?:\.\w+)?)$/,
   pipe: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/gi,
   rmHome: /\brm\s+((?:-\S+\s+)+)["']?(?:\/|~\/?|\$HOME\/?|\$\{HOME\}\/?)\*?["']?(?=\s|$)/,
 }
@@ -113,6 +113,9 @@ describe('linear rewrites match the expressions they replace', () => {
       'Y',
       'YYYY',
       'my',
+      '05',
+      '2025',
+      '1',
       '-',
       '_',
       'foo',

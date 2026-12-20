@@ -79,6 +79,43 @@ type ReferenceContext = {
   existsInside: (candidate: string) => Promise<boolean>
   /** Whether a file or directory with this name exists anywhere in the repository. */
   nameExists: (name: string) => Promise<boolean>
+  /** Package names a repo-relative directory's package.json depends on. */
+  dependenciesOf: (dir: string) => Promise<ReadonlySet<string>>
+}
+
+const DEPENDENCY_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+] as const
+
+function createDependencyLookup(read: RepoReader): (dir: string) => Promise<ReadonlySet<string>> {
+  const cache = new Map<string, Promise<ReadonlySet<string>>>()
+  return (dir) => {
+    let names = cache.get(dir)
+    if (!names) {
+      names = read(path.posix.join(dir, 'package.json')).then((text) => {
+        const found = new Set<string>()
+        let pkg: unknown
+        try {
+          pkg = JSON.parse(text)
+        } catch {
+          return found
+        }
+        if (typeof pkg !== 'object' || pkg === null) return found
+        for (const field of DEPENDENCY_FIELDS) {
+          const value: unknown = (pkg as Record<string, unknown>)[field]
+          if (typeof value === 'object' && value !== null) {
+            for (const name of Object.keys(value)) found.add(name)
+          }
+        }
+        return found
+      })
+      cache.set(dir, names)
+    }
+    return names
+  }
 }
 
 // Extensions of the bare file names `broken-references` checks.
@@ -244,16 +281,19 @@ async function existsBelow(
  * resolve outside the repository are never probed. A path a .gitignore
  * matches is expected to be absent, a bare file name counts as present when
  * a file with that name exists anywhere in the repository, and a module
- * specifier (`next/navigation.js`) is not a path when neither the file's
- * directory nor any of its ancestors holds its first segment.
+ * specifier (`next/navigation.js`) is not a path when no directory has the
+ * name of its first segment or a package.json in the file's directory or
+ * above depends on a package of that name. Targets found at their own path
+ * are returned too, since only they can stand in for a missing alternative.
  */
 async function findMissingReferences(
   repoPath: string,
   filePath: string,
   content: string,
   context: ReferenceContext,
-): Promise<Set<string>> {
+): Promise<{ missing: Set<string>; existing: Set<string> }> {
   const missing = new Set<string>()
+  const existing = new Set<string>()
   const bases = ancestorDirs(filePath).map((dir) => path.resolve(repoPath, dir))
   const existsInside = context.existsInside
 
@@ -274,7 +314,10 @@ async function findMissingReferences(
         break
       }
     }
-    if (found) continue
+    if (found) {
+      existing.add(target)
+      continue
+    }
 
     let ignored = false
     for (const candidate of candidates) {
@@ -288,21 +331,27 @@ async function findMissingReferences(
     if (bare && (await context.nameExists(target))) continue
     if (!bare && (await existsBelow(repoPath, context, filePath, target))) continue
     if (moduleLike) {
-      // A repository path starts at a directory the file can reach; a first
-      // segment that only names a directory deeper in the tree
-      // (`packages/types/next/`) does not make `next/navigation.js` one.
-      let reachable = false
-      for (const base of bases) {
-        if (await existsInside(path.resolve(base, target.split('/')[0]))) {
-          reachable = true
+      const first = target.split('/')[0]
+      if (
+        (await context.paths.complete()) &&
+        (await context.paths.withSuffix(first, true, 1)).length === 0
+      ) {
+        continue
+      }
+      // A dependency's name makes `next/navigation.js` a module specifier
+      // even when a directory of that name exists (`packages/types/next/`).
+      let dependency = false
+      for (const dir of ancestorDirs(filePath)) {
+        if ((await context.dependenciesOf(dir)).has(first)) {
+          dependency = true
           break
         }
       }
-      if (!reachable) continue
+      if (dependency) continue
     }
     missing.add(target)
   }
-  return missing
+  return { missing, existing }
 }
 
 /**
@@ -624,6 +673,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     paths,
     existsInside: createExistenceCheck(absoluteRepo, paths),
     nameExists: createNameLookup(absoluteRepo, paths),
+    dependenciesOf: createDependencyLookup(readIndexed),
   }
 
   // Structural checks see a file together with everything it delegates to
@@ -702,8 +752,13 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     }
 
     if (!disabled.has('broken-references')) {
-      const missing = await findMissingReferences(absoluteRepo, filePath, content, referenceContext)
-      fileIssues.push(...checkBrokenReferences(filePath, content, missing))
+      const { missing, existing } = await findMissingReferences(
+        absoluteRepo,
+        filePath,
+        content,
+        referenceContext,
+      )
+      fileIssues.push(...checkBrokenReferences(filePath, content, missing, existing))
     }
 
     if (!disabled.has('risky-language')) {

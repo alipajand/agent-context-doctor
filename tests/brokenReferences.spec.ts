@@ -741,25 +741,41 @@ describe('remaining false-positive classes (#103)', () => {
 
   describe('alternatives', () => {
     it.each([
-      ['two paths joined by "or"', 'Use `config/local.yml` or `config/default.yml`.'],
-      ['an Oxford list', 'Read `config/a.yml`, `config/b.yml`, or `config/default.yml`.'],
-      [
-        'a list without the Oxford comma',
-        'Read `config/a.yml`, `config/b.yml` or `config/default.yml`.',
-      ],
-      ['a slash', 'Use `config/local.yml` / `config/default.yml`.'],
-      ['a parenthesised fallback', 'Read `config/local.yml` (or `config/default.yml`).'],
-      ['bare file names', 'Configure ESLint in `.eslintrc.json` or `eslint.config.json`.'],
+      ['one file with another extension', 'Settings are in `config/app.yaml` or `config/app.yml`.'],
+      ['a slash between extensions', 'Configure ESLint in `.eslintrc.json`/`.eslintrc.yml`.'],
+      ['a fallback', 'Read `config/local.yml`, or `config/default.yml` if it is missing.'],
+      ['a fallback in parentheses', 'Read `config/local.yml` (or `config/default.yml` if absent).'],
+      ['a named fallback', 'Use `config/local.yml` or `config/default.yml` as a fallback.'],
     ])('does not report a missing alternative when another one exists: %s', async (_name, line) => {
       await write('config/default.yml')
-      await write('eslint.config.json')
+      await write('config/app.yml')
+      await write('.eslintrc.yml')
       await write('AGENTS.md', line)
       expect(await refIssues()).toEqual([])
     })
 
     it('reports every alternative when none of them exists', async () => {
-      await write('AGENTS.md', 'Use `config/local.yml` or `config/default.yml`.')
-      expect(await refIssues()).toEqual(['1: "config/local.yml"', '1: "config/default.yml"'])
+      await write('AGENTS.md', 'Settings are in `config/app.yaml` or `config/app.yml`.')
+      expect(await refIssues()).toEqual(['1: "config/app.yaml"', '1: "config/app.yml"'])
+    })
+
+    it.each([
+      ['two different files joined by "or"', 'Use `config/local.yml` or `config/default.yml`.'],
+      ['an Oxford list', 'Read `config/a.yml`, `config/local.yml`, or `config/default.yml`.'],
+      ['a slash between different files', 'Use `config/local.yml` / `config/default.yml`.'],
+      [
+        'an "or" in parentheses without a fallback',
+        'Read `config/local.yml` (or `config/default.yml`).',
+      ],
+      [
+        'an alternative only found by name elsewhere',
+        'Use `config/local.yml` or `default.yml` as a fallback.',
+      ],
+    ])('still reports a missing path that is not a fallback: %s', async (_name, line) => {
+      await write('config/default.yml')
+      await write('config/a.yml')
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toContain('1: "config/local.yml"')
     })
 
     it.each([
@@ -860,13 +876,12 @@ describe('remaining false-positive classes (#103)', () => {
       expect(await refIssues()).toEqual(['3: "docs/missing.md"', '7: "api/client.yaml"'])
     })
 
-    it('does not report a single name under a placeholder directory', async () => {
+    it('does not report a single name directly under a placeholder directory', async () => {
       await write(
         'AGENTS.md',
         [
-          'Finalize files must exist at `<EXP_ROOT>/final/` — `recommended_config.md`, `reproduced_commands.sh`, and `known_limitations.md`.',
-          'Under `DEPLOY_ROOT/next-candidate/`, keep `deploy-draft.yaml`.',
-          'Write under `<DEPLOY_ROOT>/benchmark/`:',
+          'The run script lives at `<EXP_ROOT>/final/` — `reproduced_commands.sh`.',
+          'Files in `$OUT_DIR/`:',
           '',
           '- `aiperf-config.yaml`',
           '- `raw_aiperf/`',
@@ -875,12 +890,24 @@ describe('remaining false-positive classes (#103)', () => {
       expect(await refIssues()).toEqual([])
     })
 
-    it('still reports a repository path after a placeholder directory', async () => {
+    it.each([
+      ['a name further on in the clause', 'Install into `$PREFIX/bin/` using `setup.sh`.'],
+      ['a placeholder file, not a directory', 'The hook `$OUT/hooks/fmt.sh` applies `setup.sh`.'],
+      ['a repository variable', 'Open `$REPO_ROOT/` — `setup.sh` bootstraps it.'],
+      ['a workspace variable', 'Open `${workspaceFolder}/` — `setup.sh` bootstraps it.'],
+    ])('still reports a name after %s', async (_name, line) => {
+      await write('AGENTS.md', line)
+      expect(await refIssues()).toEqual(['1: "setup.sh"'])
+    })
+
+    it('still reports the items of a list whose lead-in only mentions a placeholder', async () => {
       await write(
         'AGENTS.md',
-        'Results go to `<EXP_ROOT>/final/`; the schema is in `docs/schema.md`. Read `SETUP.md`.',
+        ['Put your token in `$HOME/.config/hosts.yml`, then read:', '', '- `SECURITY.md`'].join(
+          '\n',
+        ),
       )
-      expect(await refIssues()).toEqual(['1: "docs/schema.md"', '1: "SETUP.md"'])
+      expect(await refIssues()).toEqual(['3: "SECURITY.md"'])
     })
 
     it('reads a production verb before an earlier code span in the window', async () => {
@@ -899,12 +926,6 @@ describe('remaining false-positive classes (#103)', () => {
         'an example post after a date',
         '- Post at `src/blog/2025/05-10-my-post/post.mdx` → styles.',
       ],
-      ['an example name with a prefix', 'Add `docs/guides/01-my-guide.md` for a new guide.'],
-      [
-        'the source code was derived from',
-        'The cache is derived from `kubernetes-sigs/cluster-api/util/cache.go`.',
-      ],
-      ['the source code was ported from', 'This parser was ported from `upstream/lib/parse.py`.'],
     ])('does not report %s', async (_name, line) => {
       await write('AGENTS.md', line)
       expect(await refIssues()).toEqual([])
@@ -922,10 +943,41 @@ describe('remaining false-positive classes (#103)', () => {
         'Derive the schema from `docs/schema.md`.',
         '"docs/schema.md"',
       ],
+      [
+        'a name with my after a word',
+        'See `src/api/get_my_orders.py`.',
+        '"src/api/get_my_orders.py"',
+      ],
+      ['a numbered my name', 'Add `docs/guides/01-my-guide.md`.', '"docs/guides/01-my-guide.md"'],
+      [
+        'a local file it was derived from',
+        'Types are derived from `api/openapi.yaml`.',
+        '"api/openapi.yaml"',
+      ],
+      [
+        'a local file it was copied from',
+        'This is copied from `templates/base/AGENTS.md`.',
+        '"templates/base/AGENTS.md"',
+      ],
     ])('still reports %s', async (_name, line, target) => {
       await write('AGENTS.md', line)
       expect(await refIssues()).toEqual([`1: ${target}`])
     })
+  })
+
+  it('handles hostile lead-ins, alternatives, and placeholder runs in linear time', () => {
+    const mib = 1 << 20
+    const start = Date.now()
+    extractFileReferences('a:\n'.repeat(mib / 3))
+    extractFileReferences('Write these files:\n'.repeat(mib / 19))
+    extractFileReferences(`Use the first one found:\n${'- `a/b.md`\n'.repeat(mib / 11)}`)
+    extractFileReferences(`Write ${'x '.repeat(mib / 2)}:\n- \`a/b.md\``)
+    extractFileReferences('`a/b.md` or '.repeat(mib / 12))
+    extractFileReferences('`a/b.yml`/'.repeat(mib / 10))
+    extractFileReferences(`\`a/b.md\`${' '.repeat(mib)}or \`a/b.yml\``)
+    extractFileReferences(`\`$X/\` ${'`a.sh` '.repeat(mib / 7)}`)
+    extractFileReferences(`\`a/b.md\` or \`a/b.yml\` if ${'x'.repeat(mib)}`)
+    expect(Date.now() - start).toBeLessThan(5_000)
   })
 
   describe('links and module specifiers', () => {
@@ -943,13 +995,21 @@ describe('remaining false-positive classes (#103)', () => {
       expect(await refIssues()).toEqual(['1: "docs/contributing.md"'])
     })
 
-    it('reads a module specifier whose first segment is only a nested directory as a module', async () => {
+    it('reads a dependency specifier as a module when a nested directory has its name', async () => {
+      await write('package.json', JSON.stringify({ dependencies: { next: '15.0.0' } }))
       await write('packages/types/next/index.d.ts')
       await write(
         'AGENTS.md',
         '- **`next/navigation.js` (with .js extension):** Libraries like `nuqs` import with the `.js` extension.',
       )
       expect(await refIssues()).toEqual([])
+    })
+
+    it('still reports a module-like path that is not a dependency', async () => {
+      await write('package.json', JSON.stringify({ dependencies: { react: '19.0.0' } }))
+      await write('src/utils/date.ts')
+      await write('AGENTS.md', 'Shared helpers live in the `utils/format.ts` module.')
+      expect(await refIssues()).toEqual(['1: "utils/format.ts"'])
     })
 
     it('still reports a missing module-like path below a top-level directory', async () => {
