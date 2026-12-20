@@ -46,7 +46,7 @@ attestation. The package page on npmjs.com links the provenance to the commit an
 
 ## From GitHub, pinned to a commit
 
-To run a commit that is not on npm, or to avoid the registry, run it from GitHub with npm 11 or later
+To run a commit that is not on npm yet, run it from GitHub with npm 11 or later
 (npm 10, the default on Node.js 22, exits with code 1 and no message when `npx` runs a package from
 git). Pin the commit SHA, because tags can be moved: `2da7fd5a4d73d3d0f197290f0d5ce1b8a95bcc9f` is `v1.4.0`.
 
