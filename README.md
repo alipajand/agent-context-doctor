@@ -75,6 +75,29 @@ No instruction file yet? `acd init` writes a starter `AGENTS.md` and never overw
 - **Configurable** with `.acdrc` and inline suppressions for reviewed findings.
 - **Safe on untrusted repositories:** no symlinked directories followed, no files over 1 MiB read, writes confined to the audited repository ([SECURITY.md](SECURITY.md)).
 
+## Baseline
+
+Record today's findings once and fail only on new ones:
+
+```bash
+acd audit --json > .acd-baseline.json   # commit this file
+acd audit --baseline .acd-baseline.json --fail-on high
+```
+
+Findings are matched by fingerprint: category, file, message, and evidence, without the line number, so edits elsewhere in a file do not make old findings look new. Each finding recorded in the baseline matches at most one current finding, so a finding that appears more often than before is new.
+
+Credentials are masked, so two different tokens can read the same (`GITHUB_TOKEN=ghp_************`), and nothing computed from a credential's value goes into reports, ids, or fingerprints: no hash, and no length, since a mask is always twelve `*`. Credential findings are told apart by what is not secret instead:
+
+- A line with more than one credential says how many matches the patterns found, as in `Possible GitHub token (2 matches)`. Every match counts, repeats included, so the number does not reveal whether two credentials are equal. The count is part of the fingerprint, so a credential added to a line that already holds one changes it, even past the end of the evidence or when the evidence is fully masked.
+- Credential findings in one file that still read the same are numbered in line order.
+- A credential configured under a key such as `API_KEY` that the token patterns do not match gets its own `agent-config` finding, also on a line that holds other credentials. One that the token patterns do match, also behind an auth scheme (`token ghp_…`), or that holds a private key, is counted in its line's `secrets` finding instead of being reported twice.
+
+**What a baseline guarantees.** A run reports a new credential finding, and `--fail-on` fails, whenever a file holds more credential findings of one kind (same message and masked evidence) than the baseline recorded, or a line holds more matches than it did. Adding a credential anywhere therefore always shows up.
+
+**What it cannot tell.** Replacing a credential with another of the same shape, in place (rotating `ghp_A` to `ghp_C`) or by removing one and adding one elsewhere that reads the same, looks unchanged: telling them apart would take data derived from the value. Review credential findings marked known as well, and regenerate the baseline after rotating. When a credential is added above a recorded one that reads the same, the run may mark the recorded one as new instead of the added one; the count of new findings and the gate are right either way.
+
+**Upgrading from 1.2.2 or earlier.** Credential fingerprints changed, and reports now record `"fingerprintVersion": 2`. A baseline without that field still matches every finding that does not involve a credential, but its credential entries are ignored: any matching current findings are reported as new once, and `acd` says on stderr how many entries it ignored. Remove or rotate the credentials, then regenerate the baseline with `acd audit --json > .acd-baseline.json`. A baseline with a newer `fingerprintVersion` than this `acd` reads is rejected. See [CI usage](docs/CI.md) for workflows.
+
 ## Limitations
 
 `acd` matches patterns; it does not understand meaning. Treat its output as signals, not certainty.

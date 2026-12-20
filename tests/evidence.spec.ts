@@ -62,7 +62,7 @@ describe('getLineEvidence — credentials', () => {
 
   it('masks the whole of a recognized credential that contains a caller value', () => {
     const line = 'api_key=plainvalue1Xyz123'
-    expect(getLineEvidence(line, 1, ['plainvalue1'])).toBe('api_key=plai************')
+    expect(getLineEvidence(line, 1, ['plainvalue1'])).toBe('api_key=************')
   })
 
   it('masks a recognized credential that contains a caller value among many others', () => {
@@ -89,8 +89,8 @@ describe('getLineEvidence — repeated and long input', () => {
     expect(getLineEvidence(content, 90_000)).toBe('line 89999 skip tests')
   })
 
-  it('hides a line after its first four characters when given too many values to mask', () => {
+  it('hides every long word of a line when given too many values to mask', () => {
     const values = Array.from({ length: 65 }, (_, i) => `value${i}`)
-    expect(getLineEvidence(`{"a":"${values.join('","')}"}`, 1, values)).toBe('{"a"************')
+    expect(getLineEvidence(`{"a":"${values.join('","')}"}`, 1, values)).toBe('************')
   })
 })

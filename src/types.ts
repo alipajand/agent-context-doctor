@@ -11,7 +11,10 @@ export type ContextIssue = {
   endLine?: number
   evidence?: string
   files?: string[]
-  /** Stable identity used for baselines and SARIF; ignores line numbers. */
+  /**
+   * Stable identity used for baselines and SARIF; ignores line numbers.
+   * Credential findings that read alike in one file are numbered in line order.
+   */
   fingerprint?: string
   /** Set when `--baseline` already recorded this issue. */
   inBaseline?: boolean
@@ -76,6 +79,11 @@ export type AuditResult = {
   }
   score: AuditScore
   issues: ContextIssue[]
+  /**
+   * Fingerprint scheme of `issues[].fingerprint`. Absent in reports written
+   * by 1.2.2 and earlier, which used version 1.
+   */
+  fingerprintVersion?: number
   /** Present when the audit ran with `--baseline`. */
   baseline?: {
     path: string

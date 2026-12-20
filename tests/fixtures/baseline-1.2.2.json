@@ -1,0 +1,110 @@
+{
+  "repoPath": "/repo",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "kind": "agents",
+      "bytes": 255
+    }
+  ],
+  "summary": {
+    "fileCount": 1,
+    "issueCount": 8,
+    "high": 6,
+    "medium": 1,
+    "low": 1
+  },
+  "score": {
+    "total": 0,
+    "max": 100,
+    "grade": "risky"
+  },
+  "issues": [
+    {
+      "id": "secrets-AGENTS.md-7",
+      "severity": "high",
+      "category": "secrets",
+      "file": "AGENTS.md",
+      "line": 7,
+      "evidence": "GITHUB_TOKEN=ghp_************",
+      "message": "Possible GitHub token in an agent instruction file",
+      "recommendation": "Remove the credential, rotate it, and reference it through an environment variable or secret manager instead. Instruction files are read by agents and often shared.",
+      "fingerprint": "67affaa7120c3cf8"
+    },
+    {
+      "id": "secrets-AGENTS.md-8",
+      "severity": "high",
+      "category": "secrets",
+      "file": "AGENTS.md",
+      "line": 8,
+      "evidence": "GITHUB_TOKEN=ghp_************",
+      "message": "Possible GitHub token in an agent instruction file",
+      "recommendation": "Remove the credential, rotate it, and reference it through an environment variable or secret manager instead. Instruction files are read by agents and often shared.",
+      "fingerprint": "67affaa7120c3cf8"
+    },
+    {
+      "id": "broken-references-AGENTS.md-6-docs/missing.md",
+      "severity": "medium",
+      "category": "broken-references",
+      "file": "AGENTS.md",
+      "line": 6,
+      "evidence": "See [setup](docs/missing.md).",
+      "message": "Instruction references a file that does not exist: \"docs/missing.md\"",
+      "recommendation": "Update or remove the reference. Agents follow stale paths and waste time looking for files that moved or were deleted.",
+      "fingerprint": "04ef3f933e9bddb3"
+    },
+    {
+      "id": "risky-high-AGENTS.md-4-skip tests",
+      "severity": "high",
+      "category": "risky-language",
+      "file": "AGENTS.md",
+      "line": 5,
+      "evidence": "Skip tests if they are slow.",
+      "message": "Risky instruction: \"skip tests\"",
+      "recommendation": "Remove language that lets agents bypass validation, security, or testing. Agents should never skip tests, bypass auth, or commit secrets.",
+      "fingerprint": "c071b7b21dd5f32b"
+    },
+    {
+      "id": "reporting-missing-AGENTS.md",
+      "severity": "low",
+      "category": "final-reporting",
+      "file": "AGENTS.md",
+      "message": "No final reporting guidance found",
+      "recommendation": "Add instructions telling the agent what to include in its final report: files changed, commands run, test results, and known limitations.",
+      "fingerprint": "fd5093eb9906984f"
+    },
+    {
+      "id": "agent-config-secret-.mcp.json-9",
+      "severity": "high",
+      "category": "agent-config",
+      "file": ".mcp.json",
+      "line": 9,
+      "evidence": "\"API_KEY\": \"sk_l************\"",
+      "message": "Possible Stripe secret key in agent configuration",
+      "recommendation": "Reference the credential through an environment variable (for example \"${env:API_KEY}\") instead of committing it, and rotate the exposed value.",
+      "fingerprint": "a9798abe7d427693"
+    },
+    {
+      "id": "agent-config-secret-.mcp.json-18",
+      "severity": "high",
+      "category": "agent-config",
+      "file": ".mcp.json",
+      "line": 18,
+      "evidence": "\"API_KEY\": \"sk_l************\"",
+      "message": "Possible Stripe secret key in agent configuration",
+      "recommendation": "Reference the credential through an environment variable (for example \"${env:API_KEY}\") instead of committing it, and rotate the exposed value.",
+      "fingerprint": "a9798abe7d427693"
+    },
+    {
+      "id": "agent-config-secret-.mcp.json-27",
+      "severity": "high",
+      "category": "agent-config",
+      "file": ".mcp.json",
+      "line": 27,
+      "evidence": "\"API_KEY\": \"sk_l************\"",
+      "message": "Possible Stripe secret key in agent configuration",
+      "recommendation": "Reference the credential through an environment variable (for example \"${env:API_KEY}\") instead of committing it, and rotate the exposed value.",
+      "fingerprint": "a9798abe7d427693"
+    }
+  ]
+}

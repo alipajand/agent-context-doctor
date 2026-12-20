@@ -104,7 +104,7 @@ describe('redactSecrets', () => {
     expect(masked).not.toContain('Qz')
     expect(masked).toContain('Use ghp_************ ')
     expect(masked.endsWith(' now.')).toBe(true)
-    expect(redactSecrets(`instructions ${many.join(' ')}`)).toMatch(/^inst\*{8} /)
+    expect(redactSecrets(`instructions ${many.join(' ')}`)).toMatch(/^\*{12} /)
     const [issue] = checkSecrets('AGENTS.md', many.join(' '))
     expect(issue.severity).toBe('high')
     expect(issue.message).toContain('GitHub token')
@@ -121,12 +121,27 @@ describe('redactSecrets', () => {
 
   it('shows a private key header but masks a credential that starts with dashes', () => {
     expect(redactSecrets(`key: ${fake.pem}`)).toBe(`key: ${fake.pem}`)
-    expect(redactSecrets('password=-----abcd1234efgh')).toBe('password=----************')
+    expect(redactSecrets('password=-----abcd1234efgh')).toBe('password=************')
   })
 
   it('stays fast on a long line of unclosed angle brackets', () => {
     const started = Date.now()
     redactSecrets(`password=a1${'<'.repeat(200_000)}`)
     expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('maskSecret', () => {
+  it('shows no characters of a value without a known token prefix', () => {
+    expect(redactSecrets('password=hunter2abc9')).toBe('password=************')
+    expect(redactSecrets('api_key: Zq81mmPLxk2')).toBe('api_key: ************')
+    expect(redactSecrets('secret = "A9bc8def7"')).not.toMatch(/A9bc|A9b|A9/)
+  })
+
+  it('keeps up to four characters of a fixed token prefix', () => {
+    const github = ['ghp', '_', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('')
+    const stripe = ['sk', '_live_', 'a1B2c3D4e5F6g7H8i9J0'].join('')
+    expect(redactSecrets(`token ${github}`)).toBe('token ghp_************')
+    expect(redactSecrets(`key ${stripe}`)).toBe('key sk_l************')
   })
 })

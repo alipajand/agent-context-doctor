@@ -1,6 +1,12 @@
 import type { ContextIssue } from '../../types.js'
 import { getLineEvidence } from '../evidence.js'
-import { checkSecrets, MAX_VALUES_PER_LINE } from './secrets.js'
+import {
+  checkSecrets,
+  hasPrivateKeyHeader,
+  MAX_VALUES_PER_LINE,
+  maskWholeLine,
+  secretValuesOn,
+} from './secrets.js'
 import {
   asRecord,
   asStrings,
@@ -103,6 +109,209 @@ function credentialFindings(where: string, entries: Record<string, unknown> | nu
       recommendation:
         'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
       needle: value,
+      secret: true,
+    })
+  }
+  return findings
+}
+
+/** A string value in JSON text, as written and as decoded. */
+type StringLiteral = {
+  value: string
+  /** The text between the quotes, escapes as written. */
+  raw: string
+  /** Offsets of the opening and closing quotes. */
+  start: number
+  end: number
+  line: number
+}
+
+type Frame = {
+  object: boolean
+  /** The key this frame is the value of, or '' inside an array. */
+  key: string
+  parent: Frame | undefined
+  /** Position of that key among the parent's keys; -1 inside an array. */
+  indexInParent: number
+  keys: string[]
+  lastIndex: Map<string, number> | undefined
+  pendingIndex: number
+  afterColon: boolean
+  shadowed: boolean
+}
+
+type StringMember = StringLiteral & {
+  key: string
+  /** Keys of the objects that hold the member, from the root; at most the last three. */
+  path: string[]
+  /** How many objects and arrays hold the member, below the root. */
+  depth: number
+  frame: Frame
+  keyIndex: number
+  /** JSON.parse drops it: a later key of its object, or of an object around it, is the same. */
+  shadowed: boolean
+}
+
+function lastIndexOf(frame: Frame): Map<string, number> {
+  if (!frame.lastIndex) {
+    frame.lastIndex = new Map()
+    frame.keys.forEach((key, index) => frame.lastIndex?.set(key, index))
+  }
+  return frame.lastIndex
+}
+
+/**
+ * Every string value in JSON or JSONC `text`, read from the text itself in
+ * one pass: comments are skipped, and object members are kept with their key
+ * even when a later duplicate key, of their own object or of one around it,
+ * hides them from JSON.parse. A string that is not valid JSON is skipped.
+ */
+function scanJsonStrings(text: string): { strings: StringLiteral[]; members: StringMember[] } {
+  const strings: StringLiteral[] = []
+  const members: StringMember[] = []
+  const frames: Frame[] = []
+  const stack: Frame[] = []
+  let line = 1
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    const top = stack[stack.length - 1]
+    if (char === '\n') {
+      line++
+    } else if (char === '/' && text[i + 1] === '/') {
+      while (i + 1 < text.length && text[i + 1] !== '\n') i++
+    } else if (char === '/' && text[i + 1] === '*') {
+      for (i += 2; i < text.length && !(text[i] === '*' && text[i + 1] === '/'); i++) {
+        if (text[i] === '\n') line++
+      }
+      i++
+    } else if (char === '{' || char === '[') {
+      const inObject = top?.object === true && top.afterColon
+      const frame: Frame = {
+        object: char === '{',
+        key: inObject ? (top.keys[top.pendingIndex] ?? '') : '',
+        parent: top,
+        indexInParent: inObject ? top.pendingIndex : -1,
+        keys: [],
+        lastIndex: undefined,
+        pendingIndex: -1,
+        afterColon: false,
+        shadowed: false,
+      }
+      frames.push(frame)
+      stack.push(frame)
+    } else if (char === '}' || char === ']') {
+      stack.pop()
+    } else if (char === ':') {
+      if (top?.object) top.afterColon = true
+    } else if (char === ',') {
+      if (top?.object) {
+        top.afterColon = false
+        top.pendingIndex = -1
+      }
+    } else if (char === '"') {
+      const start = i
+      for (i++; i < text.length && text[i] !== '"' && text[i] !== '\n'; i++) {
+        if (text[i] === '\\') i++
+      }
+      if (text[i] !== '"') {
+        if (text[i] === '\n') line++
+        continue
+      }
+      let value: unknown
+      try {
+        value = JSON.parse(text.slice(start, i + 1))
+      } catch {
+        continue
+      }
+      if (typeof value !== 'string') continue
+      const literal: StringLiteral = { value, raw: text.slice(start + 1, i), start, end: i, line }
+      strings.push(literal)
+      if (top?.object && !top.afterColon) {
+        top.pendingIndex = top.keys.push(value) - 1
+        continue
+      }
+      if (top?.object && top.pendingIndex !== -1) {
+        members.push({
+          ...literal,
+          key: top.keys[top.pendingIndex] ?? '',
+          // Only the innermost keys matter, and copying a deep path for every
+          // member would grow with the square of the nesting.
+          path: stack.slice(Math.max(1, stack.length - 3)).map((frame) => frame.key),
+          depth: stack.length - 1,
+          frame: top,
+          keyIndex: top.pendingIndex,
+          shadowed: false,
+        })
+        top.pendingIndex = -1
+      }
+    }
+  }
+  // Parents are created before their children, so one pass in creation
+  // order settles which objects JSON.parse keeps.
+  for (const frame of frames) {
+    const parent = frame.parent
+    if (!parent) continue
+    frame.shadowed =
+      parent.shadowed ||
+      (parent.object && lastIndexOf(parent).get(frame.key) !== frame.indexInParent)
+  }
+  for (const member of members) {
+    member.shadowed =
+      member.frame.shadowed || lastIndexOf(member.frame).get(member.key) !== member.keyIndex
+  }
+  return { strings, members }
+}
+
+/**
+ * `text` with every string that holds escapes replaced by its decoded value,
+ * line breaks turned into spaces, so the token patterns see `ghp_…` as
+ * the token it is. Lines keep their numbers.
+ */
+function decodedText(text: string, strings: readonly StringLiteral[]): string {
+  let out = ''
+  let pos = 0
+  for (const literal of strings) {
+    if (!literal.raw.includes('\\')) continue
+    out += text.slice(pos, literal.start + 1) + literal.value.replace(/[\r\n\u2028\u2029]/g, ' ')
+    pos = literal.end
+  }
+  return out + text.slice(pos)
+}
+
+// A literal credential under a credential-named key in an `env` or `headers`
+// object, where credentialFindings looks.
+function isConfiguredCredential(member: StringMember): boolean {
+  const holder = member.path[member.path.length - 1]
+  return (
+    (holder === 'env' || holder === 'headers') &&
+    CREDENTIAL_KEY.test(member.key) &&
+    isLiteralCredential(withoutAuthScheme(member.value))
+  )
+}
+
+/**
+ * Credentials that a later duplicate key hides from JSON.parse, reported as
+ * if they were the only value of their key: a reviewer reading the parsed
+ * settings would not see them.
+ */
+function shadowedCredentialFindings(members: StringMember[], settings: boolean): Finding[] {
+  const findings: Finding[] = []
+  for (const member of members) {
+    if (!member.shadowed || !isConfiguredCredential(member)) continue
+    const [top, name] = member.path
+    let where: string | undefined
+    if (member.depth === 3 && (top === 'mcpServers' || top === 'servers')) {
+      where = `MCP server "${name}"`
+    } else if (settings && member.depth === 1 && top === 'env') {
+      where = 'Claude Code settings'
+    }
+    if (where === undefined) continue
+    findings.push({
+      severity: 'high',
+      message: `${where} hardcodes a credential in "${member.key}"`,
+      recommendation:
+        'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
+      needle: member.value,
       secret: true,
     })
   }
@@ -294,12 +503,47 @@ function credentialForms(value: string): string[] {
  * Hardcoded credentials are reported through the secrets patterns, with
  * redacted evidence.
  */
-export function checkAgentConfig(filePath: string, content: string): ContextIssue[] {
+function asConfigSecretIssue(issue: ContextIssue): ContextIssue {
+  return {
+    ...issue,
+    id: issue.id.replace(/^secrets-/, 'agent-config-secret-'),
+    category: 'agent-config',
+    message: `${issue.message.replace(' in an agent instruction file', '')} in agent configuration`,
+    recommendation:
+      'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
+  }
+}
+
+export function checkAgentConfig(filePath: string, file: string): ContextIssue[] {
+  // JSON.parse rejects a byte order mark; dropping it keeps every line number.
+  const content = file.charCodeAt(0) === 0xfeff ? file.slice(1) : file
+  // Read from the text first: the scan tolerates broken input, so escapes are
+  // decoded for the secrets patterns whether or not the file parses.
+  const { strings, members } = scanJsonStrings(content)
+  const lines = content.split('\n')
+  // The secrets patterns run on the text with escapes decoded, so a token
+  // written as `gh\u0070_…` is found; evidence still quotes the line as
+  // written, with every spelling of each credential masked.
+  const decoded = decodedText(content, strings)
+  const decodedLines = decoded === content ? lines : decoded.split('\n')
+
   let parsed: unknown
   try {
     parsed = JSON.parse(stripJsonComments(content))
   } catch {
+    // A file that does not parse is still read by people and some tools, so
+    // credentials in it are reported. Which quotes pair up in broken text is
+    // a guess, so the evidence hides the whole line.
+    const secretIssues = checkSecrets(filePath, decoded).map((issue) =>
+      asConfigSecretIssue({
+        ...issue,
+        ...(issue.line !== undefined
+          ? { evidence: getLineEvidence(maskWholeLine(lines[issue.line - 1] ?? ''), 1) }
+          : {}),
+      }),
+    )
     return [
+      ...secretIssues,
       {
         id: `agent-config-invalid-${filePath}`,
         severity: 'low',
@@ -314,7 +558,8 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
   const root = asRecord(parsed) ?? {}
   const findings: Finding[] = []
 
-  if (filePath.replace(/\\/g, '/').endsWith('.claude/settings.json')) {
+  const settings = filePath.replace(/\\/g, '/').endsWith('.claude/settings.json')
+  if (settings) {
     findings.push(...claudeSettingsFindings(root))
     findings.push(...credentialFindings('Claude Code settings', asRecord(root.env)))
   }
@@ -324,16 +569,35 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
     const server = asRecord(value)
     if (server) findings.push(...mcpServerFindings(name, server))
   }
+  findings.push(...shadowedCredentialFindings(members, settings))
 
-  const lines = content.split('\n')
-  const lineOf = createLineLookup(lines)
+  const lineByValue = new Map<string, number>()
+  for (const literal of strings) {
+    if (!lineByValue.has(literal.value)) lineByValue.set(literal.value, literal.line)
+  }
+  const textLineOf = createLineLookup(lines)
+  const lineOf = (needle: string | undefined): number | undefined =>
+    textLineOf(needle) ?? (needle === undefined ? undefined : lineByValue.get(needle))
 
+  // Values found in the text as well as through JSON.parse, so a value that
+  // a duplicate key hides is masked too, and escaped keys and values are
+  // masked as written.
   const credentials = [
-    ...new Set(
-      findings.flatMap((finding) =>
+    ...new Set([
+      ...findings.flatMap((finding) =>
         finding.secret === true && finding.needle ? credentialForms(finding.needle) : [],
       ),
-    ),
+      ...members
+        .filter(isConfiguredCredential)
+        .flatMap((member) => [...credentialForms(member.value), member.raw]),
+      ...strings
+        .filter(
+          (literal) =>
+            literal.raw.includes('\\') &&
+            (secretValuesOn(literal.value).size > 0 || hasPrivateKeyHeader(literal.value)),
+        )
+        .map((literal) => literal.raw),
+    ]),
   ]
   const masksFor = createMaskLookup(credentials)
   // Built once per line: many findings can quote the same long line.
@@ -348,23 +612,46 @@ export function checkAgentConfig(filePath: string, content: string): ContextIssu
     return evidence
   }
 
-  const secretIssues = checkSecrets(filePath, content).map((issue) => ({
-    ...issue,
-    ...(issue.line !== undefined && credentials.length > 0
-      ? { evidence: evidenceAt(issue.line) }
-      : {}),
-    id: issue.id.replace(/^secrets-/, 'agent-config-secret-'),
-    category: 'agent-config',
-    message: `${issue.message.replace(' in an agent instruction file', '')} in agent configuration`,
-    recommendation:
-      'Reference the credential through an environment variable (for example "${env:API_KEY}") instead of committing it, and rotate the exposed value.',
-  }))
+  const secretIssues = checkSecrets(filePath, decoded).map((issue) =>
+    asConfigSecretIssue({
+      ...issue,
+      ...(issue.line !== undefined &&
+      (credentials.length > 0 || decodedLines[issue.line - 1] !== lines[issue.line - 1])
+        ? { evidence: evidenceAt(issue.line) }
+        : {}),
+    }),
+  )
 
+  // A configured credential is left to the secrets finding on its line only
+  // when that finding counts it, so one added to a line that already holds
+  // another is still reported.
   const secretLines = new Set(secretIssues.map((i) => i.line))
+  const detectedByLine = new Map<number, ReadonlySet<string>>()
+  const countedOnLine = (line: number, needle: string): boolean => {
+    let detected = detectedByLine.get(line)
+    if (!detected) {
+      detected = secretValuesOn(decodedLines[line - 1] ?? '')
+      detectedByLine.set(line, detected)
+    }
+    const text = decodedLines[line - 1] ?? ''
+    return (
+      detected.has(needle) ||
+      detected.has(needle.replace(/^\w+\s+/, '')) ||
+      (hasPrivateKeyHeader(needle) && hasPrivateKeyHeader(text))
+    )
+  }
   const issues: ContextIssue[] = []
   findings.forEach((finding, i) => {
     const line = lineOf(finding.needle)
-    if (finding.secret === true && line !== undefined && secretLines.has(line)) return
+    if (
+      finding.secret === true &&
+      line !== undefined &&
+      secretLines.has(line) &&
+      finding.needle !== undefined &&
+      countedOnLine(line, finding.needle)
+    ) {
+      return
+    }
     issues.push({
       id: `agent-config-${filePath}-${i}`,
       severity: finding.severity,
