@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-19
+
 ### Security
 
 - Finding the scripts a hook runs now takes linear time. The pattern used before backtracked on a long run of path characters: one `.claude/settings.json` whose hook command was `echo` and 160,000 letters took 37 to 52 seconds to audit, and a command at the 1 MiB read cap about half an hour. Since 1.2.1 the same pattern also reads frontmatter hooks and plugin `hooks.json`, so a pull request could stall any CI job that audits it. The new code finds the same paths, in the same order, with the same handling of `"$CLAUDE_PROJECT_DIR"/`, `${CLAUDE_PROJECT_DIR}/` and `./` prefixes; a seeded test compares it with the old pattern on 20,000 random commands.
@@ -207,7 +209,8 @@ These changes come from a regression corpus of 15 pinned public repositories wit
 - Dependabot config for automated dependency updates
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/alipajand/agent-context-doctor/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/alipajand/agent-context-doctor/compare/v1.1.0...v1.1.1
