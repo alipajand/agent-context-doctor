@@ -134,3 +134,5 @@ Four deterministic, local-first tools for repositories that AI coding agents wor
 ## License
 
 [MIT](./LICENSE) © 2026 Ali Pajand
+
+ci-kit validation.
