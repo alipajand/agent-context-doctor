@@ -145,3 +145,106 @@ describe('maskSecret', () => {
     expect(redactSecrets(`key ${stripe}`)).toBe('key sk_l************')
   })
 })
+
+// Assembled at runtime; matches no token format, so only a credential name
+// before it can mark it as a credential.
+const plain = 'abc' + 'ABC123456'
+
+describe('credential assignments (#135)', () => {
+  it.each([
+    `TODO token=${plain}`,
+    `token: ${plain}`,
+    `TOKEN="${plain}"`,
+    `api_key = '${plain}'`,
+    `The deploy secret=${plain} is used by CI.`,
+    `{ "token": "${plain}" }`,
+    `  access_key: ${plain}`,
+    `auth-token: '${plain}'`,
+    `private_key=${plain}`,
+    `export DB_PASSWORD=${plain}`,
+    `GITHUB_TOKEN: "${plain}"`,
+    `--token=${plain}`,
+  ])('reports and masks %s', (line) => {
+    const issues = checkSecrets('AGENTS.md', line)
+    expect(issues).toHaveLength(1)
+    expect(issues[0].message).toBe('Possible credential assignment in an agent instruction file')
+    expect(issues[0].evidence).not.toContain(plain)
+    expect(issues[0].evidence).toContain('************')
+    expect(redactSecrets(line)).toBe(line.replace(plain, '************'))
+  })
+
+  it.each([
+    'Always rotate the token after use.',
+    'Pass the token: it lives in the vault.',
+    'token=$TOKEN',
+    'token=<your token>',
+    'token: <your-token-1234>',
+    'export TOKEN=${TOKEN}',
+    'token: ${{ secrets.TOKEN }}',
+    'token: xxxxxxxxxxxx1',
+    'token: changeme123',
+    'token=your-token-here',
+    'token=your-token-here-2',
+    'token = get_token(scope1)',
+    'max_tokens=4096',
+    'max_tokens: gpt4-default',
+    'tokenizer: bpe-v2-model',
+    'secrets: inherit2025',
+    'token_file=/run/secrets/token1',
+    'secret_name: prod-db-2',
+  ])('does not report or mask %s', (line) => {
+    expect(checkSecrets('AGENTS.md', line)).toEqual([])
+    expect(redactSecrets(line)).toBe(line)
+  })
+
+  it('keeps reporting a token assigned to a newly matched name as that token', () => {
+    for (const line of [
+      `GITHUB_TOKEN=${fake.github}`,
+      `token: ${fake.github}`,
+      `"token": "${fake.stripe}"`,
+      `--token ${fake.npm}`,
+    ]) {
+      const issues = checkSecrets('AGENTS.md', line)
+      expect(issues).toHaveLength(1)
+      expect(issues[0].message).not.toContain('credential')
+      expect(issues[0].message).not.toContain('matches')
+    }
+  })
+})
+
+describe('credential arguments (#127)', () => {
+  it.each([
+    `npx server --api-key ${plain}`,
+    `run --token "${plain}"`,
+    `serve --github-token '${plain}' --verbose`,
+    `"args": ["pkg", "--api-key", "${plain}"]`,
+    `"args": ["pkg", "--client-secret", "${plain}"]`,
+    `"args": ["pkg", "--password=${plain}"]`,
+  ])('reports and masks %s', (line) => {
+    const issues = checkSecrets('AGENTS.md', line)
+    expect(issues).toHaveLength(1)
+    expect(issues[0].severity).toBe('medium')
+    expect(issues[0].evidence).not.toContain(plain)
+    expect(redactSecrets(line)).toBe(line.replace(plain, '************'))
+  })
+
+  it.each([
+    'serve --token-file /run/secrets/token1',
+    '"args": ["--token-file", "/run/secrets/token1"]',
+    'serve --api-key $API_KEY',
+    'serve --api-key ${API_KEY}',
+    '"args": ["pkg", "--api-key", "${env:API_KEY}"]',
+    'echo "$PW" | docker login --password-stdin user1',
+    'serve --api-key YOUR_API_KEY',
+    'serve --token <your-token-1>',
+    'serve --secret ./secrets/key1.txt',
+    'serve --password ~/.config/pass1',
+    'serve --token --verbose2',
+    'Use the `--token` flag with a PAT1 from settings.',
+    'Pass --token and then the value1.',
+    'llm --max-tokens 4096',
+  ])('does not report or mask %s', (line) => {
+    expect(checkSecrets('AGENTS.md', line)).toEqual([])
+    expect(redactSecrets(line)).toBe(line)
+  })
+})

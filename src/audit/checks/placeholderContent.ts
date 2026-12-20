@@ -1,10 +1,9 @@
 import type { ContextIssue } from '../../types.js'
-import { getLineEvidence } from '../evidence.js'
+import { getLineEvidence, maskedLineOf } from '../evidence.js'
 import { afterNegationBefore, isProhibitedAfter } from '../negation.js'
 import { createCodeSpanTest } from '../lineContext.js'
 import { fencedLines } from '../fences.js'
 import { toDisplayText } from '../../text/displayText.js'
-import { redactSecrets } from './secrets.js'
 
 // A placeholder is an upper-case TODO, or "todo:" opening a note. Lower-case
 // "todo" is a word (a todo list, a tool or test named todo, Rust's `todo!()`).
@@ -115,7 +114,7 @@ export function checkPlaceholderContent(filePath: string, content: string): Cont
           file: filePath,
           line: idx + 1,
           evidence: getLineEvidence(content, idx + 1),
-          message: `Placeholder content detected: "${toDisplayText(redactSecrets(line).trim()).slice(0, 80)}"`,
+          message: `Placeholder content detected: "${toDisplayText(maskedLineOf(content, idx + 1).trim()).slice(0, 80)}"`,
           recommendation: 'Replace placeholder content with real, project-specific instructions.',
         })
       }

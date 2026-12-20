@@ -4,6 +4,9 @@ import {
   checkSecrets,
   hasPrivateKeyHeader,
   MAX_VALUES_PER_LINE,
+  createMaskLookup,
+  maskedValuesOn,
+  maskLine,
   maskWholeLine,
   secretValuesOn,
 } from './secrets.js'
@@ -113,6 +116,39 @@ function credentialFindings(where: string, entries: Record<string, unknown> | nu
       secret: true,
     })
   }
+  return findings
+}
+
+// A flag whose value is a credential: `--api-key`, `--github-token`. A name
+// that goes on (`--token-file`, `--password-stdin`) says where the credential
+// is read from instead.
+const CREDENTIAL_FLAG =
+  /^--?(?:[\w-]*[-_])?(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|auth[-_]?token|private[-_]?key)$/i
+
+// A path or another flag after a credential flag is not the credential.
+function isArgumentCredential(value: string): boolean {
+  return !/^[-./~]/.test(value) && isLiteralCredential(value)
+}
+
+function argumentCredentialFindings(where: string, args: unknown): Finding[] {
+  if (!Array.isArray(args)) return []
+  const findings: Finding[] = []
+  args.forEach((arg, i) => {
+    if (typeof arg !== 'string') return
+    const equals = arg.indexOf('=')
+    const flag = equals === -1 ? arg : arg.slice(0, equals)
+    if (flag.length > 64 || !CREDENTIAL_FLAG.test(flag)) return
+    const value: unknown = equals === -1 ? args[i + 1] : arg.slice(equals + 1)
+    if (typeof value !== 'string' || !isArgumentCredential(value)) return
+    findings.push({
+      severity: 'high',
+      message: `${where} hardcodes a credential in "${flag}"`,
+      recommendation:
+        'Pass the credential through an environment variable (for example "${env:API_KEY}") instead of a command-line argument, and rotate the exposed value.',
+      needle: value,
+      secret: true,
+    })
+  })
   return findings
 }
 
@@ -323,6 +359,7 @@ function mcpServerFindings(name: string, server: Record<string, unknown>): Findi
   const findings: Finding[] = [
     ...credentialFindings(`MCP server "${name}"`, asRecord(server.env)),
     ...credentialFindings(`MCP server "${name}"`, asRecord(server.headers)),
+    ...argumentCredentialFindings(`MCP server "${name}"`, server.args),
   ]
   const command =
     typeof server.command === 'string' ? (server.command.split(/[\\/]/).pop() ?? '') : ''
@@ -452,43 +489,6 @@ function createLineLookup(lines: string[]): (needle: string | undefined) => numb
   }
 }
 
-// Every credential value is at least this long (see isLiteralCredential), so
-// its first characters can key a lookup of the values a line may contain.
-const MASK_KEY_LENGTH = 8
-
-/**
- * The credential values to mask on each line. Every line that contains a
- * configured credential masks it, not only the line it is configured on: the
- * same token can also sit in a URL or an argument elsewhere in the file.
- */
-function createMaskLookup(values: string[]): (line: string) => string[] {
-  if (values.length <= MAX_VALUES_PER_LINE) return () => values
-  const byKey = new Map<string, string[]>()
-  for (const value of values) {
-    const key = value.slice(0, MASK_KEY_LENGTH)
-    const group = byKey.get(key)
-    if (group) group.push(value)
-    else byKey.set(key, [value])
-  }
-  return (line) => {
-    const found = new Set<string>()
-    // Bounded so that many values sharing a prefix cannot make a line
-    // quadratic; past the budget the line is treated as holding them all,
-    // which masks it entirely.
-    let budget = line.length * 4 + 4096
-    for (let i = 0; i + MASK_KEY_LENGTH <= line.length; i++) {
-      const candidates = byKey.get(line.slice(i, i + MASK_KEY_LENGTH))
-      if (!candidates) continue
-      for (const value of candidates) {
-        budget -= value.length
-        if (budget < 0 || found.size > MAX_VALUES_PER_LINE) return values
-        if (line.startsWith(value, i)) found.add(value)
-      }
-    }
-    return [...found]
-  }
-}
-
 // A credential can appear with or without its auth scheme, and JSON-escaped
 // on the line, so every spelling is masked.
 function credentialForms(value: string): string[] {
@@ -516,6 +516,17 @@ function asConfigSecretIssue(issue: ContextIssue): ContextIssue {
 }
 
 export function checkAgentConfig(filePath: string, file: string): ContextIssue[] {
+  return auditAgentConfig(filePath, file).issues
+}
+
+/**
+ * The findings of `checkAgentConfig`, and every credential the file holds,
+ * as found and as written, so the caller can mask them in other files too.
+ */
+export function auditAgentConfig(
+  filePath: string,
+  file: string,
+): { issues: ContextIssue[]; credentials: string[] } {
   // JSON.parse rejects a byte order mark; dropping it keeps every line number.
   const content = file.charCodeAt(0) === 0xfeff ? file.slice(1) : file
   // Read from the text first: the scan tolerates broken input, so escapes are
@@ -543,7 +554,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
           : {}),
       }),
     )
-    return [
+    const issues: ContextIssue[] = [
       ...secretIssues,
       {
         id: `agent-config-invalid-${filePath}`,
@@ -554,6 +565,10 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
         recommendation: 'Fix the syntax so the agent and reviewers read the settings you intend.',
       },
     ]
+    return {
+      issues,
+      credentials: decodedLines.flatMap((line) => [...maskedValuesOn(line)]),
+    }
   }
 
   const root = asRecord(parsed) ?? {}
@@ -588,8 +603,10 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
 
   // Values found in the text as well as through JSON.parse, so a value that
   // a duplicate key hides is masked too, and escaped keys and values are
-  // masked as written.
-  const credentials = [
+  // masked as written. Values the patterns find on the decoded text are
+  // masked on the text as written too, since escapes in a key or value hide
+  // them from the patterns there.
+  const found = [
     ...new Set([
       ...findings.flatMap((finding) =>
         finding.secret === true && finding.needle ? credentialForms(finding.needle) : [],
@@ -597,16 +614,45 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
       ...members
         .filter(isConfiguredCredential)
         .flatMap((member) => [...credentialForms(member.value), member.raw]),
+      ...decodedLines.flatMap((line) => [...maskedValuesOn(line)]),
+    ]),
+  ]
+  const holdsFound = createMaskLookup(found)
+  const holds = (text: string): boolean => {
+    const candidates = holdsFound(text)
+    if (candidates !== found) return candidates.length > 0
+    // The whole list: either it is short, or the text exhausted the lookup's
+    // budget and is treated as holding every value.
+    return found.length > MAX_VALUES_PER_LINE || found.some((v) => text.includes(v))
+  }
+  // A string written with escapes is masked whole, as written, when its
+  // decoded value holds a credential.
+  const credentials = [
+    ...new Set([
+      ...found,
       ...strings
         .filter(
           (literal) =>
             literal.raw.includes('\\') &&
-            (secretValuesOn(literal.value).size > 0 || hasPrivateKeyHeader(literal.value)),
+            (holds(literal.value) ||
+              secretValuesOn(literal.value).size > 0 ||
+              hasPrivateKeyHeader(literal.value)),
         )
         .map((literal) => literal.raw),
     ]),
   ]
   const masksFor = createMaskLookup(credentials)
+  // Credentials this check reports itself, under their key or flag, so the
+  // secrets patterns do not report them again as a bare assignment. A
+  // credential under a credential-named key that no finding here covers,
+  // such as a top-level `env`, is left to the patterns.
+  const reportedHere = new Set(
+    findings.flatMap((finding) =>
+      finding.secret === true && finding.needle
+        ? [finding.needle, withoutAuthScheme(finding.needle)]
+        : [],
+    ),
+  )
   // Built once per line: many findings can quote the same long line.
   const evidenceByLine = new Map<number, string>()
   const evidenceAt = (line: number): string => {
@@ -619,7 +665,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
     return evidence
   }
 
-  const secretIssues = checkSecrets(filePath, decoded).map((issue) =>
+  const secretIssues = checkSecrets(filePath, decoded, reportedHere).map((issue) =>
     asConfigSecretIssue({
       ...issue,
       ...(issue.line !== undefined &&
@@ -637,7 +683,7 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
   const countedOnLine = (line: number, needle: string): boolean => {
     let detected = detectedByLine.get(line)
     if (!detected) {
-      detected = secretValuesOn(decodedLines[line - 1] ?? '')
+      detected = secretValuesOn(decodedLines[line - 1] ?? '', reportedHere)
       detectedByLine.set(line, detected)
     }
     const text = decodedLines[line - 1] ?? ''
@@ -665,12 +711,17 @@ export function checkAgentConfig(filePath: string, file: string): ContextIssue[]
       category: 'agent-config',
       file: filePath,
       ...(line ? { line, evidence: evidenceAt(line) } : {}),
-      message: finding.message,
+      // A message can quote an argument, such as the package it runs, that
+      // is a credential passed in an unusual position.
+      message:
+        credentials.length === 0
+          ? finding.message
+          : maskLine(finding.message, masksFor(finding.message)),
       recommendation: finding.recommendation,
     })
   })
 
-  return [...issues, ...secretIssues]
+  return { issues: [...issues, ...secretIssues], credentials }
 }
 
 /**
