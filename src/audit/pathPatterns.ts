@@ -1,4 +1,4 @@
-import { matchSegments, tokenize, type Budget, type Segment } from './gitignore.js'
+import { maskLiterals, matchSegments, tokenize, type Budget, type Segment } from './gitignore.js'
 
 // `rules.allowedMissingPaths` comes from the audited repository's `.acdrc`,
 // and the paths it is matched against from its instruction files, so both are
@@ -12,23 +12,23 @@ const MAX_MATCH_STEPS = 10_000_000
 
 /**
  * The patterns that `{a,b}` groups stand for, nested ones included. A group
- * without a comma, or without a closing brace, is literal text. The caller
- * bounds nesting and combinations with `unsafeIgnorePatternReason`.
+ * without a comma, or without a closing brace, is literal text, and so are
+ * braces and commas in a bracket class (`{[a,b],c}` is `[a,b]` and `c`). The
+ * caller bounds nesting and combinations with `unsafeAllowedPathsReason`.
  */
-export function* expandBraces(pattern: string, from = 0): Generator<string> {
+export function* expandBraces(
+  pattern: string,
+  masked = maskLiterals(pattern),
+  from = 0,
+): Generator<string> {
   for (let start = from; start < pattern.length; start++) {
-    if (pattern[start] === '\\') {
-      start++
-      continue
-    }
-    if (pattern[start] !== '{') continue
+    if (masked[start] !== '{') continue
     const cuts = [start]
     let depth = 0
     let end = -1
     for (let i = start; i < pattern.length; i++) {
-      const ch = pattern[i]
-      if (ch === '\\') i++
-      else if (ch === '{') depth++
+      const ch = masked[i]
+      if (ch === '{') depth++
       else if (ch === ',' && depth === 1) cuts.push(i)
       else if (ch === '}' && --depth === 0) {
         end = i
@@ -37,10 +37,10 @@ export function* expandBraces(pattern: string, from = 0): Generator<string> {
     }
     if (end < 0 || cuts.length === 1) continue
     cuts.push(end)
-    const head = pattern.slice(0, start)
-    const tail = pattern.slice(end + 1)
     for (let k = 1; k < cuts.length; k++) {
-      yield* expandBraces(head + pattern.slice(cuts[k - 1] + 1, cuts[k]) + tail, start)
+      const pick = (text: string): string =>
+        text.slice(0, start) + text.slice(cuts[k - 1] + 1, cuts[k]) + text.slice(end + 1)
+      yield* expandBraces(pick(pattern), pick(masked), start)
     }
     return
   }

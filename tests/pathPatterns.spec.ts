@@ -22,6 +22,14 @@ describe('createPathMatcher', () => {
     ['{out,tmp/{a,b}}/**', 'tmp/c/x.md', false],
     ['\\{a,b}.md', 'a.md', false],
     ['\\{a,b}.md', '{a,b}.md', true],
+    ['docs/{[a,b],c}.md', 'docs/a.md', true],
+    ['docs/{[a,b],c}.md', 'docs/c.md', true],
+    ['docs/{[a,b],c}.md', 'docs/d.md', false],
+    ['docs/{[!a,],c}.md', 'docs/b.md', true],
+    ['docs/{[!a,],c}.md', 'docs/a.md', false],
+    ['{[]},],x}.md', '}.md', true],
+    ['{[a,b}.md', '[a.md', true],
+    ['{[a,b}.md', 'b.md', true],
     ['', 'a', false],
     ['**', '', false],
   ])('%s against %s: %s', (pattern, target, expected) => {
@@ -60,6 +68,8 @@ describe('createPathMatcher', () => {
     ['many empty patterns', Array.from({ length: 340_000 }, () => '')],
     ['many patterns without a name', Array.from({ length: 340_000 }, () => '/')],
     ['many wildcards', Array.from({ length: 1_000 }, () => '**/*a*a*b')],
+    ['many open brackets', Array.from({ length: 200 }, () => '['.repeat(256))],
+    ['many bracket classes', Array.from({ length: 200 }, () => '{[},],a}'.repeat(9))],
     ['a long literal', ['x'.repeat(1_000_000)]],
     ['a long literal after groups', ['{a,b}'.repeat(9) + 'x'.repeat(1_000_000)]],
   ])('stays fast on %s against many paths', (_name, patterns) => {
@@ -75,5 +85,13 @@ describe('expandBraces', () => {
     expect([...expandBraces('a{b,c{d,e}}f')]).toEqual(['abf', 'acdf', 'acef'])
     expect([...expandBraces('{a}{1..3}{b')]).toEqual(['{a}{1..3}{b'])
     expect([...expandBraces('{a{b,c}')]).toEqual(['{ab', '{ac'])
+  })
+
+  it('reads braces and commas in a bracket class as its members', () => {
+    expect([...expandBraces('{[a,b],c}')]).toEqual(['[a,b]', 'c'])
+    expect([...expandBraces('{[!}],[]},],\\[a}')]).toEqual(['[!}]', '[]},]', '\\[a'])
+    expect([...expandBraces('[{a,b}]')]).toEqual(['[{a,b}]'])
+    expect([...expandBraces('{[a,b}')]).toEqual(['[a', 'b'])
+    expect([...expandBraces('{[a/b],c}')]).toEqual(['[a/b]', 'c'])
   })
 })

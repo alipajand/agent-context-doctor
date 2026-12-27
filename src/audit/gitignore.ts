@@ -62,6 +62,34 @@ function parseClass(glob: string, start: number): { token: Token; end: number } 
   return { token: { kind: 'class', negated, ranges }, end: i + 1 }
 }
 
+/**
+ * `glob` with escaped characters and bracket classes replaced by `x`s of the
+ * same length, so a brace or comma left in it is one the pattern is built
+ * from. A class ends within its path segment, and a `[` without a `]` is
+ * literal, as `tokenize` reads them.
+ */
+export function maskLiterals(glob: string): string {
+  const maskSegment = (segment: string): string => {
+    let masked = ''
+    // Once one `[` has no `]`, no later one in the segment has.
+    let closes = true
+    let i = 0
+    while (i < segment.length) {
+      let end = i + 1
+      if (segment[i] === '\\' && end < segment.length) end++
+      else if (segment[i] === '[' && closes) {
+        const cls = parseClass(segment, i)
+        if (cls) end = cls.end
+        else closes = false
+      }
+      masked += end > i + 1 ? 'x'.repeat(end - i) : segment[i]
+      i = end
+    }
+    return masked
+  }
+  return glob.split('/').map(maskSegment).join('/')
+}
+
 export function tokenize(glob: string): Token[] {
   const tokens: Token[] = []
   let i = 0

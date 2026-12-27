@@ -1,3 +1,5 @@
+import { maskLiterals } from '../audit/gitignore.js'
+
 // `rules.ignoreFiles` comes from the audited repository's `.acdrc`, so it is
 // untrusted. Brace patterns are expanded before matching, and both their
 // nesting depth and the number of combinations of sibling groups (`{a,b}`
@@ -104,7 +106,8 @@ export const MAX_ALLOWED_PATH_LENGTH = 256
  * Why a list of `allowedMissingPaths` patterns is rejected, with the index of
  * the first bad one, or `undefined`. Unlike `ignoreFiles`, which a glob
  * library reads once, these are matched against every missing reference, so
- * their number and length are bounded too.
+ * their number and length are bounded too, and braces are counted as
+ * `expandBraces` reads them: a `}` in a bracket class does not close a group.
  */
 export function unsafeAllowedPathsReason(
   patterns: readonly string[],
@@ -118,7 +121,7 @@ export function unsafeAllowedPathsReason(
         ? 'is empty'
         : pattern.length > MAX_ALLOWED_PATH_LENGTH
           ? `is longer than ${MAX_ALLOWED_PATH_LENGTH} characters`
-          : unsafeIgnorePatternReason(pattern)
+          : unsafeIgnorePatternReason(maskLiterals(pattern))
     if (reason) return { index, reason }
   }
   return undefined

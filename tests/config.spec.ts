@@ -105,7 +105,11 @@ describe('loadConfig', () => {
     await fs.writeFile(file, JSON.stringify({ rules: { allowedMissingPaths: ['.squad/log/**'] } }))
     expect((await loadConfig(tmpDir))?.rules?.allowedMissingPaths).toEqual(['.squad/log/**'])
 
-    for (const pattern of ['{a,'.repeat(20) + 'a' + '}'.repeat(20), '{a,b}'.repeat(11)]) {
+    for (const pattern of [
+      '{a,'.repeat(20) + 'a' + '}'.repeat(20),
+      '{a,b}'.repeat(11),
+      '{[}],a,b}'.repeat(11),
+    ]) {
       await fs.writeFile(file, JSON.stringify({ rules: { allowedMissingPaths: [pattern] } }))
       await expect(loadConfig(tmpDir)).rejects.toThrow(/allowedMissingPaths\.0: pattern/)
       await expect(auditRepo(tmpDir, { allowedMissingPaths: [pattern] })).rejects.toThrow(
