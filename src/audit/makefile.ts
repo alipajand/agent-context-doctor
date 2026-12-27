@@ -67,7 +67,8 @@ const RUN_DIRECTORY = '\u0003'
 const EITHER = '\u0004'
 const OR = '\u0005'
 const END_EITHER = '\u0006'
-const CHOICE = /\u0004([^\u0004-\u0006]*)\u0005([^\u0004-\u0006]*)\u0006/g
+const CHOICE_MARKS = /[\u0004-\u0006]/g
+const CHOICE_LINE = /^(?:ifdef \u0001|else|endif)$/
 const STAND_INS = /[\u0001-\u0006]/g
 const HAS_STAND_IN = /[\u0001-\u0006]/
 // A `$` is left for make's secondary expansion, and what a line break in a
@@ -85,6 +86,7 @@ const DEFINED_NAME = /^[ \t]*(?:override[ \t]+)?define[ \t]+([^\s:#=!?+$(){}]+)[
 const DEFINE_LINE = /^[ \t]*(?:override[ \t]+)?define(?=[ \t])/
 const ENDEF_LINE = /^[ \t]*endef(?=[ \t#]|$)/
 const SPECIAL_TARGET = /^\.[A-Z_]+$/
+const MODIFIERS = /^[ \t]*((?:(?:override|export|private)[ \t]+)*)/
 const VARIABLE_NAME = /^[^\s:#=,$(){}]+$/
 const EVAL = /\$[({]eval[ \t]/
 const FUNCTION = /^([a-z-]+)[ \t]+/
@@ -158,6 +160,8 @@ type State = {
   /** Names given a target-specific variable, and whether a line holds them as they are. */
   variableTargets: Map<string, boolean>
   phony: Set<string>
+  /** Loop variables and arguments of a call, which hide variables of the same name. */
+  scope: Map<string, Variable>
   /** Whether something that may define any target could not be read. */
   unread: boolean
   /** Whether an `$(eval …)` reads text acd cannot tell, so maybe that of any `define`. */
@@ -300,20 +304,29 @@ function charged(state: State, purpose: Purpose, text: string | null): string {
   return text !== null && charge(state, purpose, text.length) ? text : UNKNOWN
 }
 
+function lookup(state: State, name: string): Variable | undefined {
+  return state.scope.get(name) ?? state.variables.get(name)
+}
+
+/** The lines of the `define` that `name` stands for here. */
+function bodyOf(state: State, name: string): string[] | undefined {
+  return state.scope.has(name) ? undefined : state.defines.get(name)
+}
+
 /** The value of a variable whose text is expanded at `depth`. */
 function* expandVariable(state: State, name: string, purpose: Purpose, depth: number): Expansion {
   if (!VARIABLE_NAME.test(name) || HAS_STAND_IN.test(name)) return UNKNOWN
-  const variable = state.variables.get(name)
+  const variable = lookup(state, name)
   if (variable === undefined) {
     if (name === 'CURDIR') return RUN_DIRECTORY
     // An argument that a call does not give is empty.
     return /^\d+$/.test(name) && !state.assuming ? '' : UNKNOWN
   }
-  const body = state.defines.get(name)
+  const body = bodyOf(state, name)
   if (body !== undefined && purpose === 'code') state.unevaluated.delete(body)
   if (variable.text === UNKNOWN && body !== undefined && evaluates(purpose)) {
     const text = yield* ifTaken(state, expansion(state, body.join('\n'), purpose, depth))
-    return purpose === 'line' ? text : either(purpose, text, '')
+    return purpose === 'line' ? text : either(state, purpose, [text, ''])
   }
   if (variable.simple) return charged(state, purpose, variable.text)
   return yield* expansion(state, variable.text, purpose, depth)
@@ -357,18 +370,20 @@ function* expandFunction(
     }
     case 'value': {
       const variable = yield* expansion(state, text, forArgument(purpose), inner)
-      const body = state.defines.get(variable)
+      const body = bodyOf(state, variable)
       if (body !== undefined && purpose === 'code') state.unevaluated.delete(body)
-      const value = state.variables.get(variable)?.text ?? UNKNOWN
+      const value = lookup(state, variable)?.text ?? UNKNOWN
       if (value !== UNKNOWN || body === undefined) return charged(state, purpose, value)
-      return either(purpose, charged(state, purpose, body.join('\n')), '')
+      return either(state, purpose, [charged(state, purpose, body.join('\n')), ''])
     }
   }
   const known = textFunction(name)
   if (known === undefined && !evaluates(purpose)) return UNKNOWN
   const values: string[] = []
+  // `$(strip $(TPL))` gives lines to read, which may hold a choice.
+  const argumentPurpose = known?.takesUnknown && isText(purpose) ? purpose : forArgument(purpose)
   for (const argument of splitArguments(text, open, known?.arguments ?? Infinity)) {
-    values.push(yield* expansion(state, argument, forArgument(purpose), inner))
+    values.push(yield* expansion(state, argument, argumentPurpose, inner))
   }
   return known === undefined ? UNKNOWN : applyFunction(state, known, values, purpose)
 }
@@ -379,9 +394,13 @@ function applyFunction(
   values: readonly string[],
   purpose: Purpose,
 ): string {
-  const unreadable = known.takesLines ? HAS_STAND_IN : UNREADABLE_LIST
-  if (values.length < known.arguments || values.some((v) => unreadable.test(v))) return UNKNOWN
-  return charged(state, purpose, known.apply(values, state.work))
+  if (values.length < known.arguments) return UNKNOWN
+  if (!known.takesUnknown && values.some((v) => HAS_STAND_IN.test(v))) return UNKNOWN
+  if (!known.takesLines && values.some((v) => v.includes('\n'))) return UNKNOWN
+  // Lines to read may be longer than a value; they count against their own limit.
+  const isLines = known.takesUnknown && isText(purpose)
+  const work = isLines ? { ...state.work, length: Infinity } : state.work
+  return charged(state, purpose, known.apply(values, work))
 }
 
 /** `$(call name,…)`: the text of a variable with `$(0)`, `$(1)` and so on set. */
@@ -404,7 +423,7 @@ function* expandCall(
     if (evaluates(purpose)) setUnresolved(state)
     return UNKNOWN
   }
-  if ((state.variables.get(name)?.text ?? UNKNOWN) === UNKNOWN && !state.defines.has(name)) {
+  if ((lookup(state, name)?.text ?? UNKNOWN) === UNKNOWN && !bodyOf(state, name)) {
     if (purpose === 'line' && depth === 0) setUnresolved(state)
     return UNKNOWN
   }
@@ -425,14 +444,16 @@ function* expandCall(
   return out
 }
 
-/** Gives a name a value until the result is called; what evaluated text set it to since stays. */
+/**
+ * Gives a name a value until the result is called. Text evaluated meanwhile
+ * sees that value, but what it assigns to the name is seen only afterwards.
+ */
 function bind(state: State, name: string, variable: Variable): () => void {
-  const outer = state.variables.get(name)
-  state.variables.set(name, variable)
+  const outer = state.scope.get(name)
+  state.scope.set(name, variable)
   return () => {
-    if (state.variables.get(name) !== variable) return
-    if (outer === undefined) state.variables.delete(name)
-    else state.variables.set(name, outer)
+    if (outer === undefined) state.scope.delete(name)
+    else state.scope.set(name, outer)
   }
 }
 
@@ -455,7 +476,7 @@ function* expandForeach(
     const restore = bind(state, name, { text: isWord ? word : UNKNOWN, simple: true })
     const run = expansion(state, text, purpose === 'include' ? 'value' : purpose, depth)
     out += separator
-    out += isWord ? yield* run : either(purpose, yield* ifTaken(state, run), '')
+    out += isWord ? yield* run : either(state, purpose, [yield* ifTaken(state, run), ''])
     separator = ' '
     restore()
     if (evaluates(purpose) ? state.evaluable < 0 : out.length > MAX_VALUE_LENGTH) return UNKNOWN
@@ -481,7 +502,8 @@ function* expandIf(
   if (holds !== null) return yield* expansion(state, holds ? yes : no, purpose, depth)
   if (!evaluates(purpose)) return UNKNOWN
   const first = yield* ifTaken(state, expansion(state, yes, purpose, depth))
-  return either(purpose, first, yield* ifTaken(state, expansion(state, no, purpose, depth)))
+  const second = yield* ifTaken(state, expansion(state, no, purpose, depth))
+  return either(state, purpose, [first, second])
 }
 
 /** The first argument that is not empty. */
@@ -499,7 +521,7 @@ function* expandOr(
     if (holds !== false) possible.push(value)
     if (holds) break
   }
-  return possible.reduceRight((rest, value) => either(purpose, value, rest), possible.pop() ?? '')
+  return either(state, purpose, possible)
 }
 
 /** The last argument, when none is empty. */
@@ -518,7 +540,7 @@ function* expandAnd(
     if (holds === false) return ''
     if (holds === null && i < options.length - 1) isSure = false
   }
-  return isSure ? value : either(purpose, value, '')
+  return isSure ? value : either(state, purpose, [value, ''])
 }
 
 /** Expands text that make may not expand, so what it sets is not known afterwards. */
@@ -529,28 +551,48 @@ function* ifTaken(state: State, run: Expansion): Expansion {
   return out
 }
 
-/** The result of an expansion that is one of two texts. */
-function either(purpose: Purpose, first: string, second: string): string {
-  if (first === second) return first
-  if (first.trim() === '' && second.trim() === '') return ''
-  return purpose === 'code' ? EITHER + first + OR + second + END_EITHER : UNKNOWN
+/** The result of an expansion that is one of several texts. */
+function either(state: State, purpose: Purpose, texts: readonly string[]): string {
+  const [first = '', ...others] = new Set(texts)
+  if (others.length === 0) return first
+  if (first.trim() === '' && others.every((text) => text.trim() === '')) return ''
+  if (!isText(purpose)) return UNKNOWN
+  const last = others.pop() ?? ''
+  const before = [first, ...others].map((text) => EITHER + text + OR).join('')
+  return charged(state, purpose, before + last + END_EITHER.repeat(others.length + 1))
 }
 
 /**
  * The lines of evaluated text. A choice that takes up lines of its own is a
  * conditional whose branch is not known; one inside a line is not known.
  */
-function codeLines(text: string): string[] {
-  let code = text
-  for (let before = ''; code !== before && code.includes(EITHER);) {
-    const whole = (before = code)
-    code = whole.replace(CHOICE, (choice: string, first: string, second: string, at: number) =>
-      fillsLine(whole, at, at + choice.length)
-        ? `\nifdef ${UNKNOWN}\n${first}\nelse\n${second}\nendif\n`
-        : UNKNOWN,
-    )
+function codeLines(state: State, text: string): string[] {
+  if (!text.includes(EITHER)) return text.split('\n')
+  const ends = new Map<number, number>()
+  const open: number[] = []
+  for (const { 0: mark, index } of text.matchAll(CHOICE_MARKS)) {
+    if (mark === EITHER) open.push(index)
+    else if (mark === END_EITHER) ends.set(open.pop() ?? -1, index + 1)
   }
-  return code.split('\n')
+  const code: string[] = []
+  let from = 0
+  for (const { 0: mark, index } of text.matchAll(CHOICE_MARKS)) {
+    if (index < from) continue
+    code.push(text.slice(from, index))
+    from = index + 1
+    if (mark === OR) code.push('\nelse\n')
+    else if (mark === END_EITHER) code.push('\nendif\n')
+    else {
+      const end = ends.get(index) ?? text.length
+      if (fillsLine(text, index, end)) code.push(`\nifdef ${UNKNOWN}\n`)
+      else {
+        code.push(UNKNOWN)
+        from = end
+      }
+    }
+  }
+  code.push(text.slice(from))
+  return charged(state, 'code', code.join('')).split('\n')
 }
 
 /** Whether only blanks and other choices share the lines from `start` to `end`. */
@@ -590,6 +632,42 @@ export function makeTargetName(name: string): string {
   return from === name.length ? name : name.slice(from)
 }
 
+/** An assignment to a name with references (`$(PKG)_BIN := app`), matched as by `ASSIGNMENT`. */
+function computedAssignment(line: string): [string, string, string, string] | null {
+  if (!line.includes('$')) return null
+  const [before, modifiers] = MODIFIERS.exec(line) ?? ['', '']
+  const rest = line.slice(before.length)
+  const end = endOfNames(rest)
+  let from = end
+  let operator = '='
+  if (rest[end] === ':') operator = /^:{1,3}=/.exec(rest.slice(end, end + 4))?.[0] ?? ''
+  else if (rest[end] !== '=') return null
+  else if (end > 0 && '?+!'.includes(rest[end - 1])) operator = `${rest[--from]}=`
+  const written = rest.slice(0, from).trimEnd()
+  if (operator === '' || !written.includes('$')) return null
+  if (/[ \t]/.test(withoutReferences(written))) return null
+  return [before + rest.slice(0, from + operator.length), modifiers, written, operator]
+}
+
+/**
+ * Forgets the values of the variables that `name`, which is known in part, may
+ * be. One of which nothing is known at the start or end may be any variable;
+ * those keep their values.
+ */
+function forgetVariables(state: State, name: string): void {
+  const parts = name.split(STAND_INS)
+  const [start] = parts
+  const end = parts.at(-1) ?? ''
+  if (start === '' && end === '') return
+  if (!charge(state, 'value', state.variables.size)) return
+  for (const variable of state.variables.keys()) {
+    if (variable.length < start.length + end.length || state.overridden.has(variable)) continue
+    if (variable.startsWith(start) && variable.endsWith(end)) {
+      state.variables.set(variable, UNKNOWN_VALUE)
+    }
+  }
+}
+
 function assign(
   state: State,
   name: string,
@@ -597,7 +675,7 @@ function assign(
   text: string,
   override = false,
 ): void {
-  if (HAS_STAND_IN.test(name)) return
+  if (!VARIABLE_NAME.test(name)) return
   if (name === '.RECIPEPREFIX') {
     // `.RECIPEPREFIX +=` is an idiom for a space.
     const prefix = expand(state, text)[0] ?? (operator === '+=' ? ' ' : '\t')
@@ -605,7 +683,7 @@ function assign(
     return
   }
   if (state.overridden.has(name) && !override) return
-  const before = state.variables.get(name)
+  const before = lookup(state, name)
   // `override V ?= b` does nothing when V is set. When it is not known whether
   // it is, V stays unknown whatever a later line assigns.
   if (override && (operator !== '?=' || before === undefined || before.text === UNKNOWN)) {
@@ -615,7 +693,7 @@ function assign(
   state.conditionals.at(-1)?.names.add(name)
   state.defines.delete(name)
   if (EVAL.test(text)) state.variablesEvaluate = true
-  const known = state.variables.get(name)
+  const known = lookup(state, name)
   const recursive = { text: text.length > MAX_VALUE_LENGTH ? UNKNOWN : text, simple: false }
   if (operator === '!=') {
     state.variables.set(name, UNKNOWN_VALUE)
@@ -892,6 +970,7 @@ export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefi
     evaluable: MAX_EXPANDED_LENGTH,
     evalDepth: 0,
     active: new Set(),
+    scope: new Map(),
     callArguments: 0,
     includeDepth: 0,
     variablesEvaluate: false,
@@ -953,14 +1032,20 @@ function* readLines(state: State, lines: readonly string[]): Reading {
     }
     if (/^[ \t]*(?:#|$)/.test(line)) continue
 
-    const assignment = ASSIGNMENT.exec(line)
+    const assignment = ASSIGNMENT.exec(line) ?? computedAssignment(line)
     if (assignment) {
       closeRule(state)
-      const [matched, modifiers, name, operator] = assignment
+      const [matched, modifiers, written, operator] = assignment
       const value = withoutComment(line.slice(matched.length)).replace(/^[ \t]+/, '')
+      if (written.includes('$')) yield* readEvaluated(state, written)
+      const name = expand(state, written)
+      if (HAS_STAND_IN.test(name)) {
+        yield* readEvaluated(state, value)
+        if (operator !== '?=') forgetVariables(state, name)
+        continue
+      }
       // `=` and `?=` keep the text; the others expand it here.
-      const expands =
-        operator === '+=' ? state.variables.get(name)?.simple : !/^\??=$/.test(operator)
+      const expands = operator === '+=' ? lookup(state, name)?.simple : !/^\??=$/.test(operator)
       if (expands) yield* readEvaluated(state, value)
       assign(state, name, operator, value.replace(/\\#/g, '#'), modifiers.includes('override'))
       continue
@@ -999,6 +1084,18 @@ function* ruleOn(state: State, line: string): Generator<MakeInclude, string | nu
     return line
   }
   const text = yield* expansion(state, end === -1 ? line : line.slice(0, end), 'line', 0)
+  if (text.includes(EITHER)) {
+    state.unread = true
+    // Make looks for directives and assignments before it expands a line.
+    const lines = codeLines(state, text).filter(
+      (part) => CHOICE_LINE.test(part) || (endOfNames(part) !== -1 && !ASSIGNMENT.test(part)),
+    )
+    yield* readLines(
+      state,
+      lines.map((part) => part.replace(/\$/g, '$$$$')),
+    )
+    return null
+  }
   const first = text.split('\n').find((part) => part.trim() !== '')
   return first === undefined ? null : first.replace(/\$/g, '$$$$')
 }
@@ -1092,7 +1189,7 @@ function* readCode(state: State, text: string): Reading {
   }
   state.evalDepth++
   state.active.add(key)
-  yield* readLines(state, codeLines(text))
+  yield* readLines(state, codeLines(state, text))
   closeRule(state)
   state.active.delete(key)
   state.evalDepth--

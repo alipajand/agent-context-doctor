@@ -1938,6 +1938,30 @@ describe('make targets that GNU make runs (#131)', () => {
       },
     ],
     [
+      'an or of many unknown options for each word of a list',
+      () => {
+        const words = Array.from({ length: 200 }, (_, i) => `w${i}`).join(' ')
+        return `$(eval $(foreach i,${words},$(or ${many('$(N),', 2_000)}a$(i): ;)))\n`
+      },
+    ],
+    ['an or of many unknown options', () => `$(eval $(or ${many('$(N),', 200_000)}a: ;))\n`],
+    [
+      'an or of many options that differ',
+      () => {
+        const options = Array.from({ length: 40_000 }, (_, i) => `$(if $(N),b${i}: ;),`)
+        return `$(eval $(or ${options.join('')}a: ;))\n`
+      },
+    ],
+    ['an and of many unknown options', () => `$(eval $(and ${many('$(N),', 200_000)}a: ;))\n`],
+    [
+      'choices in an or in a strip',
+      () => `$(eval $(strip $(or ${many('$(and $(N),$(or $(N),b: ;)),', 30_000)}a: ;)))\n`,
+    ],
+    [
+      'assignments to many names that are known in part',
+      () => Array.from({ length: 50_000 }, (_, i) => `a${i}_B := x\n$(N)_B := y\n`).join(''),
+    ],
+    [
       'calls with many arguments',
       () => `T = $(call U,x)\n${many(`$(call T${many(',', 90)})\n`, 10_000)}`,
     ],
@@ -2164,6 +2188,77 @@ describe('make targets that GNU make runs (#131)', () => {
     )
     const reported = (await makeIssues()).map((issue) => /"(.*)"$/.exec(issue)?.[1])
     expect(reported).toEqual(goals.filter((goal) => goal !== 'lint' && !goal.startsWith('-')))
+  })
+
+  // `lit` is a rule whatever the unknown part is.
+  it.each([
+    ['a variable', 'V = lit: ; echo $(shell date)\n$(eval $(strip $(V)))\n', ['lit']],
+    ['its own argument', '$(eval $(strip lit: $(NOPE) ;))\n', ['lit']],
+    ['a choice', '$(eval $(strip $(if $(NOPE),aa: ;,lit: ;)))\n', ['aa', 'lit']],
+    ['a call', 'R = $(1): ; echo $(NOPE)\n$(eval $(strip $(call R,lit)))\n', ['lit']],
+    ['a line', '$(strip lit $(NOPE)-x: ;)\n', ['lit']],
+    [
+      'a long define',
+      `define V\nlit: ; ${'x '.repeat(40_000)}\nendef\n$(eval $(strip $(V)))\n`,
+      ['lit'],
+    ],
+  ])('keeps what is known in a strip of %s', (_name, makefile, targets) => {
+    expect([...parseMakeTargets(makefile)].sort()).toEqual(targets)
+  })
+
+  it('reads both sides of a choice that is a line of its own', () => {
+    expect([...parseMakeTargets('$(if $(NOPE),aa: ;,bb: ;)\n$(or $(NOPE),cc: ;)\n')]).toEqual([
+      'aa',
+      'bb',
+      'cc',
+    ])
+    const value = 'V = $(if $(NOPE),aa: ;,bb: ;)\n$(eval $(value V))\n'
+    expect([...parseMakeTargets(value)]).toEqual(['aa', 'bb'])
+    expect([...parseMakeTargets('x$(if $(NOPE),aa: ;,bb: ;)\n')]).toEqual([])
+    const assigns = 'V := old\n$(if $(NOPE),V := new,aa: ;)\n$(V): ;\n'
+    expect([...parseMakeTargets(assigns)]).toEqual(['aa', 'old'])
+  })
+
+  it.each([
+    [
+      'a loop',
+      '$(foreach s,a b,$(eval s := z)$(eval x-$(s): ;))\n$(s)-z: ;\n',
+      ['x-a', 'x-b', 'z-z'],
+    ],
+    [
+      'a loop, which it adds to',
+      't := G\n$(foreach t,a b,$(eval t += z)$(eval x-$(t): ;))\n$(t): ;\n',
+      ['b', 'x-a', 'x-b', 'z'],
+    ],
+    [
+      'a loop, unless it is set',
+      '$(foreach s,a b,$(eval s ?= z)$(eval x-$$(s): ;))\n',
+      ['x-a', 'x-b'],
+    ],
+    ['a call', 'f = $(eval 1 := z)$(eval x-$(1): ;)\n$(call f,a)\ng-$(1): ;\n', ['g-z', 'x-a']],
+    [
+      'a loop named like a define',
+      'define T\nlit: ;\nendef\n$(foreach T,a b,$(eval x-$(T): ;))\n$(eval $(T))\n',
+      ['lit', 'x-a', 'x-b'],
+    ],
+  ])(
+    'gives a variable its value outside when text assigns it in %s',
+    (_name, makefile, targets) => {
+      expect([...parseMakeTargets(makefile)].sort()).toEqual(targets)
+    },
+  )
+
+  it.each([
+    ['a known one', 'P := x\n$(P)_BIN := app\n', ['app']],
+    ['one with modifiers', 'P := x\nexport override $(P)_BIN = $(L)\nL := app\n', ['app']],
+    ['one that is added to', 'P := x\n$(P)_BIN += app\n', ['app', 'old']],
+    ['one that is set already', 'P := x\n$(P)_BIN ?= app\n', ['old']],
+    ['another', 'P := y\n$(P)_BIN := app\n', ['old']],
+    ['one that may be it', 'P := $(shell echo x)\n$(P)_BIN := app\n', []],
+    ['one that cannot be it', 'P := $(shell echo x)\n$(P)_SRC := app\n', ['old']],
+    ['one that is not known at all', '$(P) := app\n', ['old']],
+  ])('assigns to a computed name: %s', (_name, makefile, targets) => {
+    expect([...parseMakeTargets(`x_BIN := old\n${makefile}$(x_BIN): ;\n`)].sort()).toEqual(targets)
   })
 
   it('reads the known words of a list next to ones it does not know', () => {

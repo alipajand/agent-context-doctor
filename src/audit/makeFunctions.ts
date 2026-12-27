@@ -6,6 +6,8 @@ export type TextFunction = {
   arguments: number
   /** Whether every version of make takes a line break in an argument for the same. */
   takesLines?: true
+  /** Whether a part that is not known only spoils the words it is in. */
+  takesUnknown?: true
   /** Null when the result is too long or the arguments need escapes, which are not read. */
   apply: (args: readonly string[], limit: Work) => string | null
 }
@@ -159,6 +161,7 @@ const TEXT_FUNCTIONS = new Map<string, TextFunction>([
     {
       arguments: 1,
       takesLines: true,
+      takesUnknown: true,
       apply: ([text], w) => joined(words(text.replace(/\n/g, ' ')), w),
     },
   ],
