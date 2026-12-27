@@ -481,39 +481,121 @@ export type MakeReference = ExtractedCommand & {
   column: number
   /** The Makefile `-f`, `--file` or `--makefile` names, when it is not the default one. */
   makefile?: string
+  /** Whether that option follows the target (`make lint -f build/gen.mk`). */
+  makefileAfterTarget?: true
 }
 
-// Options of `make` that take the next word as their value.
-const OPTION_WITH_VALUE = new Set(
-  '-C -f -I -o -W --directory --file --makefile --include-dir --old-file --assume-old --what-if --new-file --assume-new --eval'.split(
-    ' ',
-  ),
-)
-// Options that take the next word only when it is a number: `make -j 4 lint`.
-const OPTION_WITH_NUMBER = /^(?:-[a-zA-Z]*[jl]|--jobs|--load-average|--max-load)$/
-const NUMBER = /^\d+(?:\.\d+)?$/
-// Options that run another directory's or another file's Makefile:
-// `-C docs`, `-Cdocs`, `--directory=docs`, `-f docker.mk`, `--file=docker.mk`.
-const OTHER_DIRECTORY = /^(?:-C|--directory(?:=|$))/
-const FILE_OPTION = /^(?:-f|--(?:file|makefile)(?==|$))=?/
+// How many words of a `make` command are read, for its goal and its options.
+const MAX_COMMAND_WORDS = 40
 const DEFAULT_MAKEFILE = /^(?:\.\/)?(?:GNUmakefile|makefile|Makefile)$/
 
 /**
- * The Makefile the options before a target choose: '' for the default one,
- * the path for another (`-f docker.mk`, `--file=build/app.mk`), or null when
- * they change directory, or name no file or several, which cannot be checked.
+ * What an option means for the goals of a `make` command: another directory's
+ * Makefile, another file, or rules given on the command line, so that the
+ * Makefile alone does not decide.
  */
-function chosenMakefile(options: readonly string[]): string | null {
+type OptionEffect = 'directory' | 'file' | 'eval' | 'none'
+
+// Options that take a value, which is the next word when none is attached.
+const OPTIONS_WITH_VALUE = new Map<string, OptionEffect>([
+  ['C', 'directory'],
+  ['directory', 'directory'],
+  ['f', 'file'],
+  ['file', 'file'],
+  ['makefile', 'file'],
+  ['E', 'eval'],
+  ['eval', 'eval'],
+  ...['I', 'o', 'W', 'include-dir', 'old-file', 'assume-old', 'what-if', 'new-file'].map(
+    (name) => [name, 'none'] as const,
+  ),
+  ['assume-new', 'none'],
+])
+// Options that take the next word only when it looks like a number to make:
+// `make -j 4 lint`, but `make -j 4.5` builds `4.5`, and `make -l 4x` nothing.
+const OPTIONS_WITH_NUMBER = new Map([
+  ['j', /^\d+$/],
+  ['jobs', /^\d+$/],
+  ['l', /^[\d.]/],
+  ['load-average', /^[\d.]/],
+  ['max-load', /^[\d.]/],
+])
+
+type MakeOption = { effect: OptionEffect; value?: string; words: 1 | 2 }
+
+/**
+ * Reads the option `word`. In a cluster of letters, the first one that takes a
+ * value takes the rest of the word for it (`-kfdocker.mk`, and `-fE` names the
+ * file `E`), or else the next word (`-kf docker.mk`).
+ */
+function readOption(word: string, next: string | undefined): MakeOption {
+  const read = (name: string, attached: string | undefined): MakeOption | null => {
+    const effect = OPTIONS_WITH_VALUE.get(name)
+    const number = OPTIONS_WITH_NUMBER.get(name)
+    if (effect === undefined && number === undefined) return null
+    if (attached !== undefined) return { effect: effect ?? 'none', value: attached, words: 1 }
+    if (effect !== undefined) return { effect, value: next, words: 2 }
+    return { effect: 'none', words: number?.test(next ?? '') ? 2 : 1 }
+  }
+  if (word.startsWith('--')) {
+    const equals = word.indexOf('=')
+    const name = word.slice(2, equals === -1 ? undefined : equals)
+    const attached = equals === -1 ? undefined : word.slice(equals + 1)
+    return read(name, attached) ?? { effect: 'none', words: 1 }
+  }
+  for (let i = 1; i < word.length; i++) {
+    const option = read(word[i], word.slice(i + 1) || undefined)
+    if (option !== null) return option
+  }
+  return { effect: 'none', words: 1 }
+}
+
+/**
+ * The Makefile the options of a command choose, wherever they stand (`make
+ * lint -f docker.mk`): '' for the default one, the path for another, or null
+ * when they change directory, name no file or several, or hold rules
+ * (`--eval`), which cannot be checked.
+ */
+function chosenMakefile(words: readonly string[]): string | null {
   let chosen: string | undefined
-  for (const [k, option] of options.entries()) {
-    if (OTHER_DIRECTORY.test(option)) return null
-    const file = FILE_OPTION.exec(option)
-    if (!file) continue
-    const value = option.length > file[0].length ? option.slice(file[0].length) : options[k + 1]
-    if (value === undefined || value.startsWith('-') || chosen !== undefined) return null
-    chosen = DEFAULT_MAKEFILE.test(value) ? '' : value.replace(/^\.\//, '')
+  for (let i = 0; i < words.length && words[i] !== '--';) {
+    if (!words[i].startsWith('-')) {
+      i++
+      continue
+    }
+    const { effect, value, words: taken } = readOption(words[i], words[i + 1])
+    i += taken
+    if (effect === 'directory' || effect === 'eval') return null
+    if (effect !== 'file') continue
+    const file = value?.replace(/^=/, '')
+    // `-f $FILE` may name any file.
+    if (!file || /^-|[$*?]/.test(file) || chosen !== undefined) return null
+    chosen = DEFAULT_MAKEFILE.test(file) ? '' : file.replace(/^\.\//, '')
   }
   return chosen ?? ''
+}
+
+/** The index of the first word after the options, which may be past the end. */
+function afterOptions(words: readonly string[]): number {
+  let i = 0
+  while (i < words.length && words[i].startsWith('-')) i += readOption(words[i], words[i + 1]).words
+  return i
+}
+
+/**
+ * The words of the command at `from` in `line`, at most `MAX_COMMAND_WORDS`,
+ * without their quotes: up to a shell operator, a comment or the end of a
+ * code span.
+ */
+function commandWords(line: string, from: number): string[] {
+  const words: string[] = []
+  const nextWord = /\s+((?:[^\s`'"&|;()<>]|"[^"`]*"|'[^'`]*')+)/y
+  nextWord.lastIndex = from
+  while (words.length < MAX_COMMAND_WORDS) {
+    const word = nextWord.exec(line)?.[1]
+    if (word === undefined || word.startsWith('#')) break
+    words.push(word.replace(/["']/g, ''))
+  }
+  return words
 }
 
 // Words after "make" in prose: "make sure", "make it worthwhile".
@@ -528,8 +610,17 @@ const CHANGE_DIRECTORY = /(?:^|[\s`;&(|])cd\s+(?:--\s+)?["']?([\w.@-][\w.@/-]{0,
 // A directory named in inline code on the line: `deploy/operator/`, `python/`.
 const CODE_DIRECTORY = /`(\.?[\w@-][\w.@-]*(?:\/[\w.@-]+)*\/?)`/g
 const MAX_DIRS_PER_LINE = 8
+const MAX_PLACEHOLDER = 100
 const OUTSIDE_DIRECTORY = /`\.\.\/[\w.@-]|(?:^|[\s`;&(|])cd\s+["']?\.\.\//
 const NAMES_SIBLING = /`\.\.\/[\w.@-]/
+
+/** Whether `text` starts with a name in angle brackets: `<name>`, `<service name>`. */
+function startsWithPlaceholder(text: string): boolean {
+  const end = text.slice(0, MAX_PLACEHOLDER).indexOf('>')
+  if (end === -1 || !text.startsWith('<')) return false
+  const name = text.slice(1, end)
+  return name !== '' && !name.includes('<') && name.trim() === name
+}
 
 function directoriesOn(line: string): string[] {
   const dirs = new Set<string>()
@@ -721,24 +812,32 @@ export function extractMakeTargets(content: string): MakeReference[] {
           if (escapes || (sibling !== -1 && sibling < match.index)) continue
         }
         const tokens = match[1].trim().split(/\s+/)
-        let i = 0
-        while (i < tokens.length && tokens[i].startsWith('-')) {
-          const takesNext =
-            OPTION_WITH_VALUE.has(tokens[i]) ||
-            (OPTION_WITH_NUMBER.test(tokens[i]) && NUMBER.test(tokens[i + 1] ?? ''))
-          i += takesNext ? 2 : 1
+        let raw = match[0]
+        let i = afterOptions(tokens)
+        const nextWord = /\s+[^\s`'"&|;()<>]+/y
+        while (i >= tokens.length && tokens.length < MAX_COMMAND_WORDS) {
+          nextWord.lastIndex = match.index + raw.length
+          const next = nextWord.exec(line)
+          if (next === null) break
+          raw += next[0]
+          tokens.push(next[0].trim())
+          i = afterOptions(tokens)
         }
         const target = tokens[i] === undefined ? undefined : withoutTrailingPunctuation(tokens[i])
         if (!target || target.includes('=') || !TOKEN.test(target)) continue
-        // `make test-<name>` and `make test-...` stand for several targets.
-        const opensPlaceholder =
-          i === tokens.length - 1 && line[match.index + match[0].length] === '<'
-        if (opensPlaceholder && /[-_./:]$/.test(tokens[i])) continue
+        // `make test-<name>` and `make test-...` stand for several targets, while
+        // `make test-<in.txt` reads its input from a file.
+        const isPlaceholder =
+          i === tokens.length - 1 &&
+          /[-_./:]$/.test(tokens[i]) &&
+          startsWithPlaceholder(line.slice(match.index + raw.length))
+        if (isPlaceholder) continue
         if (tokens[i].endsWith('...') && /[-_/]$/.test(target)) continue
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         // Another directory or Makefile has its own targets.
-        const makefile = chosenMakefile(tokens.slice(0, i))
+        const words = commandWords(line, match.index + 'make'.length)
+        const makefile = chosenMakefile(words)
         if (makefile === null) continue
         // A `cd` later on the line does not move this command.
         changes ??= directoryChangesOn(line)
@@ -746,12 +845,15 @@ export function extractMakeTargets(content: string): MakeReference[] {
         const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
         const ref: MakeReference = {
           script: target,
-          raw: match[0].trim(),
+          raw: raw.trim(),
           line: idx + 1,
           dirs,
           column: match.index,
         }
-        if (makefile !== '') ref.makefile = makefile
+        if (makefile !== '') {
+          ref.makefile = makefile
+          if (chosenMakefile(words.slice(0, i)) === '') ref.makefileAfterTarget = true
+        }
         if (sessionDir !== undefined) ref.sessionDir = sessionDir
         else if (dirs.length === 0 && (changedTo === '' || changed.length > 0)) ref.sessionDir = ''
         results.push(ref)

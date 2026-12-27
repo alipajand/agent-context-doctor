@@ -1,9 +1,13 @@
 // The functions of GNU make whose result depends on nothing but their
 // arguments. They get text without variable references and are not run by make.
 
-type TextFunction = {
+export type TextFunction = {
   /** How many arguments it takes; a further comma is part of the last one. */
   arguments: number
+  /** Whether every version of make takes a line break in an argument for the same. */
+  takesLines?: true
+  /** Whether a part that is not known only spoils the words it is in. */
+  takesUnknown?: true
   /** Null when the result is too long or the arguments need escapes, which are not read. */
   apply: (args: readonly string[], limit: Work) => string | null
 }
@@ -143,9 +147,24 @@ const TEXT_FUNCTIONS = new Map<string, TextFunction>([
         ),
     },
   ],
-  ['subst', { arguments: 3, apply: ([from, to, text], w) => substitute(from, to, text, w) }],
+  [
+    'subst',
+    {
+      arguments: 3,
+      takesLines: true,
+      apply: ([from, to, text], w) => substitute(from, to, text, w),
+    },
+  ],
   ['patsubst', { arguments: 3, apply: ([from, to, text], w) => replacePattern(from, to, text, w) }],
-  ['strip', { arguments: 1, apply: ([text], w) => joined(words(text), w) }],
+  [
+    'strip',
+    {
+      arguments: 1,
+      takesLines: true,
+      takesUnknown: true,
+      apply: ([text], w) => joined(words(text.replace(/\n/g, ' ')), w),
+    },
+  ],
   ['sort', { arguments: 1, apply: ([list], w) => joined([...new Set(words(list))].sort(), w) }],
   ['filter', { arguments: 2, apply: ([patterns, text], w) => filtered(patterns, text, true, w) }],
   [

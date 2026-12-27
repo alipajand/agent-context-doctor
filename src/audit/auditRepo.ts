@@ -25,6 +25,7 @@ import { credentialValuesIn } from './evidence.js'
 import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import {
+  type MakeCatchAll,
   makeTargetName,
   type ParsedMakefile,
   patternPrerequisitesFor,
@@ -532,7 +533,7 @@ async function readMakefileAt(
 ): Promise<ParsedMakefile | null> {
   const content = await read(rel)
   if (content === '') return null
-  access.text.left -= content.length
+  access.text.left -= Buffer.byteLength(content)
   if (access.text.left < 0) return INCOMPLETE
   const named: number[] = [0, 0]
   const matched: number[] = [0, 0]
@@ -549,11 +550,13 @@ async function readMakefileAt(
         texts.push(null)
       } else if (/[*?]/.test(included)) {
         const left = MAX_MAKE_INCLUDES - matched[depth]
-        const files =
-          ++wildcards > MAX_MAKE_INCLUDE_WILDCARDS ? [] : await access.matching(included, left + 1)
-        for (const file of files.slice(0, left)) texts.push(await readIncluded(file))
-        matched[depth] += Math.min(files.length, left)
-        if (files.length > left || wildcards > MAX_MAKE_INCLUDE_WILDCARDS) texts.push(null)
+        const { paths, complete } =
+          ++wildcards > MAX_MAKE_INCLUDE_WILDCARDS
+            ? { paths: [], complete: false }
+            : await access.matching(included, left)
+        for (const file of paths) texts.push(await readIncluded(file))
+        matched[depth] += paths.length
+        if (!complete) texts.push(null)
       } else if (++lookups > MAX_MAKE_INCLUDE_NAMES || named[depth] >= MAX_MAKE_INCLUDES) {
         texts.push(null)
       } else {
@@ -563,7 +566,7 @@ async function readMakefileAt(
         texts.push(text)
       }
     }
-    for (const text of texts) access.text.left -= text?.length ?? 0
+    for (const text of texts) access.text.left -= Buffer.byteLength(text ?? '')
     if (access.text.left < 0) return INCOMPLETE
     step = steps.next(texts)
   }
@@ -697,8 +700,8 @@ async function builtByRule(
     if (path.posix.isAbsolute(need) || escapesRoot(rel)) return false
     if (/[*?]/.test(need)) {
       work.left -= WILDCARD_WORK
-      const [match] = await access.matching(rel, 1)
-      return match !== undefined && access.exists(match)
+      const { paths, complete } = await access.matching(rel, 1)
+      return paths.length === 0 ? !complete : access.exists(paths[0])
     }
     if (await access.exists(rel)) return true
     if (used === null || used.length >= MAX_PATTERN_CHAIN) return false
@@ -728,19 +731,25 @@ async function builtByRule(
 
   const built = await byPattern(goal, [])
   if (built !== undefined) return built
-  const rule = parsed.catchAll
   // Make drops a match-anything rule for names that look like a known file
   // type, so only plain goals count.
-  if (rule === undefined || /[./]/.test(goal)) return false
-  const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
-  if (needs === null || !(await allAvailable(needs, rule.terminal ? null : []))) return false
-  if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
-  const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
-  if (forwarded || escapesRoot(to)) return false
-  const target = to === '.' ? '' : to
-  const next = await access.readIn(target)
-  if (next === null) return false
-  return next.targets.has(goal) || builtByRule(access, next, target, goal, work, true)
+  if (/[./]/.test(goal)) return false
+  const byCatchAll = async (rule: MakeCatchAll): Promise<boolean> => {
+    const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
+    if (needs === null || !(await allAvailable(needs, rule.terminal ? null : []))) return false
+    if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
+    const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
+    if (forwarded || escapesRoot(to)) return false
+    const target = to === '.' ? '' : to
+    const next = await access.readIn(target)
+    if (next === null) return false
+    return next.targets.has(goal) || builtByRule(access, next, target, goal, work, true)
+  }
+  for (const rule of parsed.catchAlls ?? []) {
+    if (--work.left < 0) return true
+    if (await byCatchAll(rule)) return true
+  }
+  return false
 }
 
 /**
@@ -867,7 +876,9 @@ async function makeTargetsFor(
     }
     // A Makefile outside the repository cannot be read, and a repository
     // that has no Makefile where the command runs is not checked.
-    return checked && wide !== null ? new Set() : null
+    if (!checked || wide === null) return null
+    // A file named after the target may be generated, so the target passes.
+    return new Set(ref.makefileAfterTarget ? [goal] : [])
   }
 }
 

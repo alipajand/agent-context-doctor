@@ -28,9 +28,11 @@ export type PathIndex = {
   /**
    * Paths a repo-relative pattern with `*` and `?` in its segments matches,
    * sorted, at most `limit`. As in a shell, a wildcard does not match a
-   * leading dot. Symlinked directories are not entered.
+   * leading dot. Not `complete` when there may be others: the pattern is over
+   * a limit, or it leads into something the walk did not enter, such as a
+   * symlinked directory.
    */
-  matching(pattern: string, limit: number): Promise<string[]>
+  matching(pattern: string, limit: number): Promise<{ paths: string[]; complete: boolean }>
   /**
    * Whether the repo-relative `/`-separated path exists, as far as the index
    * can tell without touching the disk. 'unknown' when the walk did not cover
@@ -56,6 +58,8 @@ type Entries = {
   links: Set<string>
   /** `links`, lower-cased: a case-insensitive file system follows `Manual/` through `manual`. */
   lowerCaseLinks: Set<string>
+  /** Directories that are there but were not entered, `node_modules` and `.git`. */
+  skipped: Set<string>
   complete: boolean
 }
 
@@ -100,6 +104,7 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
   const lowerCase = new Set<string>()
   const links = new Set<string>()
   const lowerCaseLinks = new Set<string>()
+  const skipped = new Set<string>()
   let count = 0
   // A directory that cannot be listed may hold anything, so the index no
   // longer proves absence.
@@ -111,6 +116,7 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
     lowerCase,
     links,
     lowerCaseLinks,
+    skipped,
     complete: complete && !unlisted,
   })
   const add = (rel: string, isDirectory: boolean): void => {
@@ -136,8 +142,11 @@ async function walk(repoPath: string, maxPaths: number): Promise<Entries> {
       }
       for await (const entry of handle) {
         if (count >= maxPaths) break
-        if (entry.isDirectory() && SKIPPED_DIRECTORIES.has(entry.name)) continue
         const rel = dir === '' ? entry.name : `${dir}/${entry.name}`
+        if (entry.isDirectory() && SKIPPED_DIRECTORIES.has(entry.name)) {
+          skipped.add(rel)
+          continue
+        }
         const isDirectory = entry.isDirectory()
         add(rel, isDirectory)
         if (entry.isSymbolicLink()) {
@@ -218,15 +227,23 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
       return found
     },
     async matching(pattern, limit) {
-      const { all } = await load()
+      const { all, links, skipped, complete: walked } = await load()
       const names = await loadNames()
+      let complete = walked
       let candidates = 0
       let dirs = ['']
       for (const segment of pattern.split('/')) {
         const wildcard = /[*?]/.test(segment)
-        if (wildcard && segment.length > MAX_WILDCARD_SEGMENT) return []
+        if (wildcard && segment.length > MAX_WILDCARD_SEGMENT) return { paths: [], complete: false }
+        const unseen = [...SKIPPED_DIRECTORIES].filter((name) => matchesWildcard(segment, name))
+        // `node_*` means such a directory, which an install may still create; `*` may not.
+        if (unseen.length > 0 && /[^*?]/.test(segment)) complete = false
         const next: string[] = []
         for (const dir of dirs) {
+          if (links.has(dir)) complete = false
+          if (unseen.some((name) => skipped.has(dir === '' ? name : `${dir}/${name}`))) {
+            complete = false
+          }
           const matches = !wildcard
             ? [segment]
             : (names.get(dir) ?? []).filter(
@@ -236,10 +253,11 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
         }
         dirs = next
       }
-      return dirs
-        .filter((rel) => all.has(rel))
-        .sort()
-        .slice(0, limit)
+      const found = dirs.filter((rel) => all.has(rel)).sort()
+      return {
+        paths: found.slice(0, limit),
+        complete: complete && candidates <= MAX_WILDCARD_CANDIDATES && found.length <= limit,
+      }
     },
   }
 }

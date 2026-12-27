@@ -847,7 +847,7 @@ describe('make targets that GNU make runs (#131)', () => {
 
   it('counts the match-anything rule only when its recipe names its goals', () => {
     const none = { targets: new Set(), patterns: [], variableTargets: [] }
-    const catchAll = (text: string) => readAlone(text).catchAll
+    const catchAll = (text: string) => readAlone(text).catchAlls?.[0]
     expect(catchAll('%:\n\t@$(MAKE) -C sub $@\n')).toEqual({ prerequisites: [], forwardTo: 'sub' })
     expect(catchAll('%:\n\tcd sub && ${MAKE} -s "$@"\n')?.forwardTo).toBe('sub')
     expect(catchAll('%: Makefile\n\t@uv run sphinx-build -M $@ . _build\n')).toEqual({
@@ -1182,8 +1182,8 @@ describe('make targets that GNU make runs (#131)', () => {
           'define RULES\nlint:\n\techo\n$(1)-x:\n\techo\nendef\n$(eval $(call RULES,a))\n' +
           '$(foreach s,a b,$(eval $(call RULES,$(s))))\n',
       },
-      ['lint'],
-      ['lnit', '-x', 'a-x'],
+      ['lint', 'a-x', 'b-x'],
+      ['lnit', 'c-x'],
     ],
     [
       'rules in the branches of a conditional',
@@ -1373,6 +1373,58 @@ describe('make targets that GNU make runs (#131)', () => {
       ['t-x', 'u-x', 'v-x'],
     ],
     [
+      'pattern rules without a recipe in another branch of a conditional, or only in one',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nelse\na-%:\nendif\nifdef CI\nb-%:\nelse\nb-%: ;\nendif\n' +
+          'c-%: ;\nifdef CI\nc-%:\nendif\nifdef CI\nd-%: ;\nelse ifdef X\nd-%:\nendif\n',
+      },
+      ['a-x', 'b-x', 'c-x', 'd-x'],
+      ['e-x'],
+    ],
+    [
+      'pattern rules without a recipe in the same branch or after the conditional',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nifdef X\nendif\na-%:\nendif\nifdef CI\nb-%: ;\nendif\nb-%:\nc-%: ;\n',
+      },
+      ['c-x'],
+      ['a-x', 'b-x'],
+    ],
+    [
+      'pattern rules in both branches of a conditional that a rule without a recipe cancels',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nelse\na-%: ;\nendif\na-%:\n' +
+          'ifdef CI\nb-%: ;\nelse\nb-%: ;\nendif\nifdef X\nb-%:\nendif\n' +
+          'ifdef CI\nc-%: ;\nelse\nc-%: ;\nendif\nc-%:\nc-%: ;\n',
+      },
+      ['b-x', 'c-x'],
+      ['a-x'],
+    ],
+    [
+      'rules in the branches of a conditional that forward to different directories',
+      {
+        Makefile:
+          'ifdef CI\n%:\n\t$(MAKE) -C ci $@\nelse ifdef X\n%:\n\t$(MAKE) -C x $@\n' +
+          'else\n%:\n\t$(MAKE) -C local $@\nendif\n',
+        'ci/Makefile': 'foo: ;\n',
+        'x/Makefile': 'baz: ;\n',
+        'local/Makefile': 'bar: ;\n',
+      },
+      ['foo', 'bar', 'baz'],
+      ['fooo'],
+    ],
+    [
+      'a match-anything rule in each branch of a conditional',
+      {
+        Makefile: 'ifdef CI\n%:\n\techo $@\nelse\n%:\n\t$(MAKE) -C build $@\nendif\n',
+        'build/Makefile': 'foo: ;\n',
+      },
+      ['foo'],
+      ['fooo'],
+    ],
+    [
       'a double-colon pattern rule, whose prerequisite no pattern rule builds',
       {
         Makefile:
@@ -1489,6 +1541,214 @@ describe('make targets that GNU make runs (#131)', () => {
     ],
     ['names with an escaped blank', { Makefile: 'a\\ b c:\n\techo\n' }, ['c'], ['a', 'b']],
     [
+      'a call',
+      { Makefile: 'define TPL\nbuild-$(1): ;\nendef\n$(eval $(call TPL,api))\n' },
+      ['build-api'],
+      ['build-apy', 'build-'],
+    ],
+    [
+      'a loop over a list',
+      {
+        Makefile:
+          'define TPL\nbuild-$(1): ;\nendef\n$(foreach s,api web,$(eval $(call TPL,$(s))))\n',
+      },
+      ['build-api', 'build-web'],
+      ['build-apy', 'build-s'],
+    ],
+    [
+      'a loop over a variable',
+      {
+        Makefile:
+          'SERVICES := api web\ndefine TPL\nbuild-$(1): ;\nendef\n$(foreach s,$(SERVICES),$(eval $(call TPL,$(s))))\n',
+      },
+      ['build-api', 'build-web'],
+      ['build-SERVICES', 'build-we'],
+    ],
+    [
+      'lists that functions make',
+      {
+        Makefile:
+          'SRC := a.c b.c\nS := api\ndefine TPL\nbuild-$(1): ;\nendef\n$(foreach s,$(addprefix x-,$(S)) $(SRC:.c=.o),$(eval $(call TPL,$(s))))\n',
+      },
+      ['build-x-api', 'build-a.o'],
+      ['build-api', 'build-a.c'],
+    ],
+    [
+      'several arguments and $(0)',
+      { Makefile: 'define TPL\n$(1)-$(2) $(0)-$(1): ;\nendef\n$(eval $(call TPL,api,web))\n' },
+      ['api-web', 'TPL-api'],
+      ['api-', 'web-api', 'TPL-web'],
+    ],
+    [
+      'an argument in the prerequisites',
+      { Makefile: 'define TPL\nall-x: dep-$(1)\ndep-$(1): ;\nendef\n$(eval $(call TPL,api))\n' },
+      ['all-x', 'dep-api'],
+      ['dep-apy'],
+    ],
+    [
+      'a static pattern rule',
+      {
+        Makefile: 'define TPL\n$(1)-a.o $(1)-b.o: $(1)-%.o: %.c ;\nendef\n$(eval $(call TPL,x))\n',
+        'a.c': '',
+        'b.c': '',
+      },
+      ['x-a.o', 'x-b.o'],
+      ['x-c.o', 'a.o'],
+    ],
+    [
+      'a pattern rule',
+      { Makefile: 'define TPL\n$(1)-%: ;\nendef\n$(eval $(call TPL,api))\n' },
+      ['api-foo'],
+      ['web-foo', 'api-'],
+    ],
+    [
+      'an assignment and a computed name',
+      {
+        Makefile:
+          'define TPL\n$(1)_BIN := $(1)-bin $(1)d\n$$($(1)_BIN): ;\nendef\n$(eval $(call TPL,api))\n$(api_BIN:%=%-again): ;\n',
+      },
+      ['api-bin', 'apid', 'apid-again'],
+      ['bin', 'api_BIN', 'apid-agan'],
+    ],
+    [
+      'a call that passes arguments on',
+      {
+        Makefile:
+          'define inner\nin-$(1)-$(2): ;\nendef\ndefine outer\n$(call inner,$(1),z)\nout-$(1): ;\nendef\n$(eval $(call outer,api))\n',
+      },
+      ['in-api-z', 'out-api'],
+      ['in-api', 'in--z'],
+    ],
+    [
+      'an eval in a template',
+      {
+        Makefile:
+          'define inner\nin-$(1): ;\nendef\ndefine outer\n$$(eval $$(call inner,$(1)))\nout-$(1): ;\nendef\n$(eval $(call outer,api))\n',
+      },
+      ['in-api', 'out-api'],
+      ['in-', 'in-apy'],
+    ],
+    [
+      'an argument that an inner call does not give',
+      {
+        Makefile:
+          'inner = $(1)-[$(2)]\ndefine outer\n$(patsubst %-[],%-none,$(call inner,$(1))): ;\nendef\n$(eval $(call outer,api,web))\n',
+      },
+      ['api-none'],
+      ['api-web'],
+    ],
+    [
+      'a loop in a template, whose rules share one line',
+      {
+        Makefile:
+          'define TPL\n$(foreach t,$(2),$(1)-$(t): ;)\nendef\n$(eval $(call TPL,api,a b))\n',
+      },
+      ['api-a'],
+      ['api-b'],
+    ],
+    [
+      'a loop in a template with line breaks',
+      {
+        Makefile:
+          'define nl\n\n\nendef\ndefine TPL\n$(foreach t,$(2),$(1)-$(t): ;$(nl))\nendef\n$(eval $(call TPL,api,a b))\n',
+      },
+      ['api-a', 'api-b'],
+      ['api-c'],
+    ],
+    [
+      'a loop that evaluates in a template',
+      {
+        Makefile:
+          'define TPL\n$(foreach t,$(2),$(eval $(1)-$(t): ;))\nendef\n$(call TPL,api,a b)\n',
+      },
+      ['api-a', 'api-b'],
+      ['api-c'],
+    ],
+    [
+      'a template name as an argument',
+      {
+        Makefile:
+          'each = $(foreach i,$(2),$(eval $(call $(1),$(i))))\ndefine TPL\nfoo-$(1): ;\nendef\n$(call each,TPL,a b)\n',
+      },
+      ['foo-a', 'foo-b'],
+      ['foo-', 'foo-c'],
+    ],
+    [
+      'an escaped variable',
+      {
+        Makefile:
+          'V := new\nW := old\ndefine TPL\n$$(V)-$(1) $(W)-$(1): ;\n	@echo $$@\nendef\nW := late\n$(eval $(call TPL,x))\n',
+      },
+      ['new-x', 'late-x'],
+      ['V-x', 'old-x'],
+    ],
+    [
+      'an escaped argument',
+      { Makefile: '1 := global\ndefine TPL\n$$(1)-$(1): ;\nendef\n$(eval $(call TPL,x))\n' },
+      ['global-x'],
+      ['x-x'],
+    ],
+    [
+      'an argument that holds a dollar',
+      { Makefile: 'V := api web\ndefine TPL\nbuild-$(1): ;\nendef\n$(eval $(call TPL,$$(V)))\n' },
+      ['build-api', 'web'],
+      ['build-web', 'api'],
+    ],
+    [
+      'blanks in arguments',
+      {
+        Makefile:
+          'define TPL\nbuild-$(1): ;\nendef\n$(eval $(call TPL, api))\n$(eval $(call TPL,a b))\n',
+      },
+      ['api', 'build-', 'build-a', 'b'],
+      ['build-api', 'build-b'],
+    ],
+    [
+      'an empty argument',
+      { Makefile: 'define TPL\n$(1)cli $(1) x$(2)y: ;\nendef\n$(eval $(call TPL,))\n' },
+      ['cli', 'xy'],
+      ['x', 'y'],
+    ],
+    [
+      'arguments beyond nine',
+      {
+        Makefile:
+          'define TPL\n$(10)-$(11) $10-z: ;\nendef\n$(eval $(call TPL,a,b,c,d,e,f,g,h,i,j,k))\n',
+      },
+      ['j-k', 'a0-z'],
+      ['a0-k', 'j-z'],
+    ],
+    [
+      'a choice an argument decides',
+      {
+        Makefile:
+          'define TPL\n$(if $(2),$(1)-$(2),$(1)-none): ;\nendef\n$(eval $(call TPL,a,b))\n$(eval $(call TPL,c))\n',
+      },
+      ['a-b', 'c-none'],
+      ['a-none', 'c-'],
+    ],
+    [
+      'a branch an argument decides',
+      {
+        Makefile:
+          'define TPL\n$(if $(filter api,$(1)),up-$(1): ;,down-$(1): ;)\nendef\n$(eval $(call TPL,api))\n$(eval $(call TPL,web))\n',
+      },
+      ['up-api', 'down-web'],
+      ['down-api', 'up-web'],
+    ],
+    [
+      'a call as a target list',
+      { Makefile: 'name = $(1)-$(2)\n$(call name,a,b): ;\n' },
+      ['a-b'],
+      ['a-', 'name'],
+    ],
+    [
+      'a rule of a variable that is called',
+      { Makefile: 'rule = $(1)-x: ;\n$(call rule,api)\n' },
+      ['api-x'],
+      ['x'],
+    ],
+    [
       'a pattern that shares its rule with a match-anything one',
       { Makefile: '% %.o: conf\n\techo\nt-%: conf\n\techo\n', conf: '' },
       ['t-x'],
@@ -1559,12 +1819,78 @@ describe('make targets that GNU make runs (#131)', () => {
     ])
   })
 
-  it.each(['make lnt<br>', 'make lnt</code>', 'make lnt<<EOF', 'make lnt< in', 'make lnt<file>'])(
-    'checks a goal that a `<` ends: %s',
-    (command) => {
-      expect(extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`)[0]?.script).toBe('lnt')
-    },
-  )
+  it('accepts a name with only a variable when a wildcard include is not looked up', async () => {
+    const dir = 'm'.repeat(70)
+    await write('AGENTS.md', 'Run `make prod` and `make prdo`.\n')
+    await write('mk/a.mk', 'prod: ;\n')
+    await write(`${dir}/a.mk`, 'prod: ;\n')
+    await fs.symlink(path.join(tmpDir, 'mk'), path.join(tmpDir, 'linked'))
+    for (const pattern of [`${dir}*/a.mk`, 'linked/*.mk']) {
+      await write('Makefile', `include ${pattern}\nprod: ENV=production\n`)
+      expect(await makeIssues()).toEqual([
+        'AGENTS.md:1 Instruction references missing make target: "prdo"',
+      ])
+    }
+    await write('Makefile', '-include gone/*.mk\nprod: ENV=production\n')
+    expect(await makeIssues()).toHaveLength(2)
+  })
+
+  it('accepts a name with only a variable when a wildcard include may match node_modules', async () => {
+    await write('AGENTS.md', 'Run `make prod` and `make prdo`.\n')
+    await write('node_modules/m/a.mk', 'prod: ;\n')
+    for (const pattern of ['node_*/*/a.mk', '*/m/a.mk']) {
+      await write('Makefile', `include ${pattern}\nprod: ENV=production\n`)
+      expect(await makeIssues()).toEqual([
+        'AGENTS.md:1 Instruction references missing make target: "prdo"',
+      ])
+    }
+  })
+
+  it.each([
+    ['a file the option names', 'make olint -f other.mk'],
+    ['a file a cluster of options names', 'make olint -skf other.mk'],
+    ['a file before the target', 'make -kf other.mk olint'],
+    ['a quoted file', 'make olint V="a b" --file="other.mk"'],
+    ['a file that may be generated', 'make lint -f build/gen.mk'],
+    ['a file a variable names', 'make lint -f $FILE'],
+    ['another directory', 'make dlint -s -C docs'],
+    ['another directory in a cluster', 'make dlint -kCdocs'],
+  ])('reads options after the target or in a cluster: %s', async (_name, command) => {
+    await write('Makefile', 'lint: ;\n')
+    await write('other.mk', 'olint: ;\n')
+    await write('docs/Makefile', 'dlint: ;\n')
+    await write('AGENTS.md', `Run \`${command}\`.\n`)
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it.each([
+    ['make olint -f other.mk -C docs && make lnt', 'lnt'],
+    ['make lnt -f other.mk', 'lnt'],
+    ['make lnt -s -f Makefile', 'lnt'],
+    ['make lnt -k -j 4', 'lnt'],
+    ['make lnt # not -C docs', 'lnt'],
+    ['make lnt; git -C docs status', 'lnt'],
+    ['make lnt -- -C docs', 'lnt'],
+    ['make -kf other.mk lint', 'lint'],
+  ])('still checks the target of `%s`', async (command, target) => {
+    await write('Makefile', 'lint: ;\n')
+    await write('other.mk', 'olint: ;\n')
+    await write('AGENTS.md', `Run \`${command}\`.\n`)
+    expect(await makeIssues()).toEqual([
+      `AGENTS.md:1 Instruction references missing make target: "${target}"`,
+    ])
+  })
+
+  it.each([
+    'make lnt<br>',
+    'make lnt</code>',
+    'make lnt<<EOF',
+    'make lnt< in',
+    'make lnt<file>',
+    'make lnt<in.txt',
+  ])('checks a goal that a `<` ends: %s', (command) => {
+    expect(extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`)[0]?.script).toBe('lnt')
+  })
 
   it('reads the goal after options that take a value, and no placeholders', () => {
     const goals = (command: string) =>
@@ -1574,6 +1900,10 @@ describe('make targets that GNU make runs (#131)', () => {
       '-kj 4',
       '--jobs 4',
       '-l 2.5',
+      '-l .5',
+      '-kl 5.',
+      '--max-load .5',
+      '-l',
       '-j',
       '-I inc',
       '-o old',
@@ -1581,14 +1911,48 @@ describe('make targets that GNU make runs (#131)', () => {
     ]) {
       expect(goals(`make ${options} lint`)).toEqual(['lint'])
     }
+    expect(goals('make -j 4 -I inc lint test')).toEqual(['lint'])
+    expect(goals('make -k -s -B -j 4 -o a -W b -l .5 lint')).toEqual(['lint'])
+    expect(goals('make -j 4 -I inc && make -s lint')).toEqual(['lint'])
+    expect(goals(`make ${'-k '.repeat(100_000)}lint`)).toEqual([])
+    // Make takes these for goals.
+    expect(goals('make -j .5 lint')).toEqual(['.5'])
+    expect(goals('make -j 4.5 lint')).toEqual(['4.5'])
     expect(goals('make test-<name>')).toEqual([])
     expect(goals('make test-...')).toEqual([])
+    expect(goals('make test-<service name>')).toEqual([])
+    expect(goals('make test-< name>')).toEqual(['test-'])
+    expect(goals('make test-<name >')).toEqual(['test-'])
+    expect(goals('make test-<>')).toEqual(['test-'])
+    expect(goals('make test-<<name>')).toEqual(['test-'])
+    expect(goals(`make test-<${'x'.repeat(98)}>`)).toEqual([])
+    expect(goals(`make test-<${'x'.repeat(99)}>`)).toEqual(['test-'])
+    expect(goals('make test-<in.txt')).toEqual(['test-'])
+    expect(goals('make test-<in.txt >out.txt')).toEqual(['test-'])
     expect(goals('make build/<name>')).toEqual([])
     expect(goals('make build:<name>')).toEqual([])
     expect(goals('make lint...')).toEqual(['lint'])
     expect(goals('make lint < input')).toEqual(['lint'])
     // Make reads both files, so neither alone decides.
     expect(goals('make -f a.mk -f b.mk lint')).toEqual([])
+    // The command line may hold the rule.
+    expect(goals('make --eval lint:all lint')).toEqual([])
+    expect(goals('make --eval=lint:all lint')).toEqual([])
+    expect(goals('make -E lint:all lint')).toEqual([])
+    expect(goals('make -kE lint:all lint')).toEqual([])
+    expect(goals('make -sElint:all lint')).toEqual([])
+    expect(goals('make -s -k -B -n lint --eval=lint:')).toEqual([])
+    expect(goals('make lint -k -E "lint: ;"')).toEqual([])
+    // The rest of the word is the value of an option that takes one.
+    expect(goals('make -fE lint')).toEqual(['lint'])
+    expect(goals('make -kIE lint')).toEqual(['lint'])
+    expect(goals('make -kf docker.mk lint')).toEqual(['lint'])
+    expect(goals('make -kI inc lint')).toEqual(['lint'])
+    expect(goals('make -ko 4 lint')).toEqual(['lint'])
+    expect(goals('make -lj 4')).toEqual(['4'])
+    expect(goals('make -kC docs lint')).toEqual([])
+    expect(goals('make lint -C docs')).toEqual([])
+    expect(goals('make lint -j 4 test')).toEqual(['lint'])
   })
 
   const many = (text: string, n: number) => text.repeat(n)
@@ -1656,6 +2020,48 @@ describe('make targets that GNU make runs (#131)', () => {
       'templates that nothing evaluates, next to an eval that is not known',
       () => `$(eval $(N))\n${many('define X\nfoo: ;\n$(eval $(X))\n$(call X)\nendef\n', 22_000)}`,
     ],
+    [
+      'a template with a loop for each of many words',
+      () => {
+        const words = Array.from({ length: 30_000 }, (_, i) => `w${i}`).join(' ')
+        return `L := ${words}\ndefine T\n$(1)-$(2): ;\nendef\n${many('$(foreach i,$(L),$(foreach j,$(L),$(eval $(call T,$(i),$(j)))))\n', 10_000)}`
+      },
+    ],
+    [
+      'an or of many unknown options for each word of a list',
+      () => {
+        const words = Array.from({ length: 200 }, (_, i) => `w${i}`).join(' ')
+        return `$(eval $(foreach i,${words},$(or ${many('$(N),', 2_000)}a$(i): ;)))\n`
+      },
+    ],
+    ['an or of many unknown options', () => `$(eval $(or ${many('$(N),', 200_000)}a: ;))\n`],
+    [
+      'an or of many options that differ',
+      () => {
+        const options = Array.from({ length: 40_000 }, (_, i) => `$(if $(N),b${i}: ;),`)
+        return `$(eval $(or ${options.join('')}a: ;))\n`
+      },
+    ],
+    ['an and of many unknown options', () => `$(eval $(and ${many('$(N),', 200_000)}a: ;))\n`],
+    [
+      'choices in an or in a strip',
+      () => `$(eval $(strip $(or ${many('$(and $(N),$(or $(N),b: ;)),', 30_000)}a: ;)))\n`,
+    ],
+    [
+      'assignments to many names that are known in part',
+      () => Array.from({ length: 50_000 }, (_, i) => `a${i}_B := x\n$(N)_B := y\n`).join(''),
+    ],
+    [
+      'calls with many arguments',
+      () => `T = $(call U,x)\n${many(`$(call T${many(',', 90)})\n`, 10_000)}`,
+    ],
+    [
+      'a template that calls itself twice',
+      () => 'T = $(call T,$(1)a)$(call T,$(1)b)\n$(call T,x)\n',
+    ],
+    ['nested choices', () => `$(eval ${many('$(if $(X),a: ;,', 60_000)}b: ;${many(')', 60_000)})`],
+    ['many choices', () => `$(eval ${many('$(if $(X),a: ;,b: ;) ', 45_000)})`],
+    ['blanks between choices', () => `$(eval ${many(`$(if $(X),a: ;)${many(' ', 5_000)}`, 200)})`],
     ['calls of computed names', () => `X = $(eval a: b)\n${many('$(call $(X),x)\n', 60_000)}`],
     ['long blanks around line breaks', () => many(`a${many(' ', 5_000)}\\\n`, 200)],
     ['blanks without a line break', () => many(`x${many(' ', 5_000)}`, 200)],
@@ -1749,7 +2155,16 @@ describe('make targets that GNU make runs (#131)', () => {
     ['$(foreach v,a b,$(shell echo $(v))) ok', ['ok']],
     ['$(foreach v,a b,$(call T,$(v))x) ok', ['ok']],
     ['$(foreach $(NOPE),a b,x) ok', ['ok']],
-    ['$(if a,b) $(or a,b) $(firstword a b) $(origin V) $(suffix a.c) ok', ['ok']],
+    ['$(if a,b,c)$(if ,d)-x $(if  ,e,f) $(if $(P), g)', ['b-x', 'f', 'g']],
+    ['$(or ,h,$(NOPE)) $(and a,i) $(and a,,j)k', ['h', 'i', 'k']],
+    ['$(if $(NOPE),a,b) $(or $(NOPE),a) $(and $(NOPE),a) ok', ['ok']],
+    ['$(firstword a b) $(origin V) $(suffix a.c) ok', ['ok']],
+    ['$(call twice,a) $(call $(TW)ce,b c)', ['a-a', 'b', 'c-b', 'c']],
+    ['$(call addprefix,p-,a b) $(call if,a,b) $(call $(NOPE),a) ok', ['p-a', 'p-b', 'ok']],
+    ['$(call twice,$(NOPE) d) ok', ['d', 'ok']],
+    ['$(call edges,$(NOPE)) ok', ['e', 'f', 'ok']],
+    ['$($(TW)_X) $($(TW)_X:%=%-y) $($(NOPE)_X) ok', ['tx', 'tx-y', 'ok']],
+    ['a$$b $(info x)c$(eval d: ;)', ['c', 'd']],
     ['$(patsubst a,b) $(subst a,b) $(foreach v,a) ok', ['ok']],
     ['$(patsubst \\%,x,% a) ok', ['ok']],
     ['$(patsubst ,x,a b) $(patsubst a b,x,a b) $(patsubst a ,x,a) ok', ['ok']],
@@ -1758,7 +2173,9 @@ describe('make targets that GNU make runs (#131)', () => {
     ['z$(patsubst a,,a b)-x', ['z', 'b-x']],
     ['pre$(addprefix $(NOPE),a)-x ok', ['ok']],
   ])('reads the functions of a target list: %s', (list, targets) => {
-    const makefile = `V = a.c src/b.c lib\nP := pre-\n${list}: ;\nv-$(v): ;\n`
+    const makefile =
+      'V = a.c src/b.c lib\nP := pre-\ntwice = $(1)-$(1)\nedges = e $(1) f\nTW := twi\ntwi_X = tx\n' +
+      `${list}: ;\nv-$(v): ;\n`
     expect([...parseMakeTargets(makefile)].sort()).toEqual([...new Set(targets)].sort())
   })
 
@@ -1778,9 +2195,20 @@ describe('make targets that GNU make runs (#131)', () => {
     ],
     ['a loop over lines', '$(eval $(foreach m,a b,\\\n$(call inner,$(m))))\n'],
     ['a choice', '$(eval $(if $(X),,$(or $(strip $(call inner,x)),)))\n'],
+    ['a choice of lines', 'outer = $(if $(X),$(inner),$(call inner,y))\n$(eval $(outer))\n'],
     ['a call that calls itself', 'outer = $(inner)$(call outer,x)\n$(eval $(call outer,x))\n'],
     ['a name a variable holds', 'N := inner\n$(eval $(call $(N),x))\n$(eval $($(N)))\n'],
     ['a line in a known variable', 'N := add\nadd = $(eval $(call inner,x))\n$($(N))\n'],
+    ['a loop over names', '$(foreach t,inner,$(eval $(call $(t),x)))\n'],
+    ['a loop over parts of names', '$(foreach t,in,$(eval $(call $(t)ner,x)))\n'],
+    ['an argument', 'each = $(foreach i,$(2),$(eval $(call $(1),$(i))))\n$(call each,inner,a b)\n'],
+    [
+      'an argument of a define',
+      'define each\n$(foreach i,$(2),$(eval $(call $(1),$(i))))\nendef\n$(call each,inner,a b)\n',
+    ],
+    ['a function applied to it', '$(eval $(subst Q,foo,$(inner)))\n'],
+    ['a simple variable', 'R := $(call inner,x)\n$(eval $(R))\n'],
+    ['a loop over a list that is not known', '$(foreach m,$(LATE),$(eval $(call inner,$(m))))\n'],
   ])('reads a template that %s evaluates, and no other', (_name, makefile) => {
     const targets = parseMakeTargets(`${inner}${unused}${makefile}`)
     expect(targets).toContain('clean-all')
@@ -1794,24 +2222,21 @@ describe('make targets that GNU make runs (#131)', () => {
 
   it('reads a template that is defined after the variable that calls it', () => {
     const makefile = `R = $(call inner,x)\n${inner}${unused}$(eval $(R))\n`
-    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all'])
+    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all', 'clean-x'])
   })
 
   it.each([
     ['a name that is not known', '$(eval $(call $(N),x))\n'],
-    ['the name of a loop', '$(foreach t,inner,$(eval $(call $(t),x)))\n'],
-    ['a part of the name', '$(foreach t,in,$(eval $(call $(t)ner,x)))\n'],
+    ['a name of a loop that is not known', '$(foreach t,$(N),$(eval $(call $(t),x)))\n'],
+    ['a part of a name that is not known', '$(foreach t,$(N),$(eval $(call $(t)ner,x)))\n'],
     ['a reference in a reference', '$(eval $($(N)))\n'],
-    ['an argument', 'each = $(foreach i,$(2),$(eval $(call $(1),$(i))))\n$(call each,inner,a b)\n'],
-    [
-      'an argument of a define',
-      'define each\n$(foreach i,$(2),$(eval $(call $(1),$(i))))\nendef\n$(call each,inner,a b)\n',
-    ],
+    ['an argument that is not known', 'each = $(eval $(call $(1),x))\n$(call each,$(N))\n'],
     ['the argument of a caller', 'run = $(call $(1),x)\nadd = $(eval $(x))\n$(call run,add)\n'],
     ['a function that is not in the Makefile', '$(call add_rules,inner)\n'],
     ['a line that is not known', '$($(N))\n'],
-    ['a function applied to it', '$(eval $(subst Q,foo,$(inner)))\n'],
-    ['a variable that is not known', 'R := $(call inner,x)\n$(eval $(R))\n'],
+    ['a function applied to it', '$(eval $(sort $(inner)))\n'],
+    ['a variable that is not known', 'R := $(shell cat rules)\n$(eval $(R))\n'],
+    ['templates that nest too deep', 'deep = $(call deep,$(1)x)\n$(eval $(call deep,x))\n'],
   ])('counts the names of every template when an eval reads %s', (_name, makefile) => {
     const targets = [...parseMakeTargets(`${inner}${unused}${makefile}`)].sort()
     expect(targets).toEqual(['clean-all', 'lint'])
@@ -1824,11 +2249,140 @@ describe('make targets that GNU make runs (#131)', () => {
 
   it('counts the names of a template with a computed name', () => {
     const makefile = `define $(X)_T\nfoo: ;\nendef\n${inner}$(eval $(call inner,x))\n`
-    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all'])
+    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all', 'clean-x'])
     expect([...parseMakeTargets(`${makefile}$(eval $($(X)_T))\n`)].sort()).toEqual([
       'clean-all',
+      'clean-x',
       'foo',
     ])
+  })
+
+  // Each argument is unknown to acd, so `build-…` stays unknown and `lint` does not.
+  it.each([
+    ['a shell command', '$(eval $(call TPL,$(shell echo api)))\n'],
+    ['files', '$(eval $(call TPL,$(wildcard api)))\n'],
+    ['a variable of the environment', '$(eval $(call TPL,$(SERVICE)))\n'],
+    ['a variable set in a conditional', 'ifdef CI\nS := api\nendif\n$(eval $(call TPL,$(S)))\n'],
+    ['a loop over a shell command', '$(foreach s,$(shell echo api),$(eval $(call TPL,$(s))))\n'],
+    ['a list with one such part', '$(eval $(call TPL,$(addprefix a,pi $(NOPE))))\n'],
+    ['a function that is not read', '$(eval $(call TPL,$(firstword api web)))\n'],
+    ['a call passing it on', 'outer = $(call TPL,$(1))\n$(eval $(call outer,$(shell echo api)))\n'],
+    ['more arguments than are read', `$(eval $(call TPL,api${',x'.repeat(100)}))\n`],
+  ])('keeps names from an argument unknown that comes from %s', async (_name, makefile) => {
+    const template = 'define TPL\nlint build-$(1) $(1)-t: ;\nx$(1): ;\n%-$(1): ;\nendef\n'
+    await write('Makefile', template + makefile)
+    const goals = ['lint', 'build-api', 'build-apy', 'build-', 'api-t', '-t', 'xapi', 'x', 'q-api']
+    await write(
+      'AGENTS.md',
+      `\`\`\`sh\n${goals.map((goal) => `make ${goal}`).join('\n')}\n\`\`\`\n`,
+    )
+    const reported = (await makeIssues()).map((issue) => /"(.*)"$/.exec(issue)?.[1])
+    expect(reported).toEqual(goals.filter((goal) => goal !== 'lint' && !goal.startsWith('-')))
+  })
+
+  // `lit` is a rule whatever the unknown part is.
+  it.each([
+    ['a variable', 'V = lit: ; echo $(shell date)\n$(eval $(strip $(V)))\n', ['lit']],
+    ['its own argument', '$(eval $(strip lit: $(NOPE) ;))\n', ['lit']],
+    ['a choice', '$(eval $(strip $(if $(NOPE),aa: ;,lit: ;)))\n', ['aa', 'lit']],
+    ['a call', 'R = $(1): ; echo $(NOPE)\n$(eval $(strip $(call R,lit)))\n', ['lit']],
+    ['a line', '$(strip lit $(NOPE)-x: ;)\n', ['lit']],
+    [
+      'a long define',
+      `define V\nlit: ; ${'x '.repeat(40_000)}\nendef\n$(eval $(strip $(V)))\n`,
+      ['lit'],
+    ],
+  ])('keeps what is known in a strip of %s', (_name, makefile, targets) => {
+    expect([...parseMakeTargets(makefile)].sort()).toEqual(targets)
+  })
+
+  it('reads both sides of a choice that is a line of its own', () => {
+    expect([...parseMakeTargets('$(if $(NOPE),aa: ;,bb: ;)\n$(or $(NOPE),cc: ;)\n')]).toEqual([
+      'aa',
+      'bb',
+      'cc',
+    ])
+    const value = 'V = $(if $(NOPE),aa: ;,bb: ;)\n$(eval $(value V))\n'
+    expect([...parseMakeTargets(value)]).toEqual(['aa', 'bb'])
+    expect([...parseMakeTargets('x$(if $(NOPE),aa: ;,bb: ;)\n')]).toEqual([])
+    const assigns = 'V := old\n$(if $(NOPE),V := new,aa: ;)\n$(V): ;\n'
+    expect([...parseMakeTargets(assigns)]).toEqual(['aa', 'old'])
+  })
+
+  it.each([
+    [
+      'a loop',
+      '$(foreach s,a b,$(eval s := z)$(eval x-$(s): ;))\n$(s)-z: ;\n',
+      ['x-a', 'x-b', 'z-z'],
+    ],
+    [
+      'a loop, which it adds to',
+      't := G\n$(foreach t,a b,$(eval t += z)$(eval x-$(t): ;))\n$(t): ;\n',
+      ['b', 'x-a', 'x-b', 'z'],
+    ],
+    [
+      'a loop, unless it is set',
+      '$(foreach s,a b,$(eval s ?= z)$(eval x-$$(s): ;))\n',
+      ['x-a', 'x-b'],
+    ],
+    ['a call', 'f = $(eval 1 := z)$(eval x-$(1): ;)\n$(call f,a)\ng-$(1): ;\n', ['g-z', 'x-a']],
+    [
+      'a loop named like a define',
+      'define T\nlit: ;\nendef\n$(foreach T,a b,$(eval x-$(T): ;))\n$(eval $(T))\n',
+      ['lit', 'x-a', 'x-b'],
+    ],
+  ])(
+    'gives a variable its value outside when text assigns it in %s',
+    (_name, makefile, targets) => {
+      expect([...parseMakeTargets(makefile)].sort()).toEqual(targets)
+    },
+  )
+
+  it.each([
+    ['a known one', 'P := x\n$(P)_BIN := app\n', ['app']],
+    ['one with modifiers', 'P := x\nexport override $(P)_BIN = $(L)\nL := app\n', ['app']],
+    ['one that is added to', 'P := x\n$(P)_BIN += app\n', ['app', 'old']],
+    ['one that is set already', 'P := x\n$(P)_BIN ?= app\n', ['old']],
+    ['another', 'P := y\n$(P)_BIN := app\n', ['old']],
+    ['one that is known in part', 'P := $(shell echo x)\n$(P)_BIN := app\n', ['old']],
+    ['one that is not known at all', '$(P) := app\n', ['old']],
+  ])('assigns to a computed name: %s', (_name, makefile, targets) => {
+    expect([...parseMakeTargets(`x_BIN := old\n${makefile}$(x_BIN): ;\n`)].sort()).toEqual(targets)
+  })
+
+  it('keeps the value of a variable that an unknown computed name may be', async () => {
+    await write('Makefile', 'x_BIN := old\n$(PKG)_BIN := app\n$(x_BIN): ;\n')
+    await write('AGENTS.md', 'Run `make old` and `make odl`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "odl"',
+    ])
+  })
+
+  it('reads the known words of a list next to ones it does not know', () => {
+    const makefile =
+      'define T\nrun-$(1): ;\nendef\n$(foreach s,api $(shell echo web),$(eval $(call T,$(s))))\n'
+    expect([...parseMakeTargets(makefile)]).toEqual(['run-api'])
+  })
+
+  it('does not know a variable that text sets which make may not evaluate', () => {
+    const makefile = 'A := a\nB := b\n$(if $(X),$(eval A := c))\n$(eval B := d)\n$(A)-x $(B)-x: ;\n'
+    expect([...parseMakeTargets(makefile)]).toEqual(['d-x'])
+  })
+
+  it('checks nothing against a Makefile whose templates write more than is read', async () => {
+    const words = Array.from({ length: 1_000 }, (_, i) => `w${i}`).join(' ')
+    const loops = (outer: string, inner: string) =>
+      `L := ${words}\nS := a b\ndefine T\n$(1)-$(2): ;\nendef\nlint: ;\n` +
+      `$(foreach i,$(${outer}),$(foreach j,$(${inner}),$(eval $(call T,$(i),$(j)))))\n`
+    await write('AGENTS.md', 'Run `make lint`, `make w1-b` and `make gone`.\n')
+    await write('Makefile', loops('L', 'S'))
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "gone"',
+    ])
+    await write('Makefile', loops('L', 'L'))
+    expect(await makeIssues()).toEqual([])
+    await write('Makefile', 'T = $(call T,$(1)a)$(call T,$(1)b)\n$(eval $(call T,x))\n')
+    expect(await makeIssues()).toEqual([])
   })
 
   it('does not read a template that nothing evaluates', () => {
@@ -1863,6 +2417,18 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(await missing(rules.length + 20)).toEqual([all[0]])
     expect(await missing(rules.length)).toEqual([])
     expect(await missing(0)).toEqual([])
+  })
+
+  it('counts the bytes of a Makefile, not its characters', async () => {
+    const makefile = '#éééé\nall: ;\n'
+    await write('Makefile', makefile)
+    await write('AGENTS.md', 'Run `make gone`.\n')
+    const issues = async (makefileText: number) =>
+      (await auditRepoWithin({ makefileText }, tmpDir)).issues.filter(
+        (i) => i.category === 'command-alignment',
+      )
+    expect(await issues(17)).toHaveLength(1)
+    expect(await issues(makefile.length)).toEqual([])
   })
 
   it('stops at two levels of includes', () => {
