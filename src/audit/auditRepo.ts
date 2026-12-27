@@ -1003,10 +1003,15 @@ function toPosix(p: string): string {
   return p.replace(/\\/g, '/')
 }
 
-export async function auditRepo(
+export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Promise<AuditResult> {
+  return auditRepoWithin({ makefileText: MAX_MAKEFILE_TEXT }, repoPath, opts)
+}
+
+/** `auditRepo` with other limits, for tests; not part of the package's API. */
+export async function auditRepoWithin(
+  limits: AuditLimits,
   repoPath: string,
   opts: AuditOptions = {},
-  limits: AuditLimits = { makefileText: MAX_MAKEFILE_TEXT },
 ): Promise<AuditResult> {
   const absoluteRepo = path.resolve(repoPath)
   const disabled = new Set(opts.disabledChecks ?? [])

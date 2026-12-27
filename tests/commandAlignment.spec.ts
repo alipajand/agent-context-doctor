@@ -14,7 +14,7 @@ import {
   readMakefile,
   type ParsedMakefile,
 } from '../src/audit/makefile.js'
-import { auditRepo } from '../src/audit/auditRepo.js'
+import { auditRepo, auditRepoWithin } from '../src/audit/auditRepo.js'
 
 /** A Makefile whose `include` lines find no file. */
 function readAlone(makefile: string): ParsedMakefile {
@@ -1847,8 +1847,9 @@ describe('make targets that GNU make runs (#131)', () => {
     await write('b/Makefile', 'other: ;\n')
     await write('b/AGENTS.md', 'Run `make gone`.\n')
     const missing = async (makefileText?: number) => {
-      const limits = makefileText === undefined ? undefined : { makefileText }
-      const { issues } = await auditRepo(tmpDir, {}, limits)
+      const { issues } = await (makefileText === undefined
+        ? auditRepo(tmpDir)
+        : auditRepoWithin({ makefileText }, tmpDir))
       return issues
         .filter((i) => i.category === 'command-alignment')
         .map((i) => `${i.file} ${i.message}`)
