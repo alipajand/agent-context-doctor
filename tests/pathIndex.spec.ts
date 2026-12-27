@@ -20,6 +20,30 @@ async function write(rel: string): Promise<void> {
 }
 
 describe('createPathIndex', () => {
+  it('lists the paths a wildcard pattern matches, without entering links', async () => {
+    for (const rel of [
+      'mk/a.mk',
+      'mk/b.mk',
+      'mk/.c.mk',
+      'mk/d.txt',
+      'mods/x/r.mk',
+      'mods/y/s.mk',
+    ]) {
+      await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
+      await fs.writeFile(path.join(tmpDir, rel), '')
+    }
+    await fs.symlink(path.join(tmpDir, 'mk'), path.join(tmpDir, 'mods/z'))
+    const index = createPathIndex(tmpDir)
+    expect(await index.matching('mk/*.mk', 10)).toEqual(['mk/a.mk', 'mk/b.mk'])
+    expect(await index.matching('mk/*.mk', 1)).toEqual(['mk/a.mk'])
+    expect(await index.matching('m?/*a*k', 10)).toEqual(['mk/a.mk'])
+    expect(await index.matching('mk/.*.mk', 10)).toEqual(['mk/.c.mk'])
+    expect(await index.matching('mods/*/*.mk', 10)).toEqual(['mods/x/r.mk', 'mods/y/s.mk'])
+    expect(await index.matching('mods/*/r.mk', 10)).toEqual(['mods/x/r.mk'])
+    expect(await index.matching('*/', 10)).toEqual([])
+    expect(await index.matching('nope/*.mk', 10)).toEqual([])
+  })
+
   it('finds names and suffixes, and tells directories from files', async () => {
     await write('packages/a/src/server/dev-server.ts')
     await write('docs/guide.md')
