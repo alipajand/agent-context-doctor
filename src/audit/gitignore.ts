@@ -14,7 +14,7 @@ const MAX_PATH_SEGMENTS = 32
 const MAX_SEGMENT_LENGTH = 255
 const MAX_MATCH_STEPS = 20_000_000
 
-type Budget = { left: number }
+export type Budget = { left: number }
 
 type Token =
   | { kind: 'star' }
@@ -23,7 +23,7 @@ type Token =
   | { kind: 'class'; negated: boolean; ranges: Array<[string, string]> }
 
 /** A path segment pattern, or `**` for any number of segments. */
-type Segment = Token[] | 'globstar'
+export type Segment = Token[] | 'globstar'
 
 type Rule = { segments: Segment[]; anchored: boolean; negated: boolean; dirOnly: boolean }
 
@@ -62,7 +62,7 @@ function parseClass(glob: string, start: number): { token: Token; end: number } 
   return { token: { kind: 'class', negated, ranges }, end: i + 1 }
 }
 
-function tokenize(glob: string): Token[] {
+export function tokenize(glob: string): Token[] {
   const tokens: Token[] = []
   let i = 0
   while (i < glob.length) {
@@ -132,7 +132,7 @@ function matchSegment(tokens: Token[], text: string, budget: Budget): boolean {
 
 // Match pattern segments against path segments, `**` spanning zero or more.
 // Memoised, so the cost is bounded by pattern segments × path segments.
-function matchSegments(pattern: Segment[], parts: string[], budget: Budget): boolean {
+export function matchSegments(pattern: Segment[], parts: string[], budget: Budget): boolean {
   const memo = new Map<number, boolean>()
   const go = (p: number, s: number): boolean => {
     if (--budget.left < 0) return false

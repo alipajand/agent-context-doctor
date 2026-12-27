@@ -100,6 +100,40 @@ describe('loadConfig', () => {
     expect(config?.rules?.allowedMissingScripts).toEqual(['validate', 'deploy'])
   })
 
+  it('loads allowedMissingPaths from rules and rejects unsafe patterns', async () => {
+    const file = path.join(tmpDir, '.acdrc')
+    await fs.writeFile(file, JSON.stringify({ rules: { allowedMissingPaths: ['.squad/log/**'] } }))
+    expect((await loadConfig(tmpDir))?.rules?.allowedMissingPaths).toEqual(['.squad/log/**'])
+
+    for (const pattern of ['{a,'.repeat(20) + 'a' + '}'.repeat(20), '{a,b}'.repeat(11)]) {
+      await fs.writeFile(file, JSON.stringify({ rules: { allowedMissingPaths: [pattern] } }))
+      await expect(loadConfig(tmpDir)).rejects.toThrow(/allowedMissingPaths\.0: pattern/)
+      await expect(auditRepo(tmpDir, { allowedMissingPaths: [pattern] })).rejects.toThrow(
+        /allowedMissingPaths\[0\]/,
+      )
+    }
+  })
+
+  it('rejects empty, long and too many allowedMissingPaths patterns', async () => {
+    const file = path.join(tmpDir, '.acdrc')
+    const load = async (allowedMissingPaths: string[]) => {
+      await fs.writeFile(file, JSON.stringify({ rules: { allowedMissingPaths } }))
+      return loadConfig(tmpDir)
+    }
+    const longest = 'x'.repeat(256)
+    await expect(load(Array.from({ length: 1_000 }, () => longest))).resolves.toBeTruthy()
+
+    const many = Array.from({ length: 340_000 }, () => '')
+    for (const [patterns, inConfig, inApi] of [
+      [['docs/**', ''], /allowedMissingPaths\.1: pattern is empty$/, /Paths\[1\] is empty$/],
+      [[`${longest}x`], /\.0: pattern is longer than 256 characters$/, /Paths\[0\] is longer than/],
+      [many, /allowedMissingPaths: has more than 1000 patterns$/, /Paths has more than 1000/],
+    ] as const) {
+      await expect(load([...patterns])).rejects.toThrow(inConfig)
+      await expect(auditRepo(tmpDir, { allowedMissingPaths: [...patterns] })).rejects.toThrow(inApi)
+    }
+  })
+
   it('throws when .acdrc is not a regular file', async () => {
     await fs.mkdir(path.join(tmpDir, '.acdrc'))
     await expect(loadConfig(tmpDir)).rejects.toThrow('not a regular file')
@@ -215,6 +249,60 @@ describe('allowedMissingScripts', () => {
     const result = await auditRepo(tmpDir, { allowedMissingScripts: ['validate'] })
     expect(result.issues.some((i) => i.message.includes('validate'))).toBe(false)
     expect(result.issues.some((i) => i.message.includes('release'))).toBe(true)
+  })
+})
+
+// ── allowedMissingPaths integration ──────────────────────────────────────────
+
+describe('allowedMissingPaths', () => {
+  const missing = async (allowedMissingPaths?: string[]) =>
+    (await auditRepo(tmpDir, { allowedMissingPaths })).issues
+      .filter((i) => i.category === 'broken-references')
+      .map((i) => /"(.*)"$/.exec(i.message)?.[1])
+      .sort()
+
+  beforeEach(async () => {
+    await fs.mkdir(path.join(tmpDir, 'packages/a'), { recursive: true })
+    await fs.writeFile(
+      path.join(tmpDir, 'AGENTS.md'),
+      '# Agents\n\nScan `.squad/log/` and `.squad/log/today.md`.\nSee [the guide](docs/guide.md).\n',
+    )
+  })
+
+  it('skips only the missing paths a pattern matches', async () => {
+    expect(await missing()).toEqual(['.squad/log/', '.squad/log/today.md', 'docs/guide.md'])
+    expect(await missing(['.squad/log/**'])).toEqual(['docs/guide.md'])
+    expect(await missing(['.squad/log'])).toEqual(['.squad/log/today.md', 'docs/guide.md'])
+    expect(await missing(['log/**', 'guide.md', '.squad/*.md'])).toHaveLength(3)
+  })
+
+  it('matches the path resolved from the instruction file directory or the root', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '# Agents\n')
+    await fs.writeFile(path.join(tmpDir, 'packages/a/AGENTS.md'), 'Results are in `out/raw/`.\n')
+    expect(await missing()).toEqual(['out/raw/'])
+    expect(await missing(['packages/a/out/**'])).toEqual([])
+    expect(await missing(['packages/b/out/**'])).toEqual(['out/raw/'])
+    expect(await missing(['out/**'])).toEqual([])
+  })
+
+  it('never reports a path that exists, and leaves other checks alone', async () => {
+    await fs.mkdir(path.join(tmpDir, 'docs'))
+    await fs.writeFile(path.join(tmpDir, 'docs/guide.md'), '# Guide\n')
+    const others = async (allowedMissingPaths?: string[]) =>
+      (await auditRepo(tmpDir, { allowedMissingPaths })).issues
+        .filter((i) => i.category !== 'broken-references')
+        .map((i) => i.id)
+    expect(await missing(['docs/**'])).toEqual(['.squad/log/', '.squad/log/today.md'])
+    expect(await others(['**'])).toEqual(await others())
+    expect(await missing(['**'])).toEqual([])
+  })
+
+  it('does not let an allowed path stand in for a missing alternative', async () => {
+    await fs.writeFile(
+      path.join(tmpDir, 'AGENTS.md'),
+      '# Agents\n\nRead `conf/a.yml`, or `conf/b.yml` if it is missing.\n',
+    )
+    expect(await missing(['conf/b.yml'])).toEqual(['conf/a.yml'])
   })
 })
 

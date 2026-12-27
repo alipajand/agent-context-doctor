@@ -94,6 +94,44 @@ export function unsafeIgnorePatternReason(pattern: string): string | undefined {
   return current > MAX_BRACE_EXPANSIONS ? tooMany : undefined
 }
 
+/** Most `allowedMissingPaths` patterns, as for the rules read from one `.gitignore`. */
+export const MAX_ALLOWED_PATHS = 1_000
+
+/** Longest `allowedMissingPaths` pattern, as for a `.gitignore` rule. */
+export const MAX_ALLOWED_PATH_LENGTH = 256
+
+/**
+ * Why a list of `allowedMissingPaths` patterns is rejected, with the index of
+ * the first bad one, or `undefined`. Unlike `ignoreFiles`, which a glob
+ * library reads once, these are matched against every missing reference, so
+ * their number and length are bounded too.
+ */
+export function unsafeAllowedPathsReason(
+  patterns: readonly string[],
+): { index?: number; reason: string } | undefined {
+  if (patterns.length > MAX_ALLOWED_PATHS) {
+    return { reason: `has more than ${MAX_ALLOWED_PATHS} patterns` }
+  }
+  for (const [index, pattern] of patterns.entries()) {
+    const reason =
+      pattern === ''
+        ? 'is empty'
+        : pattern.length > MAX_ALLOWED_PATH_LENGTH
+          ? `is longer than ${MAX_ALLOWED_PATH_LENGTH} characters`
+          : unsafeIgnorePatternReason(pattern)
+    if (reason) return { index, reason }
+  }
+  return undefined
+}
+
+/** Throw when `allowedMissingPaths` has a pattern that is empty or unsafe to match. */
+export function assertSafeAllowedPaths(patterns: readonly string[]): void {
+  const unsafe = unsafeAllowedPathsReason(patterns)
+  if (!unsafe) return
+  const at = unsafe.index === undefined ? '' : `[${unsafe.index}]`
+  throw new Error(`allowedMissingPaths${at} ${unsafe.reason}`)
+}
+
 /** Throw when any ignore pattern is unsafe to pass to the glob. */
 export function assertSafeIgnorePatterns(patterns: readonly string[]): void {
   for (const [index, pattern] of patterns.entries()) {

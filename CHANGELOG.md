@@ -8,6 +8,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `rules.allowedMissingPaths` in `.acdrc` lists glob patterns of paths that `broken-references` should expect to be absent, such as state a tool writes at run time (`.squad/log/**`), so a repository can declare them once instead of suppressing each line ([#130](https://github.com/alipajand/agent-context-doctor/issues/130)). It parallels `allowedMissingScripts`: only missing paths that match are skipped, and other checks are unaffected. Patterns have the same brace limits as `ignoreFiles`, and there may be 1000 of at most 256 characters.
+
 ### Fixed
 
 - `broken-references` no longer reports paths in `.pnpm/`, `.pnpm-store/` and `.yarn/unplugged/`, which are dependency directories like `node_modules/` ([#130](https://github.com/alipajand/agent-context-doctor/issues/130)). On the benchmark corpus its precision rises from 55.2% (37 true, 30 false) to 56.1% (37 true, 29 false), and it still finds all 37 known stale references. The other classes of the issue (a branch that holds a tool's output, names after a run-time path, "logs every … to", a precedence list cut off from its lead-in) were tried, hid stale references, and are listed with the counter-examples under "Known tradeoffs" in [docs/CHECKS.md](docs/CHECKS.md).
