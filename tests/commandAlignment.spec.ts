@@ -2254,11 +2254,18 @@ describe('make targets that GNU make runs (#131)', () => {
     ['one that is added to', 'P := x\n$(P)_BIN += app\n', ['app', 'old']],
     ['one that is set already', 'P := x\n$(P)_BIN ?= app\n', ['old']],
     ['another', 'P := y\n$(P)_BIN := app\n', ['old']],
-    ['one that may be it', 'P := $(shell echo x)\n$(P)_BIN := app\n', []],
-    ['one that cannot be it', 'P := $(shell echo x)\n$(P)_SRC := app\n', ['old']],
+    ['one that is known in part', 'P := $(shell echo x)\n$(P)_BIN := app\n', ['old']],
     ['one that is not known at all', '$(P) := app\n', ['old']],
   ])('assigns to a computed name: %s', (_name, makefile, targets) => {
     expect([...parseMakeTargets(`x_BIN := old\n${makefile}$(x_BIN): ;\n`)].sort()).toEqual(targets)
+  })
+
+  it('keeps the value of a variable that an unknown computed name may be', async () => {
+    await write('Makefile', 'x_BIN := old\n$(PKG)_BIN := app\n$(x_BIN): ;\n')
+    await write('AGENTS.md', 'Run `make old` and `make odl`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "odl"',
+    ])
   })
 
   it('reads the known words of a list next to ones it does not know', () => {

@@ -649,25 +649,6 @@ function computedAssignment(line: string): [string, string, string, string] | nu
   return [before + rest.slice(0, from + operator.length), modifiers, written, operator]
 }
 
-/**
- * Forgets the values of the variables that `name`, which is known in part, may
- * be. One of which nothing is known at the start or end may be any variable;
- * those keep their values.
- */
-function forgetVariables(state: State, name: string): void {
-  const parts = name.split(STAND_INS)
-  const [start] = parts
-  const end = parts.at(-1) ?? ''
-  if (start === '' && end === '') return
-  if (!charge(state, 'value', state.variables.size)) return
-  for (const variable of state.variables.keys()) {
-    if (variable.length < start.length + end.length || state.overridden.has(variable)) continue
-    if (variable.startsWith(start) && variable.endsWith(end)) {
-      state.variables.set(variable, UNKNOWN_VALUE)
-    }
-  }
-}
-
 function assign(
   state: State,
   name: string,
@@ -1040,8 +1021,8 @@ function* readLines(state: State, lines: readonly string[]): Reading {
       if (written.includes('$')) yield* readEvaluated(state, written)
       const name = expand(state, written)
       if (HAS_STAND_IN.test(name)) {
+        // The variables it may be keep their values, or targets that make builds are reported.
         yield* readEvaluated(state, value)
-        if (operator !== '?=') forgetVariables(state, name)
         continue
       }
       // `=` and `?=` keep the text; the others expand it here.
