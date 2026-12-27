@@ -475,8 +475,10 @@ const MAX_MAKE_INCLUDES = 20
 // Names looked up for them, and names with a wildcard.
 const MAX_MAKE_INCLUDE_NAMES = 400
 const MAX_MAKE_INCLUDE_WILDCARDS = 20
-// Text of included files kept for the other Makefiles that include them.
-const MAX_CACHED_INCLUDES = 64 * 1024 * 1024
+// Text of Makefiles read in an audit, where a file counts each time another
+// Makefile includes it. That is a few seconds of work, and hundreds of times
+// what large repositories hold.
+const MAX_MAKEFILE_TEXT = 64 * 1024 * 1024
 // Names with only a variable that are looked up for make's built-in rules.
 const MAX_VARIABLE_TARGETS = 100
 
@@ -485,6 +487,9 @@ function escapesRoot(rel: string): boolean {
   return rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)
 }
 
+/** How much an audit reads; tests set less. */
+export type AuditLimits = { makefileText: number }
+
 /** How the Makefiles of a repository are read; paths are repo-relative. */
 type MakefileAccess = {
   readIn: (dir: string) => Promise<ParsedMakefile | null>
@@ -492,12 +497,22 @@ type MakefileAccess = {
   exists: (rel: string) => Promise<boolean>
   /** Paths a pattern with `*` and `?` matches. */
   matching: PathIndex['matching']
+  /** How much more text may be read. */
+  text: { left: number }
+}
+
+const INCOMPLETE: ParsedMakefile = {
+  targets: new Set(),
+  patterns: [],
+  variableTargets: [],
+  incomplete: true,
 }
 
 /**
  * Targets and rules of the Makefile at the repo-relative `rel`, run in `dir`,
  * including the files it `include`s (read from `dir`, as make does), or null
- * when the file is missing or empty.
+ * when the file is missing or empty. Incomplete, whatever it defines, once the
+ * audit has read as much Makefile text as it may.
  */
 async function readMakefileAt(
   read: RepoReader,
@@ -508,6 +523,8 @@ async function readMakefileAt(
 ): Promise<ParsedMakefile | null> {
   const content = await read(rel)
   if (content === '') return null
+  access.text.left -= content.length
+  if (access.text.left < 0) return INCOMPLETE
   const named: number[] = [0, 0]
   const matched: number[] = [0, 0]
   let lookups = 0
@@ -537,6 +554,8 @@ async function readMakefileAt(
         texts.push(text)
       }
     }
+    for (const text of texts) access.text.left -= text?.length ?? 0
+    if (access.text.left < 0) return INCOMPLETE
     step = steps.next(texts)
   }
   const parsed = step.value
@@ -582,18 +601,12 @@ async function builtWithoutRule(
   return false
 }
 
-/** Reads files that several Makefiles include once, up to `MAX_CACHED_INCLUDES`. */
+/** Reads files that several Makefiles include once. */
 function createIncludeReader(read: RepoReader): RepoReader {
   const texts = new Map<string, string>()
-  let cached = 0
   return async (rel) => {
-    const known = texts.get(rel)
-    if (known !== undefined) return known
-    const text = await read(rel)
-    if (cached + text.length <= MAX_CACHED_INCLUDES) {
-      cached += text.length
-      texts.set(rel, text)
-    }
+    const text = texts.get(rel) ?? (await read(rel))
+    texts.set(rel, text)
     return text
   }
 }
@@ -615,6 +628,7 @@ function createMakefileAccess(
   read: RepoReader,
   paths: PathIndex,
   exists: MakefileAccess['exists'],
+  maxText: number,
 ): MakefileAccess {
   const cache = new Map<string, Promise<ParsedMakefile | null>>()
   const once = (
@@ -636,6 +650,7 @@ function createMakefileAccess(
     readIn: (dir) => once(dir, () => readMakefileIn(readAt, dir)),
     exists,
     matching: (pattern, limit) => paths.matching(pattern, limit),
+    text: { left: maxText },
   }
   return access
 }
@@ -654,6 +669,7 @@ const WILDCARD_WORK = 2_000
  * another of its pattern rules builds. As in make, no rule is used twice in
  * such a chain, a `::` rule starts none, and a match-anything rule is neither
  * part of one nor used when the pattern of another rule matches the goal.
+ * A Makefile that was not fully read may build anything.
  */
 async function builtByRule(
   access: MakefileAccess,
@@ -663,6 +679,7 @@ async function builtByRule(
   work: { left: number },
   forwarded = false,
 ): Promise<boolean> {
+  if (parsed.incomplete) return true
   // Without `used`, through no other pattern rule.
   const available = async (need: string, used: readonly number[] | null): Promise<boolean> => {
     if (parsed.targets.has(makeTargetName(need))) return true
@@ -695,7 +712,7 @@ async function builtByRule(
       if (needs === null) continue
       work.left -= needs.length
       if (await allAvailable(needs, rule.terminal ? null : [...used, index])) return true
-      matched = false
+      if (!rule.assumed) matched = false
     }
     return matched
   }
@@ -752,7 +769,8 @@ function directoryCandidates(names: readonly string[], fileDir: string): string[
  * command runs in (a named one, or else the file's own); see `builtByRule`.
  * A command with `-f file` is checked against that file, from where it runs;
  * a file that does not exist defines nothing when another Makefile is in
- * scope. Null for a command when no Makefile is in scope.
+ * scope. Null for a command when no Makefile is in scope. A command whose
+ * Makefile was not fully read is not checked, so its own goal is the answer.
  */
 async function makeTargetsFor(
   filePath: string,
@@ -764,13 +782,15 @@ async function makeTargetsFor(
   const ancestors = ancestorDirs(filePath)
   const own = ancestors[0] ?? ''
   const work = { left: MAX_RULE_WORK }
-  const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
-    let all: Set<string> | null = null
+  type Union = { targets: Set<string>; incomplete: boolean }
+  const union = async (dirs: Iterable<string>): Promise<Union | null> => {
+    let all: Union | null = null
     for (const dir of new Set(dirs)) {
       const parsed = await access.readIn(dir)
       if (parsed === null) continue
-      all ??= new Set<string>()
-      for (const target of parsed.targets) all.add(target)
+      all ??= { targets: new Set(), incomplete: false }
+      all.incomplete ||= parsed.incomplete === true
+      for (const target of parsed.targets) all.targets.add(target)
     }
     return all
   }
@@ -799,21 +819,22 @@ async function makeTargetsFor(
       byRef.set(key(ref), await chosenMakefileTargets(ref, ref.makefile, runsIn ?? [own, '']))
       continue
     }
-    let targets: ReadonlySet<string> | null
+    let scope: Union | null
     let patternDirs: readonly string[] = [own]
     if (runsIn !== null) {
       const there = await union(runsIn)
-      targets = there ?? wide
+      scope = there ?? wide
       if (there !== null) patternDirs = runsIn
     } else if (ref.sessionDir === '') {
-      targets = await union(ancestors)
+      scope = await union(ancestors)
     } else {
-      targets = wide
+      scope = wide
     }
-    if (targets !== null && !targets.has(goal) && (await patternIn(patternDirs, goal))) {
-      targets = new Set([goal])
-    }
-    byRef.set(key(ref), targets)
+    const built =
+      scope !== null &&
+      !scope.targets.has(goal) &&
+      (scope.incomplete || (await patternIn(patternDirs, goal)))
+    byRef.set(key(ref), built ? new Set([goal]) : (scope?.targets ?? null))
   }
   return (ref) => byRef.get(key(ref)) ?? null
 
@@ -982,7 +1003,11 @@ function toPosix(p: string): string {
   return p.replace(/\\/g, '/')
 }
 
-export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Promise<AuditResult> {
+export async function auditRepo(
+  repoPath: string,
+  opts: AuditOptions = {},
+  limits: AuditLimits = { makefileText: MAX_MAKEFILE_TEXT },
+): Promise<AuditResult> {
   const absoluteRepo = path.resolve(repoPath)
   const disabled = new Set(opts.disabledChecks ?? [])
   const allowedScripts = new Set(opts.allowedMissingScripts ?? [])
@@ -1045,8 +1070,11 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     dependenciesOf: createDependencyLookup(readIndexed),
   }
 
-  const makefiles = createMakefileAccess(readIndexed, paths, (rel) =>
-    referenceContext.existsInside(path.resolve(absoluteRepo, rel)),
+  const makefiles = createMakefileAccess(
+    readIndexed,
+    paths,
+    (rel) => referenceContext.existsInside(path.resolve(absoluteRepo, rel)),
+    limits.makefileText,
   )
 
   // Structural checks see a file together with everything it delegates to

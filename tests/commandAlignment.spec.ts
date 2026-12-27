@@ -1413,6 +1413,48 @@ describe('make targets that GNU make runs (#131)', () => {
       ['app', 'lib-x'],
     ],
     [
+      'an override that does nothing, as the variable is set',
+      {
+        Makefile:
+          'V := a\noverride V ?= b\nV := c\n$(V): ;\noverride W ?= d\nW := e\n$(W): ;\n' +
+          'X := $(shell f)\noverride X ?= g\nX := h\n$(X) i: ;\n',
+      },
+      ['c', 'd', 'i'],
+      ['a', 'b', 'e', 'g'],
+    ],
+    [
+      'lines joined with one space for the blanks around the break',
+      {
+        Makefile:
+          'E :=\nS := $(E) $(E)\nV := a \\\n\t   b\\\n  \\\nc\n$(subst $(S),-,$(V)): ;\n' +
+          'define X\nd \\\n   e: ;\nendef\n$(eval $(subst $(S),-,$(X)))\nf:\n\t\\\n\techo g: h\n',
+      },
+      ['a-b-c', 'f'],
+      ['a------b-c', 'a-b--c', 'g', 'echo'],
+    ],
+    [
+      'names with only a variable, in a function that is not read as their list',
+      { Makefile: '$(strip a b c) d: W = x\n$(NOPE)x: ;\n' },
+      ['d'],
+      ['a', 'b', 'c'],
+    ],
+    [
+      'rules of one template that a pattern rule and a match-anything rule stand beside',
+      {
+        Makefile:
+          'define T\nt-%: nofile ;\nu-%: ;\nendef\n$(eval $(call $(N),x))\n' +
+          '%: Makefile\n\tsphinx-build -M $@ . out\n',
+      },
+      ['u-x', 'html'],
+      ['t-x', 'htlm'],
+    ],
+    [
+      'the first line of a template that no eval reads',
+      { Makefile: 'define T\nfoo: ;\nbar: ;\nendef\n$(T)\n' },
+      ['foo'],
+      ['bar'],
+    ],
+    [
       'the variable of a foreach, which hides one of the same name',
       { Makefile: 'v := app\n$(foreach v,a b,$(eval $(v)-x: ;))\n$(v)-y: ;\n' },
       ['app-y'],
@@ -1601,6 +1643,22 @@ describe('make targets that GNU make runs (#131)', () => {
       'names with only a variable',
       () => Array.from({ length: 40_000 }, (_, i) => `p${i}: A=1\n`).join(''),
     ],
+    [
+      'choices nested in an eval',
+      () => `$(eval ${many('$(if ,,', 120_000)}a${many(')', 120_000)})`,
+    ],
+    [
+      'templates that each call the next one twice',
+      () =>
+        `${Array.from({ length: 22 }, (_, i) => `define T${i}\n${many(`$(call T${i + 1})\n`, 2)}endef\n`).join('')}$(eval $(call T0))\n`,
+    ],
+    [
+      'templates that nothing evaluates, next to an eval that is not known',
+      () => `$(eval $(N))\n${many('define X\nfoo: ;\n$(eval $(X))\n$(call X)\nendef\n', 22_000)}`,
+    ],
+    ['calls of computed names', () => `X = $(eval a: b)\n${many('$(call $(X),x)\n', 60_000)}`],
+    ['long blanks around line breaks', () => many(`a${many(' ', 5_000)}\\\n`, 200)],
+    ['blanks without a line break', () => many(`x${many(' ', 5_000)}`, 200)],
     ['nested text functions', () => `X := ${many('$(strip ', 140_000)}`],
     ['closed nested functions', () => `X := ${many('$(sort ', 130_000)}a${many(')', 130_000)}`],
     [
@@ -1694,10 +1752,116 @@ describe('make targets that GNU make runs (#131)', () => {
     ['$(if a,b) $(or a,b) $(firstword a b) $(origin V) $(suffix a.c) ok', ['ok']],
     ['$(patsubst a,b) $(subst a,b) $(foreach v,a) ok', ['ok']],
     ['$(patsubst \\%,x,% a) ok', ['ok']],
+    ['$(patsubst ,x,a b) $(patsubst a b,x,a b) $(patsubst a ,x,a) ok', ['ok']],
+    ['z$(patsubst a%,%,a b)-x', ['z', 'b-x']],
+    ['z$(patsubst a%,,a b)-x', ['zb-x']],
+    ['z$(patsubst a,,a b)-x', ['z', 'b-x']],
     ['pre$(addprefix $(NOPE),a)-x ok', ['ok']],
   ])('reads the functions of a target list: %s', (list, targets) => {
     const makefile = `V = a.c src/b.c lib\nP := pre-\n${list}: ;\nv-$(v): ;\n`
     expect([...parseMakeTargets(makefile)].sort()).toEqual([...new Set(targets)].sort())
+  })
+
+  const inner = 'define inner\nclean-all: clean-$(1)\nclean-$(1): ;\nendef\n'
+  const unused = 'define USAGE\nlint: runs the linter\nendef\n'
+  const eachModule = '$(foreach m,a b,$(eval $(call outer,$(m))))\n'
+
+  it.each([
+    ['a call in a define', `define outer\n$(call inner,$(1))\nendef\n${eachModule}`],
+    ['a call next to rules', `define outer\nx-$(1): ;\n$(call inner,$(1))\nendef\n${eachModule}`],
+    ['a call in a variable', `outer = $(call inner,$(1))\n${eachModule}`],
+    ['a call without arguments', 'outer = $(call inner,x)\n$(eval $(outer))\n'],
+    ['a nested eval', `define outer\n$$(eval $$(call inner,$(1)))\nendef\n${eachModule}`],
+    [
+      'a nested loop',
+      `define outer\n$$(foreach i,x y,$$(eval $$(call inner,$$(i))))\nendef\n${eachModule}`,
+    ],
+    ['a loop over lines', '$(eval $(foreach m,a b,\n$(call inner,$(m))))\n'.replace('\n', '\\\n')],
+    ['a choice', '$(eval $(if $(X),,$(or $(strip $(call inner,x)),)))\n'],
+    ['a call that calls itself', 'outer = $(inner)$(call outer,x)\n$(eval $(call outer,x))\n'],
+    ['a name a variable holds', 'N := inner\n$(eval $(call $(N),x))\n$(eval $($(N)))\n'],
+    ['a line in a known variable', 'N := add\nadd = $(eval $(call inner,x))\n$($(N))\n'],
+  ])('reads a template that %s evaluates, and no other', (_name, makefile) => {
+    const targets = parseMakeTargets(`${inner}${unused}${makefile}`)
+    expect(targets).toContain('clean-all')
+    expect(targets).not.toContain('lint')
+  })
+
+  it.each(['my/tpl', 'tpl@x', 'my.tpl-x'])('reads a template named %s', (name) => {
+    const makefile = `define ${name}\nfoo: ;\nendef\n${unused}$(eval $(call ${name},1))\n`
+    expect([...parseMakeTargets(makefile)]).toEqual(['foo'])
+  })
+
+  it('reads a template that is defined after the variable that calls it', () => {
+    const makefile = `R = $(call inner,x)\n${inner}${unused}$(eval $(R))\n`
+    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all'])
+  })
+
+  it.each([
+    ['a name that is not known', '$(eval $(call $(N),x))\n'],
+    ['the name of a loop', '$(foreach t,inner,$(eval $(call $(t),x)))\n'],
+    ['a part of the name', '$(foreach t,in,$(eval $(call $(t)ner,x)))\n'],
+    ['a reference in a reference', '$(eval $($(N)))\n'],
+    ['an argument', 'each = $(foreach i,$(2),$(eval $(call $(1),$(i))))\n$(call each,inner,a b)\n'],
+    [
+      'an argument of a define',
+      'define each\n$(foreach i,$(2),$(eval $(call $(1),$(i))))\nendef\n$(call each,inner,a b)\n',
+    ],
+    ['the argument of a caller', 'run = $(call $(1),x)\nadd = $(eval $(x))\n$(call run,add)\n'],
+    ['a function that is not in the Makefile', '$(call add_rules,inner)\n'],
+    ['a line that is not known', '$($(N))\n'],
+    ['a function applied to it', '$(eval $(subst Q,foo,$(inner)))\n'],
+    ['a variable that is not known', 'R := $(call inner,x)\n$(eval $(R))\n'],
+  ])('counts the names of every template when an eval reads %s', (_name, makefile) => {
+    const targets = [...parseMakeTargets(`${inner}${unused}${makefile}`)].sort()
+    expect(targets).toEqual(['clean-all', 'lint'])
+  })
+
+  it('counts the names of a template that was only looked through for evals', () => {
+    const makefile = `N := inner\n${inner}add = $(eval x: ;)\nV := $(add)$($(N))\n$(eval $(M))\n`
+    expect([...parseMakeTargets(makefile)].sort()).toEqual(['clean-all', 'x'])
+  })
+
+  it('counts the names of a template with a computed name', () => {
+    const makefile = `define $(X)_T\nfoo: ;\nendef\n${inner}$(eval $(call inner,x))\n`
+    expect([...parseMakeTargets(makefile)]).toEqual(['clean-all'])
+    expect([...parseMakeTargets(`${makefile}$(eval $($(X)_T))\n`)].sort()).toEqual([
+      'clean-all',
+      'foo',
+    ])
+  })
+
+  it('does not read a template that nothing evaluates', () => {
+    const makefile = `${inner}${unused}$(eval V := $(shell date))\n$(1)_X = y\n$(info $(USAGE))\nall: ;\n`
+    expect([...parseMakeTargets(makefile)]).toEqual(['all'])
+  })
+
+  it('does not check commands of a Makefile past the limit of an audit', async () => {
+    const rules = `${'# filler\n'.repeat(100)}lint: ;\n`
+    await write('common.mk', rules)
+    await write('AGENTS.md', 'Run `make lint`, `make gone` and `make -f a/Makefile gone`.\n')
+    await write('Makefile', 'include common.mk\n')
+    await write('a/Makefile', 'include common.mk\n')
+    await write('a/AGENTS.md', 'Run `make lint` and `make gone`.\n')
+    await write('b/GNUmakefile', 'include common.mk\n')
+    await write('b/Makefile', 'other: ;\n')
+    await write('b/AGENTS.md', 'Run `make gone`.\n')
+    const missing = async (makefileText?: number) => {
+      const limits = makefileText === undefined ? undefined : { makefileText }
+      const { issues } = await auditRepo(tmpDir, {}, limits)
+      return issues
+        .filter((i) => i.category === 'command-alignment')
+        .map((i) => `${i.file} ${i.message}`)
+        .sort()
+    }
+    const gone = 'Instruction references missing make target: "gone"'
+    const all = ['AGENTS.md', 'AGENTS.md', 'a/AGENTS.md', 'b/AGENTS.md'].map((f) => `${f} ${gone}`)
+    expect(await missing()).toEqual(all)
+    expect(await missing(3 * (rules.length + 20))).toEqual(all)
+    // Room for one Makefile with what it includes, and then for none.
+    expect(await missing(rules.length + 20)).toEqual([all[0]])
+    expect(await missing(rules.length)).toEqual([])
+    expect(await missing(0)).toEqual([])
   })
 
   it('stops at two levels of includes', () => {

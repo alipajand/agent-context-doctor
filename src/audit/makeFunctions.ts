@@ -79,7 +79,11 @@ export function replacePattern(
   work: Work,
 ): string | null {
   if (pattern.includes('\\') || replacement.includes('\\')) return null
-  if (!pattern.includes('%')) return replaceWord(pattern, replacement, text, work)
+  if (!pattern.includes('%')) {
+    // Make matches such a pattern in ways of its own when it is not one word.
+    if (pattern === '' || /[ \t]/.test(pattern)) return null
+    return replaceWord(pattern, replacement, text, work)
+  }
   const stemOf = stemMatcher(pattern)
   const at = replacement.indexOf('%')
   const [before, after] = [replacement.slice(0, at), replacement.slice(at + 1)]
@@ -88,8 +92,10 @@ export function replacePattern(
     if (stem === null) return word
     return at === -1 ? replacement : before + stem + after
   }
-  const changed = [...each(text, change)].filter((word) => word !== '')
-  return joined(changed, work)
+  const changed = [...each(text, change)]
+  // Make leaves out the blank after a word it removes, but not when the
+  // replacement has a `%`: `z$(patsubst a%,%,a b)` is `z b`.
+  return joined(at === -1 ? changed.filter((word) => word !== '') : changed, work)
 }
 
 function filtered(patterns: string, text: string, keep: boolean, work: Work): string | null {

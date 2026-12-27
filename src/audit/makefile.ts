@@ -6,6 +6,8 @@ export type MakePatternRule = {
   prerequisites: string[]
   /** A `::` rule: make does not build its prerequisites through other pattern rules. */
   terminal?: true
+  /** From a template acd did not see evaluated: make may have the rule or not. */
+  assumed?: true
 }
 
 /**
@@ -26,6 +28,8 @@ export type ParsedMakefile = {
    * no rule in the Makefile, but make's built-in rules may build them.
    */
   variableTargets: string[]
+  /** Set when a limit kept part of the Makefile from being read. */
+  incomplete?: true
 }
 
 /** Files an `include` names, relative to where make runs; names may hold `*` and `?`. */
@@ -44,8 +48,8 @@ const MAX_PATTERN_RULES = 100
 const MAX_EXPANSION_DEPTH = 10
 const MAX_VALUE_LENGTH = 64 * 1024
 const MAX_EXPANDED_LENGTH = 4 * 1024 * 1024
-// How deep `$(eval …)` is followed into text that evaluates more.
-const MAX_EVAL_DEPTH = 10
+// How deep `$(eval …)` is followed through references and into text that evaluates more.
+const MAX_EVAL_DEPTH = 20
 // Only the start of a match-anything rule's recipe is read.
 const MAX_RECIPE_LINES = 20
 const MAX_RECIPE_LINE_LENGTH = 2000
@@ -72,10 +76,12 @@ const ENDEF_LINE = /^[ \t]*endef(?=[ \t#]|$)/
 const SPECIAL_TARGET = /^\.[A-Z_]+$/
 const VARIABLE_NAME = /^[^\s:#=,$(){}]+$/
 const SUBSTITUTION = /^[^\s:#=,$(){}]+:/
-const REFERENCE = /\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)/g
-const ONLY_REFERENCE = /^\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)[,)}]/
+const REFERENCE = /\$(?:[({](?:(?:call|value)[ \t]+)?([^\s:#=,$(){}]+)|([^\s:#=,$(){}]))/g
+const ONLY_REFERENCE = /^\$[({](?:(?:call|value)[ \t]+)?([^\s:#=,$(){}]+)[,)}]/
+// `$(call $(1),x)` and `$($(NAME))`: which variable it reads depends on another one.
+const COMPUTED = /\$[({](?:(?:call|value)[ \t]+)?[^\s:#=,$(){}]*\$/g
 const EVAL = /\$[({]eval[ \t]/
-const FOREACH_VARIABLE = /\$[({]foreach[ \t]+([\w.-]+)[ \t]*,/g
+const FOREACH_VARIABLE = /\$[({]foreach[ \t]+([^\s:#=,$(){}]+)[ \t]*,/g
 // A line that only prints.
 const PRINTS = /^[ \t]*\$[({](?:info|warning|error)[ \t]/
 
@@ -113,6 +119,8 @@ type State = {
   /** Names set in each open conditional; which branch make takes is not known. */
   conditionals: Set<string>[]
   defines: Map<string, string[]>
+  /** The text of each `define` that no `$(eval …)` was seen to read. */
+  unevaluated: Set<string[]>
   recipePrefix: string
   rule: OpenRule | null
   /** How much more text variables may expand to. */
@@ -122,6 +130,8 @@ type State = {
   /** How much more text may be looked through and read for `$(eval …)`. */
   evaluable: number
   evalDepth: number
+  /** The texts being read, so one that calls itself is read once. */
+  reading: Set<string>
   /** Whether the text of a variable holds an `$(eval …)`. */
   variablesEvaluate: boolean
   /** Names set by the evaluated text being read, or null outside of one. */
@@ -131,6 +141,10 @@ type State = {
   phony: Set<string>
   /** Whether something that may define any target could not be read. */
   unread: boolean
+  /** Whether an `$(eval …)` reads text acd cannot tell, so maybe that of any `define`. */
+  unresolved: boolean
+  /** Whether the text being read is a `define` that make may not evaluate. */
+  assuming: boolean
 }
 
 /**
@@ -302,7 +316,12 @@ function assign(
     return
   }
   if (state.overridden.has(name) && !override) return
-  if (override) state.overridden.add(name)
+  const before = state.variables.get(name)
+  // `override V ?= b` does nothing when V is set. When it is not known whether
+  // it is, V stays unknown whatever a later line assigns.
+  if (override && (operator !== '?=' || before === undefined || before.text === UNKNOWN)) {
+    state.overridden.add(name)
+  }
   // Make expands evaluated text before it sets what the text assigns, so the
   // rest of that text still sees the old value.
   if (state.assigned !== null) {
@@ -338,10 +357,11 @@ function assign(
 }
 
 /**
- * The index of the colon that ends the target list of a rule, or -1 when the
- * line is no rule. Colons inside `$(SRC:.c=.o)` and escaped ones do not count.
+ * The index of the character that ends the names at the start of `line`: the
+ * colon of a rule, the `=` of an assignment, `;` or `#`; -1 without one.
+ * Those inside `$(SRC:.c=.o)` and escaped ones do not count.
  */
-function ruleColon(line: string): number {
+function endOfNames(line: string): number {
   for (let i = 0; i < line.length; i++) {
     const char = line[i]
     if (char === '\\') i++
@@ -350,16 +370,29 @@ function ruleColon(line: string): number {
         i = closingBracket(line, i + 1)
         if (i === -1) return -1
       } else i++
-    } else if (char === ':') return i
-    else if (char === '=' || char === ';' || char === '#') return -1
+    } else if (char === ':' || char === '=' || char === ';' || char === '#') return i
   }
   return -1
 }
 
-/** Reads the rule on `line` into the state, and says whether there is one. */
+/** `text` with each reference replaced by `UNKNOWN`. */
+function withoutReferences(text: string): string {
+  let out = ''
+  let from = 0
+  for (let at = text.indexOf('$'); at !== -1; at = text.indexOf('$', from)) {
+    out += text.slice(from, at) + UNKNOWN
+    const end = /[({]/.test(text[at + 1] ?? '') ? closingBracket(text, at + 1) : at + 1
+    if (end === -1) return out
+    from = end + 1
+  }
+  return out + text.slice(from)
+}
+
+/** Reads the rule on `line`, if it is one; false when `line` is no assignment either. */
 function readRule(state: State, line: string): boolean {
-  const colon = ruleColon(line)
-  if (colon === -1) return false
+  const colon = endOfNames(line)
+  if (line[colon] === '=') return true
+  if (line[colon] !== ':') return false
   const terminal = line[colon + 1] === ':'
   const rest = line.slice(terminal ? colon + 2 : colon + 1)
   if (/^:?=/.test(rest)) return true
@@ -381,7 +414,7 @@ function readRule(state: State, line: string): boolean {
     .slice(0, colon)
     .replace(/&$/, '')
     .replace(/\\[ \t]/g, UNKNOWN)
-  const literal = setsVariable && new Set(words(list))
+  const literal = setsVariable && new Set(words(withoutReferences(list)))
   for (const word of words(expand(state, list))) {
     if (HAS_STAND_IN.test(word)) state.unread = true
     else if (word === '.PHONY') readPhony(state, needs)
@@ -434,6 +467,14 @@ function closeRule(state: State): void {
     state.unread = true
     return
   }
+  if (state.assuming) {
+    if (recipe.length === 0 || patterns.includes('%')) return
+    for (const target of patterns) {
+      if (++state.implicitTargets > MAX_PATTERN_RULES) return
+      state.parsed.patterns.push({ target, prerequisites, assumed: true })
+    }
+    return
+  }
   // A rule takes the place of the first one with the same prerequisites and
   // one of its patterns as the only target; without a recipe it cancels it.
   const replaced = state.implicit.findIndex(
@@ -459,7 +500,7 @@ function closeRule(state: State): void {
 /** The result, once the whole Makefile is read. */
 function finish(state: State): ParsedMakefile {
   const { parsed } = state
-  closeRule(state)
+  if (state.evaluable < 0) parsed.incomplete = true
   const catchAlls = state.implicit.filter((rule) => rule.patterns.includes('%'))
   for (const { patterns, prerequisites, terminal } of state.implicit) {
     // Make drops a match-anything rule for a name that a more specific
@@ -540,7 +581,8 @@ export const SPHINX_MODES: ReadonlySet<string> = new Set(
  * rule `%` counts only in the forms of `catchAllGoals`. Recipes are not run
  * and functions that look outside the Makefile not evaluated. A name that is
  * only given a variable counts when its rule may be in something that could not
- * be read.
+ * be read, and the text of a `define` that is not seen to be evaluated when an
+ * `$(eval …)` reads something acd cannot tell.
  */
 export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefile, IncludedTexts> {
   const state: State = {
@@ -551,27 +593,60 @@ export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefi
     overridden: new Set(),
     conditionals: [],
     defines: new Map(),
+    unevaluated: new Set(),
     recipePrefix: '\t',
     rule: null,
     expandable: MAX_EXPANDED_LENGTH,
     work: { length: MAX_VALUE_LENGTH, left: MAX_EXPANDED_LENGTH },
     evaluable: MAX_EXPANDED_LENGTH,
     evalDepth: 0,
+    reading: new Set(),
     variablesEvaluate: false,
     assigned: null,
     variableTargets: new Map(),
     phony: new Set(),
     unread: false,
+    unresolved: false,
+    assuming: false,
   }
   yield* readText(state, text, 0)
+  closeRule(state)
+  if (state.unresolved) yield* readUnevaluated(state)
   return finish(state)
 }
 
 type Reading = Generator<MakeInclude, void, IncludedTexts>
 
 function* readText(state: State, text: string, depth: number): Reading {
-  const lines = text.replace(STAND_INS, '').replace(/\r\n/g, '\n').replace(/\\\n/g, ' ').split('\n')
-  yield* readLines(state, lines, depth)
+  const lines = text.replace(STAND_INS, '').replace(/\r\n/g, '\n').split('\n')
+  yield* readLines(state, joinContinued(lines), depth)
+}
+
+/**
+ * Joins lines that end in `\`, with one space for the blanks around the break.
+ * Make keeps those blanks in a recipe, where they make no difference here.
+ */
+function joinContinued(lines: readonly string[]): string[] {
+  const joined: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const parts: string[] = []
+    for (; ; i++) {
+      const line = parts.length === 0 ? lines[i] : lines[i].replace(/^[ \t]+/, '')
+      let end = line.length
+      while (line[end - 1] === '\\') end--
+      const slashes = line.length - end
+      if (slashes % 2 === 0 || i === lines.length - 1) {
+        parts.push(line)
+        break
+      }
+      // An escaped `\` stays, and so does the tab a recipe line starts with.
+      if (slashes > 1) end += (slashes - 1) / 2
+      else while (end > 1 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
+      if (end > 0 || parts.length === 0) parts.push(line.slice(0, end))
+    }
+    joined.push(parts.join(' '))
+  }
+  return joined
 }
 
 function* readLines(state: State, lines: readonly string[], depth: number): Reading {
@@ -609,16 +684,45 @@ function* readLines(state: State, lines: readonly string[], depth: number): Read
       yield* readDirective(state, directive[1], line.slice(directive[0].length), depth)
       continue
     }
+    // Make expands evaluated text before it reads the lines, so there a
+    // reference may stand for several, also for the recipe of the rule above.
+    const lineReferences = state.assigned === null || isRecipe ? null : onlyReferences(line)
+    if (lineReferences !== null) {
+      yield* readReferences(state, lineReferences, depth)
+      continue
+    }
     closeRule(state)
     const evaluated = yield* readEvaluated(state, line, depth)
     // Make takes a line that starts with a tab for a recipe, never for a rule.
     if (isRecipe) continue
     // `$(RULE)` is read as the line it stands for.
     const rule = lineBehind(state, line)
-    if (!readRule(state, rule) && !evaluated && rule.includes('$') && !PRINTS.test(rule)) {
+    if (readRule(state, rule) || PRINTS.test(rule)) continue
+    if (state.assigned !== null || HAS_STAND_IN.test(rule)) setUnresolved(state)
+    else if (!evaluated && rule.includes('$')) {
       state.unread = true
+      const calls =
+        onlyReferences(rule)?.filter(({ text }) => /^(?:call[ \t]|[^\s:,]*\$)/.test(text)) ?? []
+      if (calls.some(({ text }) => calledText(state, text) === null)) setUnresolved(state)
     }
   }
+}
+
+/** Reads each `define` that was not seen to be evaluated, for the rules make may read there. */
+function* readUnevaluated(state: State): Reading {
+  state.assuming = true
+  state.assigned = new Set()
+  for (const lines of state.unevaluated) {
+    const length = lines.reduce((sum, line) => sum + line.length + 1, 0)
+    if (!spend(state, length)) break
+    yield* readLines(state, lines, 0)
+    closeRule(state)
+  }
+}
+
+function setUnresolved(state: State): void {
+  state.unread = true
+  state.unresolved = true
 }
 
 function* readDirective(state: State, word: string, rest: string, depth: number): Reading {
@@ -654,6 +758,7 @@ function readDefine(state: State, lines: readonly string[], start: number): numb
     else if (ENDEF_LINE.test(lines[end]) && --open === 0) break
   }
   const name = DEFINED_NAME.exec(lines[start])?.[1]
+  if (name === undefined) state.unevaluated.add(lines.slice(start + 1, end))
   const override = lines[start].trimStart().startsWith('override')
   if (name !== undefined && (override || !state.overridden.has(name))) {
     if (override) state.overridden.add(name)
@@ -665,6 +770,7 @@ function readDefine(state: State, lines: readonly string[], start: number): numb
     // Either branch of a conditional may be the one that defines it.
     if (inBranch !== undefined && other !== undefined) for (const line of body) other.push(line)
     else state.defines.set(name, body)
+    state.unevaluated.add(state.defines.get(name) ?? body)
     state.variablesEvaluate ||= body.some((line) => EVAL.test(line))
   }
   return end
@@ -683,16 +789,21 @@ function spend(state: State, length: number): boolean {
   return state.evaluable >= 0
 }
 
-/** The text a line that is only `$(NAME)` stands for when that is one line, or the line itself. */
+/**
+ * The text a line that is only `$(NAME)` stands for, or the line itself. Make
+ * reads that as one line: a rule in its first, and no other rules.
+ */
 function lineBehind(state: State, line: string): string {
   let text = line
   for (let depth = 0; depth < MAX_EXPANSION_DEPTH; depth++) {
     const reference = text.trim()
     const name = ONLY_REFERENCE.exec(reference)?.[1]
     if (name === undefined || closingBracket(reference, 1) !== reference.length - 1) return text
-    const lines = (textOf(state, name) ?? '').split('\n').filter((l) => l.trim() !== '')
-    if (lines.length !== 1) return text
-    text = lines[0]
+    const first = textOf(state, name)
+      ?.split('\n')
+      .find((l) => l.trim() !== '')
+    if (first === undefined) return text
+    text = first
   }
   return line
 }
@@ -713,14 +824,7 @@ function* readEvaluated(
     state.unread = true
     return true
   }
-  const shadow: Variable = { text: UNKNOWN, simple: true }
-  const shadowed = new Map<string, Variable | undefined>()
-  for (const [, name] of text.matchAll(FOREACH_VARIABLE)) {
-    if (shadowed.has(name)) continue
-    shadowed.set(name, state.variables.get(name))
-    state.variables.set(name, shadow)
-  }
-
+  const restore = hideLoopVariables(state, text)
   let evaluates = false
   let around = ''
   let from = 0
@@ -735,58 +839,139 @@ function* readEvaluated(
   }
   if (state.variablesEvaluate) {
     around += text.slice(from)
-    for (const [, name] of around.matchAll(REFERENCE)) {
-      const behind = textOf(state, name)
+    for (const call of around.matchAll(COMPUTED)) {
+      const end = closingBracket(around, call.index + 1)
+      if (end === -1 || !spend(state, end - call.index)) break
+      const behind = calledText(state, around.slice(call.index + 2, end))
+      if (behind === null) {
+        // Any other unknown name is far more often that of a plain value.
+        if (call[0].includes('call')) setUnresolved(state)
+      } else if (yield* readEvaluated(state, behind, depth, followed + 1)) evaluates = true
+    }
+    for (const [, name, letter] of around.matchAll(REFERENCE)) {
+      const behind = textOf(state, name ?? letter)
       if (behind !== null && (yield* readEvaluated(state, behind, depth, followed + 1))) {
         evaluates = true
       }
     }
   }
 
-  for (const [name, variable] of shadowed) {
-    if (state.variables.get(name) !== shadow) continue
-    if (variable === undefined) state.variables.delete(name)
-    else state.variables.set(name, variable)
-  }
+  restore()
   return evaluates
 }
 
-/** Reads the argument of an `$(eval …)`: a line, or references to variables that hold lines. */
+/** Makes the variables that `$(foreach …)` sets in `text` unknown, until the result is called. */
+function hideLoopVariables(state: State, text: string): () => void {
+  const hidden: Variable = { text: UNKNOWN, simple: true }
+  const outer = new Map<string, Variable | undefined>()
+  for (const [, name] of text.matchAll(FOREACH_VARIABLE)) {
+    if (outer.has(name)) continue
+    outer.set(name, state.variables.get(name))
+    state.variables.set(name, hidden)
+  }
+  return () => {
+    for (const [name, variable] of outer) {
+      if (state.variables.get(name) !== hidden) continue
+      if (variable === undefined) state.variables.delete(name)
+      else state.variables.set(name, variable)
+    }
+  }
+}
+
+/** Reads the argument of an `$(eval …)`. */
 function* readCode(state: State, code: string, depth: number): Reading {
-  if (state.evalDepth >= MAX_EVAL_DEPTH || !spend(state, code.length)) {
-    state.unread = true
+  const outer = state.assigned
+  state.assigned = new Set()
+  closeRule(state)
+  yield* readExpanded(state, code, depth)
+  closeRule(state)
+  forgetAssigned(state)
+  state.assigned = outer
+}
+
+/** Reads the lines that evaluated `text` holds or that its references stand for. */
+function* readExpanded(state: State, text: string, depth: number): Reading {
+  if (state.evalDepth >= MAX_EVAL_DEPTH || !spend(state, text.length)) {
+    setUnresolved(state)
     return
   }
-  const texts: string[] = []
-  if (hasTextOutsideReferences(code)) texts.push(code)
-  else {
-    for (const [, name] of code.matchAll(REFERENCE)) {
-      const text = textOf(state, name)
-      if (text !== null) texts.push(text)
-    }
-    if (texts.length === 0) state.unread = true
-  }
   state.evalDepth++
-  for (const text of texts) {
-    const outer = state.assigned
-    state.assigned = new Set()
-    closeRule(state)
-    yield* readLines(state, text.split('\n'), depth)
-    closeRule(state)
-    forgetAssigned(state)
-    state.assigned = outer
-  }
+  const references = onlyReferences(text)
+  if (references === null) yield* readLines(state, text.split('\n'), depth)
+  else yield* readReferences(state, references, depth)
   state.evalDepth--
 }
 
-function hasTextOutsideReferences(code: string): boolean {
-  for (let i = 0; i < code.length; i++) {
-    if (code[i] === '$' && (code[i + 1] === '(' || code[i + 1] === '{')) {
-      i = closingBracket(code, i + 1)
-      if (i === -1) return true
-    } else if (code[i] !== ' ' && code[i] !== '\t') return true
+type Reference = { open: string; text: string }
+
+// Functions whose result is one of their arguments, or several: how many come
+// before those, and how many arguments there are.
+const RESULTS = new Map([
+  ['foreach', [2, 3]],
+  ['if', [1, 3]],
+  ['or', [0, 20]],
+  ['and', [0, 20]],
+  ['strip', [0, 1]],
+])
+
+/**
+ * The outermost references of `text`, without their brackets, or null when it
+ * holds anything else. `$$(` counts too: the text is expanded more than once.
+ */
+function onlyReferences(text: string): Reference[] | null {
+  const found: Reference[] = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === ' ' || text[i] === '\t' || text[i] === '\n') continue
+    if (text[i] !== '$' || i === text.length - 1) return null
+    const open = text[i + 1]
+    if (open === '$') continue
+    const end = open === '(' || open === '{' ? closingBracket(text, i + 1) : i + 1
+    if (end === -1) return null
+    found.push({ open, text: end === i + 1 ? open : text.slice(i + 2, end) })
+    i = end
   }
-  return false
+  return found
+}
+
+/** The variable that `NAME` or `call NAME,…` refers to, or null when that is not known. */
+function calledName(state: State, reference: string): string | null {
+  const [called] = splitArguments(reference.replace(/^(?:call|value)[ \t]+/, ''), '(', 2)
+  const name = expand(state, called).trim()
+  return VARIABLE_NAME.test(name) && !HAS_STAND_IN.test(name) ? name : null
+}
+
+function calledText(state: State, reference: string): string | null {
+  const name = calledName(state, reference)
+  return name === null ? null : textOf(state, name)
+}
+
+/** Reads the text that each reference in evaluated text stands for. */
+function* readReferences(state: State, references: readonly Reference[], depth: number): Reading {
+  for (const { open, text } of references) {
+    const [matched, name] = /^([a-z-]+)[ \t]+/.exec(text) ?? ['', 'call']
+    const rest = text.slice(matched.length)
+    if (/^(?:info|warning|error)$/.test(name)) continue
+    if (name === 'eval') yield* readCode(state, rest, depth)
+    else if (matched !== '' && RESULTS.has(name)) {
+      const [skipped, count] = RESULTS.get(name) ?? [0, 1]
+      const restore = hideLoopVariables(state, `$(${text})`)
+      for (const result of splitArguments(rest, open, count).slice(skipped)) {
+        yield* readExpanded(state, result, depth)
+      }
+      restore()
+    } else {
+      const called = /^(?:call|value)$/.test(name) ? calledName(state, text) : null
+      const behind = called === null ? null : textOf(state, called)
+      const lines = called === null ? undefined : state.defines.get(called)
+      if (lines !== undefined) state.unevaluated.delete(lines)
+      if (behind === null) setUnresolved(state)
+      else if (!state.reading.has(behind)) {
+        state.reading.add(behind)
+        yield* readExpanded(state, behind, depth)
+        state.reading.delete(behind)
+      }
+    }
+  }
 }
 
 /** How often and in which order evaluated text sets a variable is not worked out. */
