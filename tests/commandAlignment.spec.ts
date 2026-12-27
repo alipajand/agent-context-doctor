@@ -1776,7 +1776,7 @@ describe('make targets that GNU make runs (#131)', () => {
       'a nested loop',
       `define outer\n$$(foreach i,x y,$$(eval $$(call inner,$$(i))))\nendef\n${eachModule}`,
     ],
-    ['a loop over lines', '$(eval $(foreach m,a b,\n$(call inner,$(m))))\n'.replace('\n', '\\\n')],
+    ['a loop over lines', '$(eval $(foreach m,a b,\\\n$(call inner,$(m))))\n'],
     ['a choice', '$(eval $(if $(X),,$(or $(strip $(call inner,x)),)))\n'],
     ['a call that calls itself', 'outer = $(inner)$(call outer,x)\n$(eval $(call outer,x))\n'],
     ['a name a variable holds', 'N := inner\n$(eval $(call $(N),x))\n$(eval $($(N)))\n'],
