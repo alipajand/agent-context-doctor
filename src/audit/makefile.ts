@@ -1,3 +1,5 @@
+import { replacePattern, textFunction, type Work } from './makeFunctions.js'
+
 /** A pattern rule with a recipe: `test-%: tests/test_%.py`. */
 export type MakePatternRule = {
   target: string
@@ -37,8 +39,8 @@ const MAX_INCLUDE_DEPTH = 2
 const MAX_NAMES_PER_INCLUDE = 20
 // A Makefile with more pattern rules than this is read for the first ones.
 const MAX_PATTERN_RULES = 100
-// Variables are followed this deep, and only up to this much text for each
-// value and for a whole Makefile, so `A = $(B)$(B)` chains stay bounded.
+// Variables and functions are followed this deep, and only up to this much text
+// for each value and for a whole Makefile, so `A = $(B)$(B)` chains stay bounded.
 const MAX_EXPANSION_DEPTH = 10
 const MAX_VALUE_LENGTH = 64 * 1024
 const MAX_EXPANDED_LENGTH = 4 * 1024 * 1024
@@ -69,6 +71,7 @@ const DEFINE_LINE = /^[ \t]*(?:override[ \t]+)?define(?=[ \t])/
 const ENDEF_LINE = /^[ \t]*endef(?=[ \t#]|$)/
 const SPECIAL_TARGET = /^\.[A-Z_]+$/
 const VARIABLE_NAME = /^[^\s:#=,$(){}]+$/
+const SUBSTITUTION = /^[^\s:#=,$(){}]+:/
 const REFERENCE = /\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)/g
 const ONLY_REFERENCE = /^\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)[,)}]/
 const EVAL = /\$[({]eval[ \t]/
@@ -114,6 +117,8 @@ type State = {
   rule: OpenRule | null
   /** How much more text variables may expand to. */
   expandable: number
+  /** Bounds of what functions return and compare. */
+  work: Work
   /** How much more text may be looked through and read for `$(eval …)`. */
   evaluable: number
   evalDepth: number
@@ -126,6 +131,26 @@ type State = {
   phony: Set<string>
   /** Whether something that may define any target could not be read. */
   unread: boolean
+}
+
+/**
+ * The arguments of a function in `text`, at most `count`: a further comma is
+ * part of the last one. Only brackets of the kind around the call nest.
+ */
+function splitArguments(text: string, open: string, count: number): string[] {
+  const close = open === '(' ? ')' : '}'
+  const found: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < text.length && found.length < count - 1; i++) {
+    if (text[i] === open) depth++
+    else if (text[i] === close) depth--
+    else if (text[i] === ',' && depth === 0) {
+      found.push(text.slice(from, i))
+      from = i + 1
+    }
+  }
+  return [...found, text.slice(from)]
 }
 
 /** The index of the bracket that closes the one at `open`, or -1. */
@@ -141,8 +166,9 @@ function closingBracket(text: string, open: number): number {
 
 /**
  * `text` with its variable references replaced. A value that depends on a
- * function, the environment or a variable that is not set is `UNKNOWN`, which
- * only spoils the words it is part of. With `globs`, `$(wildcard a/*.mk)` is
+ * function other than those of `makeFunctions.ts` and `foreach`, the
+ * environment or a variable that is not set is `UNKNOWN`, which only spoils
+ * the words it is part of. With `globs`, `$(wildcard a/*.mk)` is
  * its patterns, for a caller that lists files itself.
  */
 function expand(state: State, text: string, globs = false, depth = 0): string {
@@ -162,7 +188,7 @@ function expand(state: State, text: string, globs = false, depth = 0): string {
       name = text.slice(at + 2, end)
       from = end + 1
     }
-    out += expandReference(state, name, globs, depth)
+    out += expandReference(state, name, open, globs, depth)
     if (out.length > MAX_VALUE_LENGTH) return UNKNOWN
   }
   out += text.slice(from)
@@ -170,17 +196,74 @@ function expand(state: State, text: string, globs = false, depth = 0): string {
   return out.length > MAX_VALUE_LENGTH ? UNKNOWN : out
 }
 
-function expandReference(state: State, name: string, globs: boolean, depth: number): string {
-  const wildcard = /^wildcard[ \t]/.exec(name)
-  if (wildcard) {
-    if (!globs) return EXISTING_FILES
-    return ` ${expand(state, name.slice(wildcard[0].length), globs, depth + 1)} `
+function expandReference(
+  state: State,
+  name: string,
+  open: string,
+  globs: boolean,
+  depth: number,
+): string {
+  const call = /^([a-z-]+)[ \t]+/.exec(name)
+  if (call) {
+    const text = name.slice(call[0].length)
+    if (call[1] === 'wildcard') {
+      return globs ? ` ${expand(state, text, globs, depth + 1)} ` : EXISTING_FILES
+    }
+    if (call[1] === 'foreach') return expandForeach(state, splitArguments(text, open, 3), depth)
+    const known = textFunction(call[1])
+    if (known === undefined) return UNKNOWN
+    const values = splitArguments(text, open, known.arguments).map((argument) =>
+      expand(state, argument, false, depth + 1),
+    )
+    if (values.length < known.arguments || values.some((v) => HAS_STAND_IN.test(v))) return UNKNOWN
+    return known.apply(values, state.work) ?? UNKNOWN
   }
+  if (SUBSTITUTION.test(name)) return expandSubstitution(state, name, depth)
   if (!VARIABLE_NAME.test(name)) return UNKNOWN
   const variable = state.variables.get(name)
   if (variable === undefined) return name === 'CURDIR' ? RUN_DIRECTORY : UNKNOWN
   if (variable.simple) return variable.text
   return expand(state, variable.text, globs, depth + 1)
+}
+
+/** `$(NAME:.c=.o)` and `$(NAME:%.c=%.o)`. */
+function expandSubstitution(state: State, reference: string, depth: number): string {
+  // Make expands the whole reference before it looks for the `=`.
+  const expanded = expand(state, reference, false, depth + 1)
+  const parts = /^([^:]+):([^=]*)=(.*)$/s.exec(expanded)
+  if (HAS_STAND_IN.test(expanded) || parts === null) return UNKNOWN
+  const [, name, from, to] = parts
+  const text = expandReference(state, name, '(', false, depth)
+  if (HAS_STAND_IN.test(text)) return UNKNOWN
+  const replaced = from.includes('%')
+    ? replacePattern(from, to, text, state.work)
+    : replacePattern(`%${from}`, `%${to}`, text, state.work)
+  return replaced ?? UNKNOWN
+}
+
+/** `$(foreach name,list,text)`, unless `text` uses something that is not known. */
+function expandForeach(state: State, [variable, list, text]: string[], depth: number): string {
+  if (text === undefined) return UNKNOWN
+  const name = expand(state, variable, false, depth + 1).trimStart()
+  const values = expand(state, list, false, depth + 1)
+  if (!VARIABLE_NAME.test(name) || HAS_STAND_IN.test(name + values)) return UNKNOWN
+  const outer = state.variables.get(name)
+  let out = ''
+  let separator = ''
+  for (const value of words(values)) {
+    state.expandable -= text.length + 1
+    state.variables.set(name, { text: value, simple: true })
+    const expanded = expand(state, text, false, depth + 1)
+    out += separator + expanded
+    separator = ' '
+    if (HAS_STAND_IN.test(expanded) || out.length > MAX_VALUE_LENGTH || state.expandable < 0) {
+      out = UNKNOWN
+      break
+    }
+  }
+  if (outer === undefined) state.variables.delete(name)
+  else state.variables.set(name, outer)
+  return out
 }
 
 /** `text` up to its first unescaped `#`. */
@@ -455,8 +538,9 @@ export const SPHINX_MODES: ReadonlySet<string> = new Set(
  * conditional and in text that `$(eval …)` reads. A pattern rule counts only
  * with a recipe and when all its prerequisites are known. The match-anything
  * rule `%` counts only in the forms of `catchAllGoals`. Recipes are not run
- * and functions not evaluated. A name that is only given a variable counts
- * when its rule may be in something that could not be read.
+ * and functions that look outside the Makefile not evaluated. A name that is
+ * only given a variable counts when its rule may be in something that could not
+ * be read.
  */
 export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefile, IncludedTexts> {
   const state: State = {
@@ -470,6 +554,7 @@ export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefi
     recipePrefix: '\t',
     rule: null,
     expandable: MAX_EXPANDED_LENGTH,
+    work: { length: MAX_VALUE_LENGTH, left: MAX_EXPANDED_LENGTH },
     evaluable: MAX_EXPANDED_LENGTH,
     evalDepth: 0,
     variablesEvaluate: false,

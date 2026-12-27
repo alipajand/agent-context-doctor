@@ -1419,6 +1419,27 @@ describe('make targets that GNU make runs (#131)', () => {
       ['app-x'],
     ],
     [
+      'targets, prerequisites and includes that functions name',
+      {
+        Makefile:
+          'SVC := api web\nSRC = src/a.c src/b.c\ninclude $(addsuffix .mk,$(addprefix mk/,$(SVC)))\n' +
+          '$(addprefix build-,$(SVC)): ;\n$(SRC:.c=.o): %.o: %.c ;\n$(foreach s,$(SVC),$(s)-test): ;\n' +
+          'gen-%: $(addprefix src/,%.c) ;\n',
+        'mk/api.mk': 'up: ;\n',
+        'mk/web.mk': 'down: ;\n',
+        'src/a.c': '',
+        'src/b.c': '',
+      },
+      ['up', 'down', 'build-api', 'build-web', 'src/a.o', 'src/b.o', 'api-test', 'gen-a'],
+      ['build-ap', 'build-', 'api', 'src/c.o', 'web-tset', 'gen-c'],
+    ],
+    [
+      'targets of a function with a part acd does not know',
+      { Makefile: 'S := api\n$(addprefix build-,$(S) $(shell echo web)) all: ;\n' },
+      ['all'],
+      ['web', 'api', 'build-'],
+    ],
+    [
       'a match-anything rule that another one cancels',
       { Makefile: 'all: ;\n%:\n\t$(MAKE) -C build $@\n%:\n', 'build/Makefile': 'foo: ;\n' },
       ['all'],
@@ -1580,6 +1601,34 @@ describe('make targets that GNU make runs (#131)', () => {
       'names with only a variable',
       () => Array.from({ length: 40_000 }, (_, i) => `p${i}: A=1\n`).join(''),
     ],
+    ['nested text functions', () => `X := ${many('$(strip ', 140_000)}`],
+    ['closed nested functions', () => `X := ${many('$(sort ', 130_000)}a${many(')', 130_000)}`],
+    [
+      'a replacement that grows the text',
+      () => `A := ${many('a', 60_000)}\n${many('$(subst a,$(A),$(A)):\n', 40_000)}`,
+    ],
+    [
+      'prefixes that grow the text',
+      () => `A := ${many('a ', 30_000)}\n${many('$(addprefix $(A),$(A)):\n', 40_000)}`,
+    ],
+    [
+      'many patterns and many words',
+      () =>
+        `A := ${many('%a ', 20_000)}\nB := ${many('b ', 30_000)}\n${many('$(filter $(A),$(B)):\n', 30_000)}`,
+    ],
+    [
+      'nested loops',
+      () =>
+        `A := ${many('a ', 30_000)}\n${many('$(foreach a,$(A),$(foreach b,$(A),$(foreach c,$(A),$(c)))):\n', 12_000)}`,
+    ],
+    ['a loop over a long text', () => `$(foreach a,${many('a ', 10_000)},${many('b', 900_000)}):`],
+    [
+      'a long pattern and many words',
+      () =>
+        `A := ${many('a ', 30_000)}\nB := ${many('a', 30_000)}%\n${many('$(patsubst $(B),x,$(A)):\n', 35_000)}`,
+    ],
+    ['commas', () => `X := $(foreach ${many(',', 1_000_000)})`],
+    ['a substitution without an end', () => `X := $(A:${many('$(', 400_000)}`],
     ['escaped comments', () => `X := ${many('\\#', 400_000)}`],
     ['modifiers after a colon', () => `x: ${many('export ', 140_000)}`],
     ['modifiers and no name', () => `${many('override ', 110_000)}!`],
@@ -1607,6 +1656,48 @@ describe('make targets that GNU make runs (#131)', () => {
     const start = performance.now()
     expect(await makeIssues()).toHaveLength(200)
     expect(performance.now() - start).toBeLessThan(5_000)
+  })
+
+  // [target list, what GNU make makes of it], with V = a.c src/b.c lib and P = pre-.
+  it.each<[string, string[]]>([
+    ['$(addprefix $(P),a b)', ['pre-a', 'pre-b']],
+    ['$(addsuffix -x,$(V))', ['a.c-x', 'src/b.c-x', 'lib-x']],
+    ['$(V:.c=.o)', ['a.o', 'src/b.o', 'lib']],
+    ['${V:src/%.c=bin/%}', ['a.c', 'bin/b', 'lib']],
+    ['$(V:%=x-%)', ['x-a.c', 'x-src/b.c', 'x-lib']],
+    ['$(patsubst %.c,out/%.o,$(V))', ['out/a.o', 'out/src/b.o', 'lib']],
+    ['$(patsubst lib,all,$(V))', ['a.c', 'src/b.c', 'all']],
+    ['$(subst .c,,$(V))', ['a', 'src/b', 'lib']],
+    ['$(subst ,-end,a b)', ['a', 'b-end']],
+    ['p-$(strip   a   b  )-s', ['p-a', 'b-s']],
+    ['$(sort b a b)', ['a', 'b']],
+    ['$(filter %.c x lib,$(V) y)', ['a.c', 'src/b.c', 'lib']],
+    ['$(filter-out %.c,$(V) y)', ['lib', 'y']],
+    ['$(basename $(V) x.y/z .hid)', ['a', 'src/b', 'lib', 'x.y/z']],
+    ['$(notdir $(V))', ['a.c', 'b.c', 'lib']],
+    ['$(dir $(V))one', ['./', 'src/', 'one']],
+    [
+      '$(foreach v,$(V) z,do-$(v) $(v:.c=.d))',
+      ['do-a.c', 'a.d', 'do-src/b.c', 'src/b.d', 'do-lib', 'lib', 'do-z', 'z'],
+    ],
+    ['$(addprefix t-,$(notdir $(basename $(filter %.c,$(V)))))', ['t-a', 't-b']],
+    ['$(addprefix {,a) $(addprefix p,a,b)', ['{a', 'pa,b']],
+    // Unknown in any part, so nothing but the plain name next to it is known.
+    ['$(addprefix p-,$(NOPE) a) ok', ['ok']],
+    ['$(V:.c=$(NOPE)) ok', ['ok']],
+    ['$(NOPE:.c=.o) ok', ['ok']],
+    ['$(patsubst %,x-%,$(shell ls) a) ok', ['ok']],
+    ['$(notdir $(wildcard src/*.c)) ok', ['ok']],
+    ['$(foreach v,a b,$(shell echo $(v))) ok', ['ok']],
+    ['$(foreach v,a b,$(call T,$(v))x) ok', ['ok']],
+    ['$(foreach $(NOPE),a b,x) ok', ['ok']],
+    ['$(if a,b) $(or a,b) $(firstword a b) $(origin V) $(suffix a.c) ok', ['ok']],
+    ['$(patsubst a,b) $(subst a,b) $(foreach v,a) ok', ['ok']],
+    ['$(patsubst \\%,x,% a) ok', ['ok']],
+    ['pre$(addprefix $(NOPE),a)-x ok', ['ok']],
+  ])('reads the functions of a target list: %s', (list, targets) => {
+    const makefile = `V = a.c src/b.c lib\nP := pre-\n${list}: ;\nv-$(v): ;\n`
+    expect([...parseMakeTargets(makefile)].sort()).toEqual([...new Set(targets)].sort())
   })
 
   it('stops at two levels of includes', () => {

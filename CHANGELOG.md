@@ -12,6 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 - `command-alignment` no longer reports `make` targets that exist in the remaining Makefile forms it could not read ([#131](https://github.com/alipajand/agent-context-doctor/issues/131)). Each form was compared with GNU make, and a mistyped or removed target in it is still reported:
   - Targets named through variables with literal values (`$(BIN):`, `$(PREFIX)-build:`, `$(OBJS): %.o: %.c`), with the value the variable has at that line, and literal names that share a target list with something acd cannot expand.
+  - Targets, prerequisites and `include` paths that functions make from literal values: `addprefix`, `addsuffix`, `subst`, `patsubst`, `strip`, `sort`, `filter`, `filter-out`, `basename`, `notdir`, `dir`, `foreach`, and substitutions such as `$(SRC:.c=.o)`. A result with any part acd does not know, such as `$(shell …)`, stays unknown.
   - Files included through a wildcard or such a variable (`include make/*.mk`, `include $(ROOT)/common.mk`, `-include $(wildcard *.mk)`). Links that leave the repository are not read.
   - Rules in a `define` or variable that `$(eval …)` reads, also when the `$(eval …)` is itself behind a variable or a `$(call …)`, and a line that is only `$(RULE)`.
   - Pattern rules with variables or wildcards in their prerequisites (`gen-%: $(SPEC_DIR)/%.yaml`), prerequisites that other pattern rules build, or a comment before the recipe.
