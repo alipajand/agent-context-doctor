@@ -25,6 +25,7 @@ import { credentialValuesIn } from './evidence.js'
 import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
 import {
+  type MakeCatchAll,
   makeTargetName,
   type ParsedMakefile,
   patternPrerequisitesFor,
@@ -730,19 +731,25 @@ async function builtByRule(
 
   const built = await byPattern(goal, [])
   if (built !== undefined) return built
-  const rule = parsed.catchAll
   // Make drops a match-anything rule for names that look like a known file
   // type, so only plain goals count.
-  if (rule === undefined || /[./]/.test(goal)) return false
-  const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
-  if (needs === null || !(await allAvailable(needs, rule.terminal ? null : []))) return false
-  if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
-  const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
-  if (forwarded || escapesRoot(to)) return false
-  const target = to === '.' ? '' : to
-  const next = await access.readIn(target)
-  if (next === null) return false
-  return next.targets.has(goal) || builtByRule(access, next, target, goal, work, true)
+  if (/[./]/.test(goal)) return false
+  const byCatchAll = async (rule: MakeCatchAll): Promise<boolean> => {
+    const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
+    if (needs === null || !(await allAvailable(needs, rule.terminal ? null : []))) return false
+    if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
+    const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
+    if (forwarded || escapesRoot(to)) return false
+    const target = to === '.' ? '' : to
+    const next = await access.readIn(target)
+    if (next === null) return false
+    return next.targets.has(goal) || builtByRule(access, next, target, goal, work, true)
+  }
+  for (const rule of parsed.catchAlls ?? []) {
+    if (--work.left < 0) return true
+    if (await byCatchAll(rule)) return true
+  }
+  return false
 }
 
 /**
@@ -869,7 +876,9 @@ async function makeTargetsFor(
     }
     // A Makefile outside the repository cannot be read, and a repository
     // that has no Makefile where the command runs is not checked.
-    return checked && wide !== null ? new Set() : null
+    if (!checked || wide === null) return null
+    // A file named after the target may be generated, so the target passes.
+    return new Set(ref.makefileAfterTarget ? [goal] : [])
   }
 }
 
