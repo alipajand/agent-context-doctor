@@ -19,6 +19,7 @@ The tool has no runtime server, no database, no network dependencies, and no LLM
 | `src/audit/checks/*` | Individual static checks — one pure function per check |
 | `src/audit/score.ts` | Deduction-based scoring: starts at 100, subtracts per severity |
 | `src/audit/delegation.ts` | Follows references and `@imports` between instruction files (bounded, cycle-safe) so structural checks see delegated guidance |
+| `src/audit/makefile.ts` | Reads the targets and rules of a Makefile in order, with literal variables expanded; `auditRepo` supplies the files it includes. Runs nothing |
 | `src/audit/gitignore.ts` | Bounded subset of `.gitignore` matching used to tell ignored paths from broken references |
 | `src/audit/evidence.ts` | Extracts line-level evidence snippets for check findings |
 | `src/audit/negation.ts` | Detects negated directives ("Never skip tests"), rules stated after the instruction ("Skipping tests is not allowed"), and rejected alternatives ("instead of skipping tests") so safety guidance is not reported as risky |

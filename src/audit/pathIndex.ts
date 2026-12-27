@@ -26,6 +26,12 @@ export type PathIndex = {
    */
   withSuffix(suffix: string, directory: boolean, limit?: number): Promise<string[]>
   /**
+   * Paths a repo-relative pattern with `*` and `?` in its segments matches,
+   * sorted, at most `limit`. As in a shell, a wildcard does not match a
+   * leading dot. Symlinked directories are not entered.
+   */
+  matching(pattern: string, limit: number): Promise<string[]>
+  /**
    * Whether the repo-relative `/`-separated path exists, as far as the index
    * can tell without touching the disk. 'unknown' when the walk did not cover
    * it: past the depth limit or the entry cap, through a symlink (whose
@@ -51,6 +57,32 @@ type Entries = {
   /** `links`, lower-cased: a case-insensitive file system follows `Manual/` through `manual`. */
   lowerCaseLinks: Set<string>
   complete: boolean
+}
+
+// What one wildcard pattern may cost on a hostile tree.
+const MAX_WILDCARD_SEGMENT = 64
+const MAX_WILDCARD_CANDIDATES = 20_000
+
+/** Whether `name` matches `pattern`, where `*` is any run and `?` any one character. */
+function matchesWildcard(pattern: string, name: string): boolean {
+  if (name.startsWith('.') && !pattern.startsWith('.')) return false
+  let p = 0
+  let star = -1
+  let resume = 0
+  for (let n = 0; n < name.length;) {
+    if (pattern[p] === '*') {
+      star = p++
+      resume = n
+    } else if (p < pattern.length && (pattern[p] === '?' || pattern[p] === name[n])) {
+      p++
+      n++
+    } else if (star !== -1) {
+      p = star + 1
+      n = ++resume
+    } else return false
+  }
+  while (pattern[p] === '*') p++
+  return p === pattern.length
 }
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git'])
@@ -128,6 +160,21 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
     entries ??= walk(repoPath, maxPaths)
     return entries
   }
+  let namesByDirectory: Promise<Map<string, string[]>> | null = null
+  const loadNames = (): Promise<Map<string, string[]>> => {
+    namesByDirectory ??= load().then(({ all }) => {
+      const names = new Map<string, string[]>()
+      for (const rel of all) {
+        const slash = rel.lastIndexOf('/')
+        const dir = rel.slice(0, Math.max(0, slash))
+        const list = names.get(dir)
+        if (list) list.push(rel.slice(slash + 1))
+        else names.set(dir, [rel.slice(slash + 1)])
+      }
+      return names
+    })
+    return namesByDirectory
+  }
 
   return {
     async lookup(rel) {
@@ -169,6 +216,30 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
         if (found.length >= limit) break
       }
       return found
+    },
+    async matching(pattern, limit) {
+      const { all } = await load()
+      const names = await loadNames()
+      let candidates = 0
+      let dirs = ['']
+      for (const segment of pattern.split('/')) {
+        const wildcard = /[*?]/.test(segment)
+        if (wildcard && segment.length > MAX_WILDCARD_SEGMENT) return []
+        const next: string[] = []
+        for (const dir of dirs) {
+          const matches = !wildcard
+            ? [segment]
+            : (names.get(dir) ?? []).filter(
+                (name) => ++candidates <= MAX_WILDCARD_CANDIDATES && matchesWildcard(segment, name),
+              )
+          for (const name of matches) next.push(dir === '' ? name : `${dir}/${name}`)
+        }
+        dirs = next
+      }
+      return dirs
+        .filter((rel) => all.has(rel))
+        .sort()
+        .slice(0, limit)
     },
   }
 }

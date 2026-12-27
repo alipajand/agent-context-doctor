@@ -8,6 +8,18 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `command-alignment` no longer reports `make` targets that exist in the remaining Makefile forms it could not read ([#131](https://github.com/alipajand/agent-context-doctor/issues/131)). Each form was compared with GNU make, and a mistyped or removed target in it is still reported:
+  - Targets named through variables with literal values (`$(BIN):`, `$(PREFIX)-build:`, `$(OBJS): %.o: %.c`), with the value the variable has at that line, and literal names that share a target list with something acd cannot expand.
+  - Files included through a wildcard or such a variable (`include make/*.mk`, `include $(ROOT)/common.mk`, `-include $(wildcard *.mk)`). Links that leave the repository are not read.
+  - Pattern rules with variables or wildcards in their prerequisites (`gen-%: $(SPEC_DIR)/%.yaml`), prerequisites that other pattern rules build, or a comment before the recipe.
+  - `make html` and the other built-in builders of a Sphinx docs Makefile (`%: Makefile` with `sphinx-build -M $@`), and goals of a match-anything rule that only forwards to another directory (`$(MAKE) -C build $@`) when the Makefile there builds them. Any other match-anything rule still counts for nothing.
+  - Targets with a leading dot or `./` or with characters such as `@` and `\:`, and Makefiles that set `.RECIPEPREFIX`.
+  - `make -j 4 lint`, which was reported as a missing target "4", and the same for `-l`, `-I`, `-o` and `-W`; `make test-<name>` and `make test-...` are placeholders, and a command with several `-f` files is not checked.
+
+  Some names that acd took for targets are now reported, as make has no rule for them: a target that is only given a variable (`prod: ENV=production`), text in a `define` that is never evaluated, a target of a file "included" in a recipe line, and `d/a.html` for `%.html: src/%.md` when only `src/d/a.md` exists. What is still not read is listed under "Limitations" in [docs/CHECKS.md](docs/CHECKS.md).
+
 ## [1.4.0] - 2026-12-20
 
 ### Security

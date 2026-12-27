@@ -5,14 +5,14 @@ import os from 'node:os'
 import {
   checkMakeTargets,
   extractMakeTargets,
-  parseMakeTargets,
-  parseMakefile,
-  patternPrerequisitesFor,
   extractCommands,
   checkCommandAlignment,
   checkCommandsWithoutPackageJson,
 } from '../src/audit/checks/commandAlignment.js'
+import { parseMakefile, patternPrerequisitesFor, readMakefile } from '../src/audit/makefile.js'
 import { auditRepo } from '../src/audit/auditRepo.js'
+
+const parseMakeTargets = (makefile: string) => parseMakefile(makefile).targets
 
 let tmpDir: string
 
@@ -703,6 +703,15 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(patternPrerequisitesFor(rule, 'x1')).toBeNull()
   })
 
+  it('matches a pattern without a slash against the file name, as GNU make does', () => {
+    const rule = { target: '%.html', prerequisites: ['src/%.md', 'q.txt'] }
+    expect(patternPrerequisitesFor(rule, 'd/a.html')).toEqual(['d/src/a.md', 'q.txt'])
+    expect(patternPrerequisitesFor({ ...rule, target: 'd/%.html' }, 'd/a.html')).toEqual([
+      'src/a.md',
+      'q.txt',
+    ])
+  })
+
   async function write(rel: string, content: string): Promise<void> {
     await fs.mkdir(path.dirname(path.join(tmpDir, rel)), { recursive: true })
     await fs.writeFile(path.join(tmpDir, rel), content)
@@ -728,11 +737,14 @@ describe('make targets that GNU make runs (#131)', () => {
     '',
   ].join('\n')
 
-  it('does not follow the match-anything rule of a Sphinx Makefile', async () => {
+  it('accepts only the modes of Sphinx from the match-anything rule of its Makefile', async () => {
     await write('docs/Makefile', sphinxMakefile)
-    await write('AGENTS.md', '# Agents\n\n```bash\ncd docs\nmake html\n```\n')
+    await write(
+      'AGENTS.md',
+      '# Agents\n\n```bash\ncd docs\nmake html\nmake latexpdf\nmake clean\nmake htlm\n```\n',
+    )
     expect(await makeIssues()).toEqual([
-      'AGENTS.md:5 Instruction references missing make target: "html"',
+      'AGENTS.md:8 Instruction references missing make target: "htlm"',
     ])
   })
 
@@ -820,32 +832,58 @@ describe('make targets that GNU make runs (#131)', () => {
     ])
   })
 
-  it('never counts the match-anything rule', () => {
-    expect(parseMakefile('%:\n\t$(MAKE) -C sub $@\n')).toEqual({ targets: new Set(), patterns: [] })
-    expect(parseMakefile('%: Makefile\n\t@sphinx-build -M $@ . _build\nbuild:\n\techo\n')).toEqual({
-      targets: new Set(['build']),
-      patterns: [],
+  it('counts the match-anything rule only when its recipe names its goals', () => {
+    const none = { targets: new Set(), patterns: [] }
+    const catchAll = (text: string) => parseMakefile(text).catchAll
+    expect(catchAll('%:\n\t@$(MAKE) -C sub $@\n')).toEqual({ prerequisites: [], forwardTo: 'sub' })
+    expect(catchAll('%:\n\tcd sub && ${MAKE} -s "$@"\n')?.forwardTo).toBe('sub')
+    expect(catchAll('%: Makefile\n\t@uv run sphinx-build -M $@ . _build\n')).toEqual({
+      prerequisites: ['Makefile'],
     })
+    for (const recipe of [
+      '@echo $@',
+      '$(MAKE) -C $(DIR) $@',
+      '$(MAKE) -C sub all',
+      '$(MAKE) -C sub $@ || true',
+      '$(MAKE) -C sub $@\n\t@echo done',
+      'sphinx-build -M html . _build',
+      'tool -M $@',
+    ]) {
+      expect(parseMakefile(`%:\n\t${recipe}\n`)).toEqual(none)
+    }
+    expect(parseMakefile('%: a\n\t@:\n%:\n\t$(MAKE) -C sub $@\n')).toEqual(none)
   })
 
-  it('reads pattern rules with a recipe and without variables', () => {
+  it('reads pattern rules with a recipe and prerequisites it can resolve', () => {
     expect(
       parseMakefile(
         [
+          'SPEC_DIR = spec',
           'test-%: tests/test_%.py | venv',
           '\tpytest $<',
           '%.html: %.md ; pandoc $< -o $@',
           '%.o: %.c',
           '%-docker: ARCH=amd64',
           'gen-%: $(SPEC_DIR)/%.yaml',
+          '# a comment or a blank line may come before the recipe',
+          '',
           '\tgen $<',
-          'lint-%: src/*.py',
+          'old-%: $(shell ls)/%.yaml',
+          '\tgen $<',
+          'env-%: $(OUT)/%.yaml',
+          '\tgen $<',
+          'lint-%: src/*.py $(wildcard conf/*.toml)',
           '\truff $^',
+          'gone-%: %.x',
+          '\techo',
+          'gone-%: %.x',
         ].join('\n'),
       ).patterns,
     ).toEqual([
       { target: 'test-%', prerequisites: ['tests/test_%.py', 'venv'] },
       { target: '%.html', prerequisites: ['%.md'] },
+      { target: 'gen-%', prerequisites: ['spec/%.yaml'] },
+      { target: 'lint-%', prerequisites: ['src/*.py'] },
     ])
   })
 
@@ -944,6 +982,316 @@ describe('make targets that GNU make runs (#131)', () => {
       )
       expect(await makeIssues()).toEqual([])
     })
+  })
+
+  // [name, files, goals make builds, goals it does not]
+  it.each<[string, Record<string, string>, string[], string[]]>([
+    [
+      'a target list held in variables',
+      {
+        Makefile:
+          'BIN := app\nTARGETS = lint test\nTARGETS += fmt\nDIR ?= bin\n' +
+          '$(BIN) ${TARGETS} $(DIR)/$(BIN) $(BIN)-x:\n\techo $@\n',
+      },
+      ['app', 'lint', 'test', 'fmt', 'bin/app', 'app-x'],
+      ['ap', 'lnit', 'bin/ap', 'app-y', 'BIN'],
+    ],
+    [
+      'the value a variable has at the rule',
+      {
+        Makefile:
+          'A = one\nB := $(A)\nC = $(A)\nA = two\n$(B)-b $(C)-c $(LATE):\n\techo\nLATE = x\n',
+      },
+      ['one-b', 'two-c'],
+      ['two-b', 'one-c', 'x'],
+    ],
+    [
+      'literal names next to ones acd cannot expand',
+      { Makefile: 'T := lint $(shell echo x)\n$(T) $(NOPE)-build *.txt fmt:\n\techo\n' },
+      ['lint', 'fmt'],
+      ['x', '-build', 'build', 'lnit'],
+    ],
+    [
+      'a variable a conditional sets, inside its branch only',
+      { Makefile: 'ifdef CI\nA := app\n$(A)-ci:\n\techo\nendif\n$(A)-x lint:\n\techo\n' },
+      ['app-ci', 'lint'],
+      ['app-x', 'app-cj'],
+    ],
+    [
+      'a preset variable, which ?= does not set',
+      { Makefile: 'CC ?= gcc\n$(CC)-build lint:\n\techo\n' },
+      ['lint'],
+      ['gcc-build'],
+    ],
+    [
+      'names with other characters, a leading dot or ./',
+      { Makefile: 'foo@bar .venv ./bin/app test\\:unit:\n\techo\n.PHONY: a\n' },
+      ['foo@bar', '.venv', 'bin/app', './bin/app', 'test:unit'],
+      ['foo@baz', '.vnev', 'bin/ap', 'test:untt', 'test'],
+    ],
+    [
+      'CRLF line endings',
+      { Makefile: 'BIN := app\r\n$(BIN) \\\r\n  lint:\r\n\techo\r\nt-%:\r\n\techo\r\n' },
+      ['app', 'lint', 't-a'],
+      ['ap', 's-a'],
+    ],
+    [
+      'a static pattern rule over a variable',
+      { Makefile: 'OBJS = foo.o bar.o\n$(OBJS): %.o: %.c\n\tcc $<\n', 'foo.c': '', 'bar.c': '' },
+      ['foo.o', 'bar.o'],
+      ['baz.o'],
+    ],
+    [
+      'another recipe prefix',
+      { Makefile: '.RECIPEPREFIX := >\nlint:\n> echo a: b\nt-%:\n> echo\n' },
+      ['lint', 't-a'],
+      ['a', 'lnit'],
+    ],
+    [
+      'include with a wildcard',
+      {
+        Makefile: 'include make/*.mk mods/*/rules.mk\n-include $(wildcard local/*.mk)\n',
+        'make/a.mk': 'lint:\n\techo\n',
+        'make/b.mk': 'test:\n\techo\n',
+        'make/c.txt': 'nope:\n\techo\n',
+        'make/.d.mk': 'hidden:\n\techo\n',
+        'mods/x/rules.mk': 'mod:\n\techo\n',
+        'local/l.mk': 'local:\n\techo\n',
+      },
+      ['lint', 'test', 'mod', 'local'],
+      ['nope', 'hidden', 'lnit'],
+    ],
+    [
+      'include with a variable, and variables across files',
+      {
+        Makefile:
+          'ROOT := build\nBIN = app\ninclude $(ROOT)/common.mk $(CURDIR)/more.mk\n$(FROM):\n\techo\n',
+        'build/common.mk': '$(BIN)-c:\n\techo\nFROM = inc\n',
+        'more.mk': 'more:\n\techo\n',
+      },
+      ['app-c', 'inc', 'more'],
+      ['app-d', 'icn', 'moer'],
+    ],
+    [
+      'include through a variable from a function',
+      { Makefile: 'D := $(shell echo mk)\ninclude $(D)/a.mk\n', 'mk/a.mk': 'lint:\n\techo\n' },
+      [],
+      ['lint'],
+    ],
+    [
+      'pattern prerequisites with variables and wildcards',
+      {
+        Makefile:
+          'D = spec\ngen-%: $(D)/%.yaml\n\tgen\nlint-%: src/%/*.py\n\truff\nnone-%: src/*.rb\n\techo\n',
+        'spec/a.yaml': '',
+        'src/a/x.py': '',
+      },
+      ['gen-a', 'lint-a'],
+      ['gen-b', 'lint-b', 'none-a'],
+    ],
+    [
+      'prerequisites other pattern rules build',
+      {
+        Makefile:
+          '%.html: %.md\n\techo\n%.pdf: %.html\n\techo\n%.zip: %.pdf\n\techo\nx%: %\n\techo\n',
+        'a.md': '',
+      },
+      ['a.pdf', 'a.zip'],
+      ['b.pdf', 'b.zip', 'xxxa'],
+    ],
+    [
+      'a match-anything rule that forwards to a directory',
+      {
+        Makefile: 'all: ;\n%:\n\t@$(MAKE) -C build $@\n',
+        'build/Makefile': 'test:\n\techo\ngen-%:\n\techo\n',
+      },
+      ['all', 'test', 'gen-a'],
+      ['tset', 'build'],
+    ],
+    [
+      'a match-anything rule that forwards to a Sphinx Makefile',
+      { Makefile: '%:\n\t@cd docs && $(MAKE) $@\n', 'docs/Makefile': sphinxMakefile },
+      ['html'],
+      ['htlm'],
+    ],
+    [
+      'match-anything rules that forward to each other or outside',
+      {
+        Makefile: '%:\n\t$(MAKE) -C a $@\n',
+        'a/Makefile': '%:\n\t$(MAKE) -C .. $@\n',
+      },
+      [],
+      ['test'],
+    ],
+    [
+      'a match-anything rule beside a pattern that matches but cannot build',
+      { Makefile: `${sphinxMakefile}ht%: nofile\n\techo\n` },
+      ['latexpdf'],
+      ['html'],
+    ],
+    [
+      'a Sphinx rule whose prerequisite is missing',
+      { Makefile: '%: conf.py\n\tsphinx-build -M $@ . _build\nx: ;\n' },
+      ['x'],
+      ['html'],
+    ],
+    [
+      'lines that look like rules but are not',
+      {
+        Makefile:
+          'all:\n\techo\n\tinclude x.mk\n\nprod: ENV=production\ndev: export A := b\n' +
+          'define HELP\nlint: runs the linter\nendef\n# doc: x\n',
+        'x.mk': 'inc:\n\techo\n',
+      },
+      ['all'],
+      ['inc', 'prod', 'dev', 'lint', 'doc'],
+    ],
+    [
+      'a define that is evaluated',
+      {
+        Makefile:
+          'define RULES\nlint:\n\techo\n$(1)-x:\n\techo\nendef\n$(eval $(call RULES,a))\n' +
+          '$(foreach s,a b,$(eval $(call RULES,$(s))))\n',
+      },
+      ['lint'],
+      ['lnit', '-x', 'a-x'],
+    ],
+    [
+      'rules in the branches of a conditional',
+      {
+        Makefile:
+          'ifeq ($(OS),Windows_NT)\nwin:\n\techo\nelse ifdef X\nmac:\n\techo\nelse\nlin:\n\techo\nendif\n',
+      },
+      ['win', 'mac', 'lin'],
+      ['wni'],
+    ],
+  ])('%s', async (_name, files, built, missing) => {
+    for (const [rel, body] of Object.entries(files)) await write(rel, body)
+    const goals = [...built, ...missing]
+    await write(
+      'AGENTS.md',
+      `\`\`\`sh\n${goals.map((goal) => `make ${goal}`).join('\n')}\n\`\`\`\n`,
+    )
+    const reported = (await makeIssues()).map((issue) => /"(.*)"$/.exec(issue)?.[1])
+    // A goal that starts with a dash is an option, which is never checked.
+    expect(reported).toEqual(missing.filter((goal) => !goal.startsWith('-')))
+  })
+
+  it('does not follow a wildcard include out of the repository', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'acd-cmd-outside-'))
+    try {
+      await fs.writeFile(path.join(outside, 'a.mk'), 'ship:\n\techo\n')
+      await write('Makefile', 'include mk/*.mk linked/*.mk ../*/a.mk\nbuild:\n\techo\n')
+      await write('mk/b.mk', 'lint:\n\techo\n')
+      await fs.symlink(path.join(outside, 'a.mk'), path.join(tmpDir, 'mk/a.mk'))
+      await fs.symlink(outside, path.join(tmpDir, 'linked'))
+      await write('AGENTS.md', 'Run `make ship` and `make lint`.\n')
+      expect(await makeIssues()).toEqual([
+        'AGENTS.md:1 Instruction references missing make target: "ship"',
+      ])
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('caps the files a wildcard include reads', async () => {
+    await write('Makefile', 'include mk/*.mk\n')
+    for (let i = 10; i < 35; i++) await write(`mk/${i}.mk`, `t${i}:\n\techo\n`)
+    await write('AGENTS.md', 'Run `make t10`, `make t29` and `make t30`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "t30"',
+    ])
+  })
+
+  it('reads the goal after options that take a value, and no placeholders', () => {
+    const goals = (command: string) =>
+      extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`).map((ref) => ref.script)
+    for (const options of [
+      '-j 4',
+      '-kj 4',
+      '--jobs 4',
+      '-l 2.5',
+      '-j',
+      '-I inc',
+      '-o old',
+      '-W new',
+    ]) {
+      expect(goals(`make ${options} lint`)).toEqual(['lint'])
+    }
+    expect(goals('make test-<name>')).toEqual([])
+    expect(goals('make test-...')).toEqual([])
+    expect(goals('make lint...')).toEqual(['lint'])
+    expect(goals('make lint < input')).toEqual(['lint'])
+    // Make reads both files, so neither alone decides.
+    expect(goals('make -f a.mk -f b.mk lint')).toEqual([])
+  })
+
+  const many = (text: string, n: number) => text.repeat(n)
+  // Each input is up to about 1 MiB, the read cap.
+  it.each<[string, () => string]>([
+    ['unclosed brackets', () => `$(${many('(', 1_000_000)}`],
+    ['unclosed references', () => many('$(', 500_000)],
+    ['nested functions', () => `X := ${many('$(wildcard ', 90_000)}`],
+    ['a variable that refers to itself', () => `A = $(A)$(A)\n${many('$(A):\n', 150_000)}`],
+    [
+      'variables that double',
+      () =>
+        Array.from({ length: 12 }, (_, i) => `V${i} = ${many(`$(V${i + 1})`, 5_000)}\n`).join('') +
+        many('$(V0):\n', 50_000),
+    ],
+    ['a long value', () => `X := ${many('a ', 30_000)}\n${many('$(X):\n', 150_000)}`],
+    ['a value that grows', () => many('X += a\n', 150_000)],
+    [
+      'variables in a conditional',
+      () =>
+        `ifdef A\n${Array.from({ length: 40_000 }, (_, i) => `v${i}=1\n`).join('')}${many('else\n', 100_000)}`,
+    ],
+    ['unclosed defines', () => many('define A\n', 100_000)],
+    [
+      'defines that evaluate themselves',
+      () => `${many('define A\n$(eval $(A))\n', 30_000)}${many('endef\n', 30_000)}$(eval $(A))\n`,
+    ],
+    [
+      'cancelled pattern rules',
+      () => `${many(`t-%: ${many('a ', 5_000)}\n\techo\n`, 100)}${many('t-%:\n', 100_000)}`,
+    ],
+    ['escaped comments', () => `X := ${many('\\#', 400_000)}`],
+    ['modifiers after a colon', () => `x: ${many('export ', 140_000)}`],
+    ['modifiers and no name', () => `${many('override ', 110_000)}!`],
+    ['escaped colons', () => many('\\:', 500_000)],
+    ['blanks after a name', () => `A${many(' ', 1_000_000)}y`],
+    ['many includes', () => `include ${many('a.mk ', 200_000)}`],
+    [
+      'the recipe of a match-anything rule',
+      () => `%:\n\t${many('$(SPHINXBUILD) -M ', 100)}\n${many('\t-M $@\n', 100_000)}`,
+    ],
+  ])('reads a Makefile in linear time: %s', (_name, makefile) => {
+    const text = makefile()
+    const start = performance.now()
+    parseMakefile(text)
+    expect(performance.now() - start).toBeLessThan(5_000)
+  })
+
+  it('bounds the work of pattern rules that need each other', async () => {
+    const needs = Array.from({ length: 50 }, (_, i) => `r${i}-%`).join(' ')
+    const rules = Array.from({ length: 50 }, (_, i) => `r${i}-%: ${needs}\n\techo\n`).join('')
+    await write('Makefile', rules)
+    const goals = Array.from({ length: 200 }, (_, i) => `make r${i % 50}-g${i}`)
+    await write('AGENTS.md', `\`\`\`sh\n${goals.join('\n')}\n\`\`\`\n`)
+    const start = performance.now()
+    expect(await makeIssues()).toHaveLength(200)
+    expect(performance.now() - start).toBeLessThan(5_000)
+  })
+
+  it('stops at two levels of includes', () => {
+    const steps = readMakefile('include a.mk\n')
+    let step = steps.next()
+    const depths: number[] = []
+    while (!step.done) {
+      depths.push(step.value.depth)
+      step = steps.next(['include a.mk\n'])
+    }
+    expect(depths).toEqual([0, 1])
   })
 
   it('parses pattern, grouped and continued targets in linear time', () => {

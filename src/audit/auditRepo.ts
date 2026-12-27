@@ -16,10 +16,6 @@ import {
   extractNamedDirectories,
   type MakeReference,
   missingScriptIssue,
-  parseMakeIncludes,
-  parseMakefile,
-  patternPrerequisitesFor,
-  type ParsedMakefile,
 } from './checks/commandAlignment.js'
 import { checkContradictions } from './checks/contradictions.js'
 import { checkSkippedFile } from './checks/skippedFiles.js'
@@ -28,6 +24,13 @@ import { checkSecrets, createMaskLookup, maskLine } from './checks/secrets.js'
 import { credentialValuesIn } from './evidence.js'
 import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
+import {
+  makeTargetName,
+  type ParsedMakefile,
+  patternPrerequisitesFor,
+  readMakefile,
+  SPHINX_MODES,
+} from './makefile.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
 import { buildDelegationGraph, loadImportedFiles } from './delegation.js'
 import { createPathIndex, type PathIndex } from './pathIndex.js'
@@ -466,52 +469,178 @@ function aliasKey(issue: ContextIssue): string {
   ].join('\0')
 }
 
-// Makefiles pull in others with `include`; a few levels and files are read.
-const MAX_MAKE_INCLUDE_DEPTH = 2
+// Files read for the `include` lines of a Makefile, and as many again for
+// those of the files it includes; and names with a wildcard looked up for both.
 const MAX_MAKE_INCLUDES = 20
+const MAX_MAKE_INCLUDE_WILDCARDS = 20
 
-const MAX_MAKE_PATTERN_RULES = 100
+/** A normalized path that is not below the directory it is relative to. */
+function escapesRoot(rel: string): boolean {
+  return rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)
+}
+
+/** How the Makefiles of a repository are read; paths are repo-relative. */
+type MakefileAccess = {
+  readIn: (dir: string) => Promise<ParsedMakefile | null>
+  readAt: (rel: string, dir: string) => Promise<ParsedMakefile | null>
+  exists: (rel: string) => Promise<boolean>
+  /** Paths a pattern with `*` and `?` matches. */
+  matching: PathIndex['matching']
+}
 
 /**
- * Targets and pattern rules of the Makefile at the repo-relative `rel`, run
- * in `dir`, including the files it `include`s (read from `dir`, as make
- * does), or null when the file is missing or empty.
+ * Targets and rules of the Makefile at the repo-relative `rel`, run in `dir`,
+ * including the files it `include`s (read from `dir`, as make does), or null
+ * when the file is missing or empty.
  */
 async function readMakefileAt(
   read: RepoReader,
+  paths: PathIndex,
   rel: string,
   dir: string,
 ): Promise<ParsedMakefile | null> {
   const content = await read(rel)
   if (content === '') return null
-  const parsed = parseMakefile(content)
-  let pending = parseMakeIncludes(content).map((inc) => ({ inc, depth: 1 }))
-  let includesRead = 0
-  while (pending.length > 0 && includesRead < MAX_MAKE_INCLUDES) {
-    const { inc, depth } = pending.shift() as { inc: string; depth: number }
-    const included = path.posix.normalize(path.posix.join(dir, inc))
-    if (included === '..' || included.startsWith('../') || path.posix.isAbsolute(included)) continue
-    includesRead++
-    const text = await read(included)
-    const more = parseMakefile(text)
-    for (const target of more.targets) parsed.targets.add(target)
-    for (const rule of more.patterns) {
-      if (parsed.patterns.length < MAX_MAKE_PATTERN_RULES) parsed.patterns.push(rule)
+  const includesRead: number[] = []
+  let wildcards = 0
+  const steps = readMakefile(content)
+  let step = steps.next()
+  while (!step.done) {
+    const { names, depth } = step.value
+    const texts: string[] = []
+    for (const name of names) {
+      const included = path.posix.normalize(path.posix.join(dir, name))
+      if (path.posix.isAbsolute(name) || escapesRoot(included)) continue
+      const left = MAX_MAKE_INCLUDES - (includesRead[depth] ?? 0)
+      if (left <= 0) break
+      let files = [included]
+      if (/[*?]/.test(included)) {
+        if (++wildcards > MAX_MAKE_INCLUDE_WILDCARDS) continue
+        files = await paths.matching(included, left)
+      }
+      for (const file of files) {
+        includesRead[depth] = (includesRead[depth] ?? 0) + 1
+        texts.push(await read(file))
+      }
     }
-    if (depth < MAX_MAKE_INCLUDE_DEPTH) {
-      pending = [...pending, ...parseMakeIncludes(text).map((i) => ({ inc: i, depth: depth + 1 }))]
-    }
+    step = steps.next(texts)
   }
-  return parsed
+  return step.value
 }
 
 /** The Makefile of the repo-relative `dir` (`GNUmakefile`, `makefile`, `Makefile`), or null. */
-async function readMakefileIn(read: RepoReader, dir: string): Promise<ParsedMakefile | null> {
+async function readMakefileIn(
+  readAt: MakefileAccess['readAt'],
+  dir: string,
+): Promise<ParsedMakefile | null> {
   for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
-    const parsed = await readMakefileAt(read, path.posix.join(dir, name), dir)
+    const parsed = await readAt(path.posix.join(dir, name), dir)
     if (parsed !== null) return parsed
   }
   return null
+}
+
+/** Reads each Makefile once. */
+function createMakefileAccess(
+  read: RepoReader,
+  paths: PathIndex,
+  exists: MakefileAccess['exists'],
+): MakefileAccess {
+  const cache = new Map<string, Promise<ParsedMakefile | null>>()
+  const once = (
+    key: string,
+    parse: () => Promise<ParsedMakefile | null>,
+  ): Promise<ParsedMakefile | null> => {
+    let parsed = cache.get(key)
+    if (!parsed) {
+      parsed = parse()
+      cache.set(key, parsed)
+    }
+    return parsed
+  }
+  const readAt: MakefileAccess['readAt'] = (rel, dir) =>
+    once(`${rel}\0${dir}`, () => readMakefileAt(read, paths, rel, dir))
+  return {
+    readAt,
+    readIn: (dir) => once(dir, () => readMakefileIn(readAt, dir)),
+    exists,
+    matching: (pattern, limit) => paths.matching(pattern, limit),
+  }
+}
+
+// A file built from a file that another pattern rule builds, and so on.
+const MAX_PATTERN_CHAIN = 4
+// What matching the goals of one instruction file against pattern rules may
+// cost, in rules and prerequisites looked at; a wildcard lists directories.
+const MAX_RULE_WORK = 2_000_000
+const WILDCARD_WORK = 2_000
+
+/**
+ * Whether a pattern rule of `parsed`, the Makefile run in `dir`, or its
+ * match-anything rule builds `goal`. Every prerequisite, with `%` replaced by
+ * the stem, has to be a file there, a target of the Makefile, or something
+ * another of its pattern rules builds. As in make, no rule is used twice in
+ * such a chain, and a match-anything rule is neither part of one nor used
+ * when the pattern of another rule matches the goal.
+ */
+async function builtByRule(
+  access: MakefileAccess,
+  parsed: ParsedMakefile,
+  dir: string,
+  goal: string,
+  work: { left: number },
+  forwarded = false,
+): Promise<boolean> {
+  const available = async (need: string, used: readonly number[]): Promise<boolean> => {
+    if (parsed.targets.has(makeTargetName(need))) return true
+    if (need.startsWith('~')) return false
+    const rel = path.posix.normalize(path.posix.join(dir, need))
+    if (path.posix.isAbsolute(need) || escapesRoot(rel)) return false
+    if (/[*?]/.test(need)) {
+      work.left -= WILDCARD_WORK
+      const [match] = await access.matching(rel, 1)
+      return match !== undefined && access.exists(match)
+    }
+    if (await access.exists(rel)) return true
+    return used.length < MAX_PATTERN_CHAIN && (await byPattern(need, used)) === true
+  }
+  const allAvailable = async (
+    needs: readonly string[],
+    used: readonly number[],
+  ): Promise<boolean> => {
+    for (const need of needs) if (!(await available(need, used))) return false
+    return true
+  }
+  // Undefined when no pattern matches.
+  const byPattern = async (name: string, used: readonly number[]): Promise<boolean | undefined> => {
+    let matched: false | undefined
+    for (const [index, rule] of parsed.patterns.entries()) {
+      if (--work.left < 0) return false
+      if (used.includes(index)) continue
+      const needs = patternPrerequisitesFor(rule, name)
+      if (needs === null) continue
+      work.left -= needs.length
+      if (await allAvailable(needs, [...used, index])) return true
+      matched = false
+    }
+    return matched
+  }
+
+  const built = await byPattern(goal, [])
+  if (built !== undefined) return built
+  const rule = parsed.catchAll
+  // Make drops a match-anything rule for names that look like a known file
+  // type, so only plain goals count.
+  if (rule === undefined || /[./]/.test(goal)) return false
+  const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
+  if (needs === null || !(await allAvailable(needs, []))) return false
+  if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
+  const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
+  if (forwarded || escapesRoot(to)) return false
+  const target = to === '.' ? '' : to
+  const next = await access.readIn(target)
+  if (next === null) return false
+  return next.targets.has(goal) || builtByRule(access, next, target, goal, work, true)
 }
 
 /**
@@ -546,60 +675,35 @@ function directoryCandidates(names: readonly string[], fileDir: string): string[
  * of any directory the file changes into or names next to a command. When
  * the directories a command names have no Makefile, the wider set is used.
  * A pattern rule builds a target only in the Makefile of the directory the
- * command runs in (a named one, or else the file's own), and only when every
- * prerequisite, with `%` replaced by the stem, is a file there or a target of
- * that Makefile. A command with `-f file` is checked against that file, from
- * where it runs; a file that does not exist defines nothing when another
- * Makefile is in scope. Null for a command when no Makefile is in scope.
+ * command runs in (a named one, or else the file's own); see `builtByRule`.
+ * A command with `-f file` is checked against that file, from where it runs;
+ * a file that does not exist defines nothing when another Makefile is in
+ * scope. Null for a command when no Makefile is in scope.
  */
 async function makeTargetsFor(
   filePath: string,
   content: string,
-  readIn: (dir: string) => Promise<ParsedMakefile | null>,
-  readAt: (rel: string, dir: string) => Promise<ParsedMakefile | null>,
-  exists: (rel: string) => Promise<boolean>,
+  access: MakefileAccess,
 ): Promise<(ref: MakeReference) => ReadonlySet<string> | null> {
   const refs = extractMakeTargets(content)
   const fileDir = path.posix.dirname(toPosix(filePath))
   const ancestors = ancestorDirs(filePath)
   const own = ancestors[0] ?? ''
-  const escapes = (rel: string): boolean =>
-    rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)
+  const work = { left: MAX_RULE_WORK }
   const union = async (dirs: Iterable<string>): Promise<Set<string> | null> => {
     let all: Set<string> | null = null
     for (const dir of new Set(dirs)) {
-      const parsed = await readIn(dir)
+      const parsed = await access.readIn(dir)
       if (parsed === null) continue
       all ??= new Set<string>()
       for (const target of parsed.targets) all.add(target)
     }
     return all
   }
-  const builtByPattern = async (
-    parsed: ParsedMakefile,
-    dir: string,
-    name: string,
-  ): Promise<boolean> => {
-    for (const rule of parsed.patterns) {
-      const needs = patternPrerequisitesFor(rule, name)
-      if (needs === null) continue
-      let available = true
-      for (const need of needs) {
-        if (parsed.targets.has(need)) continue
-        const rel = path.posix.normalize(path.posix.join(dir, need))
-        if (path.posix.isAbsolute(need) || escapes(rel) || !(await exists(rel))) {
-          available = false
-          break
-        }
-      }
-      if (available) return true
-    }
-    return false
-  }
   const patternIn = async (dirs: readonly string[], name: string): Promise<boolean> => {
     for (const dir of new Set(dirs)) {
-      const parsed = await readIn(dir)
-      if (parsed !== null && (await builtByPattern(parsed, dir, name))) return true
+      const parsed = await access.readIn(dir)
+      if (parsed !== null && (await builtByRule(access, parsed, dir, name, work))) return true
     }
     return false
   }
@@ -610,6 +714,7 @@ async function makeTargetsFor(
   // directories, so each invocation is looked up by where it is.
   const key = (ref: MakeReference): string => `${ref.line}\0${ref.column}`
   for (const ref of refs) {
+    const goal = makeTargetName(ref.script)
     const runsIn =
       ref.dirs.length > 0
         ? directoryCandidates(ref.dirs, fileDir)
@@ -631,12 +736,8 @@ async function makeTargetsFor(
     } else {
       targets = wide
     }
-    if (
-      targets !== null &&
-      !targets.has(ref.script) &&
-      (await patternIn(patternDirs, ref.script))
-    ) {
-      targets = new Set([ref.script])
+    if (targets !== null && !targets.has(goal) && (await patternIn(patternDirs, goal))) {
+      targets = new Set([goal])
     }
     byRef.set(key(ref), targets)
   }
@@ -647,15 +748,16 @@ async function makeTargetsFor(
     makefile: string,
     bases: readonly string[],
   ): Promise<ReadonlySet<string> | null> {
+    const goal = makeTargetName(ref.script)
     let checked = false
     for (const base of new Set(bases)) {
       const rel = path.posix.normalize(path.posix.join(base, makefile))
-      if (path.posix.isAbsolute(makefile) || escapes(rel)) continue
+      if (path.posix.isAbsolute(makefile) || escapesRoot(rel)) continue
       checked = true
-      const parsed = await readAt(rel, base)
+      const parsed = await access.readAt(rel, base)
       if (parsed === null) continue
-      if (parsed.targets.has(ref.script) || (await builtByPattern(parsed, base, ref.script))) {
-        return new Set([ref.script])
+      if (parsed.targets.has(goal) || (await builtByRule(access, parsed, base, goal, work))) {
+        return new Set([goal])
       }
       return parsed.targets
     }
@@ -815,17 +917,6 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   const packageScripts = await readPackageScripts(absoluteRepo)
   const paths = createPathIndex(absoluteRepo)
   const readIndexed = createRepoReader(absoluteRepo, paths)
-  const makefileCache = new Map<string, Promise<ParsedMakefile | null>>()
-  const readMakefile = (dir: string): Promise<ParsedMakefile | null> => {
-    let parsed = makefileCache.get(dir)
-    if (!parsed) {
-      parsed = readMakefileIn(readIndexed, dir)
-      makefileCache.set(dir, parsed)
-    }
-    return parsed
-  }
-  const readChosenMakefile = (rel: string, dir: string): Promise<ParsedMakefile | null> =>
-    readMakefileAt(readIndexed, rel, dir)
   const packageManagers =
     packageScripts === null ? null : await createPackageManagerLookup(absoluteRepo)
   const nestedScriptsCache = new Map<string, Promise<PackageJsonScripts | null>>()
@@ -879,6 +970,10 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     nameExists: createNameLookup(absoluteRepo, paths),
     dependenciesOf: createDependencyLookup(readIndexed),
   }
+
+  const makefiles = createMakefileAccess(readIndexed, paths, (rel) =>
+    referenceContext.existsInside(path.resolve(absoluteRepo, rel)),
+  )
 
   // Structural checks see a file together with everything it delegates to
   // ("Follow AGENTS.md", `@docs/guide.md`), so a pointer file is not told to
@@ -1007,13 +1102,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
         )
       }
       fileIssues.push(
-        ...checkMakeTargets(
-          filePath,
-          content,
-          await makeTargetsFor(filePath, content, readMakefile, readChosenMakefile, (rel) =>
-            referenceContext.existsInside(path.resolve(absoluteRepo, rel)),
-          ),
-        ),
+        ...checkMakeTargets(filePath, content, await makeTargetsFor(filePath, content, makefiles)),
       )
     }
 
