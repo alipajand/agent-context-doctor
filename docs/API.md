@@ -121,6 +121,7 @@ type AuditOptions = {
   ignoreFiles?: string[]          // Glob patterns to exclude
   disabledChecks?: string[]       // Check IDs to skip
   allowedMissingScripts?: string[] // Scripts allowed to be absent from package.json
+  allowedMissingPaths?: string[]  // Glob patterns of paths broken-references expects to be absent
 }
 
 async function auditRepo(repoPath: string, opts?: AuditOptions): Promise<AuditResult>

@@ -221,6 +221,7 @@ program
         ignoreFiles: config?.rules?.ignoreFiles,
         disabledChecks: config?.rules?.disabledChecks,
         allowedMissingScripts: config?.rules?.allowedMissingScripts,
+        allowedMissingPaths: config?.rules?.allowedMissingPaths,
         maxFileBytes: config?.rules?.maxFileBytes,
       })
 

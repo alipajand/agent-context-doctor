@@ -874,6 +874,652 @@
         "AGENTS.md": "# Guide\n\nCursor rules are split into `.cursor/rules/`, `.cursor/prompts/`, and so on.\n"
       },
       "expected": ["AGENTS.md:3 .cursor/prompts/", "AGENTS.md:3 .cursor/rules/"]
+    },
+    {
+      "name": "long-tail-branch-default",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe docs job publishes the API pages to the `main` branch. Read `site/pages/` on `main`.\n"
+      },
+      "expected": ["AGENTS.md:3 site/pages/"]
+    },
+    {
+      "name": "long-tail-branch-integration",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI publishes nightly builds to the `release-next` branch.\n\nRead `builds/` on `release-next`.\n"
+      },
+      "expected": ["AGENTS.md:5 builds/"]
+    },
+    {
+      "name": "long-tail-branch-made-by-the-reader",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSave your work to the `notes-data` branch, then read `notes/` on `notes-data`.\n\nOnce you have saved your work to the `docs-update` branch, edit `docs/old-guide.md` on `docs-update`.\n\nOnce you have uploaded your results to the `results-data` branch, compare `results/` on `results-data`.\n"
+      },
+      "expected": ["AGENTS.md:3 notes/", "AGENTS.md:5 docs/old-guide.md", "AGENTS.md:7 results/"]
+    },
+    {
+      "name": "long-tail-branch-not-called-one",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRun `scripts/old-check.sh` on `reports` before each release.\n"
+      },
+      "expected": ["AGENTS.md:3 scripts/old-check.sh"]
+    },
+    {
+      "name": "long-tail-branch-run-on-a-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nRun `scripts/old-lint.sh` on `ci/runner.yml`.\n"
+      },
+      "expected": ["AGENTS.md:5 ci/runner.yml", "AGENTS.md:5 scripts/old-lint.sh"]
+    },
+    {
+      "name": "long-tail-branch-named-elsewhere-in-the-sentence",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nThe script `scripts/old-report.sh` reads `perf-data`, and `docs/perf.md` explains it.\n"
+      },
+      "expected": ["AGENTS.md:5 docs/perf.md", "AGENTS.md:5 scripts/old-report.sh"]
+    },
+    {
+      "name": "long-tail-store-names-that-are-committed",
+      "files": {
+        "AGENTS.md": "# Guide\n\nPatches live in `.yarn/patches/`, the release in `.yarn/releases/yarn-4.5.0.cjs`, the cache in `.yarn/cache/`, and third-party code in `vendor/`. Resolution hooks are in `./.pnpmfile.cjs`.\n"
+      },
+      "expected": [
+        "AGENTS.md:3 ./.pnpmfile.cjs",
+        "AGENTS.md:3 .yarn/cache/",
+        "AGENTS.md:3 .yarn/patches/",
+        "AGENTS.md:3 .yarn/releases/yarn-4.5.0.cjs",
+        "AGENTS.md:3 vendor/"
+      ]
+    },
+    {
+      "name": "long-tail-store-name-below-a-directory",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe resolver tests read `tests/data/.pnpm/lock.yaml`.\n"
+      },
+      "expected": ["AGENTS.md:3 tests/data/.pnpm/lock.yaml"]
+    },
+    {
+      "name": "long-tail-precedence-items-without-a-lead-in",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings files:\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:6 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-lead-in-cut-off-from-a-plain-list",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nRun the checks before you commit.\n\n1. `docs/SETUP.md`\n2. `docs/ARCHITECTURE.md`\n",
+        "docs/SETUP.md": ""
+      },
+      "expected": ["AGENTS.md:8 docs/ARCHITECTURE.md"]
+    },
+    {
+      "name": "long-tail-precedence-lead-in-two-paragraphs-up",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nRun the checks.\n\nThen read the files.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml`\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:10 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-merged-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are read in precedence order:\n\nAll of them are merged, so each has to exist.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml`\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-with-its-own-lead-in",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nEdit these files in this order:\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml`\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-priority-order-cut-off",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRules, in priority order:\n\nEach one is a file.\n\n1. `docs/security.md` (highest priority)\n2. `docs/style.md` (lowest priority)\n",
+        "docs/security.md": ""
+      },
+      "expected": ["AGENTS.md:8 docs/style.md"]
+    },
+    {
+      "name": "long-tail-precedence-list-with-none-present",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCheck the skill directories in precedence order:\n\nDo this first.\n\n1. `.team/skills/` (highest precedence)\n2. `.shared/skills/` (lowest precedence)\n"
+      },
+      "expected": ["AGENTS.md:7 .team/skills/", "AGENTS.md:8 .shared/skills/"]
+    },
+    {
+      "name": "long-tail-logs-is-a-noun",
+      "files": {
+        "AGENTS.md": "# Guide\n\nAppend test logs every Friday to `docs/old-history.md`.\n\nCopy the CI logs every fortnight to `ops/old-archive.md`.\n\nAdd benchmark logs every PR to `docs/old-bench.md`.\n"
+      },
+      "expected": [
+        "AGENTS.md:3 docs/old-history.md",
+        "AGENTS.md:5 ops/old-archive.md",
+        "AGENTS.md:7 docs/old-bench.md"
+      ]
+    },
+    {
+      "name": "long-tail-run-time-docs-do-not-write-the-name",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<EXP_ROOT>/final/report.md` and `publish.sh`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/final/commands.sh`.\n"
+      },
+      "expected": ["AGENTS.md:5 publish.sh"]
+    },
+    {
+      "name": "long-tail-run-time-docs-other-directory",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<EXP_ROOT>/final/report.md` and `commands.sh`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/draft/commands.sh` and `OUT_DIR/final/commands.sh`.\n"
+      },
+      "expected": ["AGENTS.md:5 commands.sh"]
+    },
+    {
+      "name": "long-tail-run-time-docs-another-sentence",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<EXP_ROOT>/final/report.md`. Run `setup.sh` first.\n\nRun `setup.sh`, which fills `<EXP_ROOT>/final/`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/final/setup.sh`.\n"
+      },
+      "expected": ["AGENTS.md:5 setup.sh", "AGENTS.md:7 setup.sh"]
+    },
+    {
+      "name": "long-tail-run-time-docs-copied-from-the-repository",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nCopy into `<EXP_ROOT>/final/`, `commands.sh`.\n\nReturn `<EXP_ROOT>/final/report.md` and `install.sh`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/final/commands.sh`. It copies the script written to `EXP_ROOT/final/install.sh`.\n"
+      },
+      "expected": ["AGENTS.md:5 commands.sh", "AGENTS.md:7 install.sh"]
+    },
+    {
+      "name": "long-tail-run-time-docs-not-pointed-to",
+      "files": {
+        "AGENTS.md": "# Guide\n\nReturn `<EXP_ROOT>/final/report.md` and `commands.sh`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/final/commands.sh`.\n",
+        "packages/a/AGENTS.md": "# A\n\nRead `docs/loop.md`.\n"
+      },
+      "expected": ["AGENTS.md:3 commands.sh"]
+    },
+    {
+      "name": "long-tail-run-time-docs-conventional-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<EXP_ROOT>/final/report.md` and `CONTRIBUTING.md`.\n",
+        "docs/loop.md": "The loop writes `EXP_ROOT/final/CONTRIBUTING.md`.\n"
+      },
+      "expected": ["AGENTS.md:5 CONTRIBUTING.md"]
+    },
+    {
+      "name": "long-tail-tried-dependency-its-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUse `@acme/ui` in the dashboard and read its `DESIGN.md`.\n",
+        "package.json": "{\"dependencies\":{\"@acme/ui\":\"^1.0.0\"}}"
+      },
+      "expected": ["AGENTS.md:3 DESIGN.md"]
+    },
+    {
+      "name": "long-tail-tried-process-working-directory",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe dev server's working directory (holding `app.config.json` and `templates/`) is the repository root.\n"
+      },
+      "expected": ["AGENTS.md:3 app.config.json", "AGENTS.md:3 templates/"]
+    },
+    {
+      "name": "long-tail-tried-user-config-of-the-same-name",
+      "files": {
+        "AGENTS.md": "# Guide\n\nYour own settings go in `~/.acme/settings.toml`; they override `settings.toml`.\n"
+      },
+      "expected": ["AGENTS.md:3 settings.toml"]
+    },
+    {
+      "name": "long-tail-tried-link-to-a-directory",
+      "files": {
+        "AGENTS.md": "# Guide\n\nFix the `docs/api/` link in the sidebar.\n"
+      },
+      "expected": ["AGENTS.md:3 docs/api/"]
+    },
+    {
+      "name": "long-tail-tried-per-run-directory",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe runner makes one per-run directory from a `run-template/` tree and the files in `bench/seeds/`.\n"
+      },
+      "expected": ["AGENTS.md:3 bench/seeds/", "AGENTS.md:3 run-template/"]
+    },
+    {
+      "name": "long-tail-tried-pinned-provenance",
+      "files": {
+        "AGENTS.md": "# Guide\n\n- The types come from `api/schema/v1.yaml` at commit `27f464418c195d96ae2ef4b96f3b6a047ea89310`.\n- Update `api/schema/v2.yaml` when the API changes.\n"
+      },
+      "expected": ["AGENTS.md:3 api/schema/v1.yaml", "AGENTS.md:4 api/schema/v2.yaml"]
+    },
+    {
+      "name": "long-tail-branch-lines-of-development",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe pipeline publishes a preview build to the `mainline` branch. Read `builds/mainline/` on `mainline`.\n\nThe pipeline publishes a preview build to the `lts` branch. Read `builds/lts/` on `lts`.\n\nThe pipeline publishes a preview build to the `qa` branch. Read `builds/qa/` on `qa`.\n\nThe pipeline publishes a preview build to the `testing` branch. Read `builds/testing/` on `testing`.\n\nThe pipeline publishes a preview build to the `docs` branch. Read `builds/docs/` on `docs`.\n\nThe pipeline publishes a preview build to the `redesign` branch. Read `builds/redesign/` on `redesign`.\n"
+      },
+      "expected": [
+        "AGENTS.md:11 builds/docs/",
+        "AGENTS.md:13 builds/redesign/",
+        "AGENTS.md:3 builds/mainline/",
+        "AGENTS.md:5 builds/lts/",
+        "AGENTS.md:7 builds/qa/",
+        "AGENTS.md:9 builds/testing/"
+      ]
+    },
+    {
+      "name": "long-tail-branch-declaration-negated",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI never publishes to the `docs-site` branch.\n\nEdit `docs/old-guide.md` on `docs-site`. Read `pages/` on `docs-site`.\n\nThe job no longer saves timings to the `perf-data` branch.\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": ["AGENTS.md:5 docs/old-guide.md", "AGENTS.md:5 pages/", "AGENTS.md:9 baselines/"]
+    },
+    {
+      "name": "long-tail-branch-declaration-conditional",
+      "files": {
+        "AGENTS.md": "# Guide\n\nIf the job saves timings to the `perf-data` branch, tell the team.\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": ["AGENTS.md:5 baselines/"]
+    },
+    {
+      "name": "long-tail-branch-stores-and-archives-are-nouns",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe Redux stores in the `state-rewrite` branch are newer.\n\nEdit `src/stores/old-user.ts` on `state-rewrite`.\n\nKeep release archives on the `lts` branch.\n\nPatch `src/old-server.ts` on `lts`.\n\nThe tool archives in the `perf-data` branch are old. The job archives older than a year on the `perf-data` branch are compressed. The Redux stores in the `perf-data` branch are newer.\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": [
+        "AGENTS.md:13 baselines/",
+        "AGENTS.md:5 src/stores/old-user.ts",
+        "AGENTS.md:9 src/old-server.ts"
+      ]
+    },
+    {
+      "name": "long-tail-branch-saved-by-someone-else",
+      "files": {
+        "AGENTS.md": "# Guide\n\nReviewed and published changes are merged to the `mainline` branch.\n\nFix `src/old-server.ts` on `mainline`.\n\nReviewed timings are saved to the `perf-data` branch.\n\nRead `baselines/` on `perf-data`.\n\nThe maintainer saves timings to the `notes-data` branch.\n\nRead `notes/` on `notes-data`.\n"
+      },
+      "expected": ["AGENTS.md:13 notes/", "AGENTS.md:5 src/old-server.ts", "AGENTS.md:9 baselines/"]
+    },
+    {
+      "name": "long-tail-branch-not-where-output-goes",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings from the `perf-data` branch.\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": ["AGENTS.md:5 baselines/"]
+    },
+    {
+      "name": "long-tail-branch-declared-in-a-fence",
+      "files": {
+        "AGENTS.md": "# Guide\n\n```\nCI saves timings to the `perf-data` branch.\n```\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": ["AGENTS.md:7 baselines/"]
+    },
+    {
+      "name": "long-tail-branch-script-on-it",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nRerun `tools/old-report.py` on `perf-data`.\n\nTrigger `tools/old-trigger.py` on `perf-data`.\n\nValidate with `tools/old-validate.py` on `perf-data`.\n\nRun this first: `tools/old-first.py` on `perf-data`.\n\nRun the linter, then `tools/old-then.py` on `perf-data`.\n\nWhen the numbers look wrong, first run\n`tools/old-wrapped.py` on `perf-data`.\n\n- `tools/old-listed.py` on `perf-data`: rebuilds the totals.\n"
+      },
+      "expected": [
+        "AGENTS.md:11 tools/old-first.py",
+        "AGENTS.md:13 tools/old-then.py",
+        "AGENTS.md:16 tools/old-wrapped.py",
+        "AGENTS.md:18 tools/old-listed.py",
+        "AGENTS.md:5 tools/old-report.py",
+        "AGENTS.md:7 tools/old-trigger.py",
+        "AGENTS.md:9 tools/old-validate.py"
+      ]
+    },
+    {
+      "name": "long-tail-branch-source-docs-and-config-on-it",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nReformat `src/old-server.ts` on `perf-data`.\n\nRead `CONTRIBUTING.md` on `perf-data`.\n\nFix `src/handlers/` on `perf-data`.\n\nEdit `ci/perf.yml` on `perf-data` and `package.json` on `perf-data`.\n\nThe page template is `site/old-template.html` on `perf-data`.\n"
+      },
+      "expected": [
+        "AGENTS.md:11 ci/perf.yml",
+        "AGENTS.md:11 package.json",
+        "AGENTS.md:13 site/old-template.html",
+        "AGENTS.md:5 src/old-server.ts",
+        "AGENTS.md:7 CONTRIBUTING.md",
+        "AGENTS.md:9 src/handlers/"
+      ]
+    },
+    {
+      "name": "long-tail-branch-phrase-goes-on",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nUpdate `baselines/` on `perf-data` figures.\n"
+      },
+      "expected": ["AGENTS.md:5 baselines/"]
+    },
+    {
+      "name": "long-tail-list-first-entry-with-two-extensions",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nNote.\n\n1. `config/a.yml` or `config/a.yaml` (highest precedence)\n2. `config/b.yml`\n",
+        "config/a.yaml": ""
+      },
+      "expected": ["AGENTS.md:8 config/b.yml"]
+    },
+    {
+      "name": "long-tail-list-first-entry-with-two-files",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUse the first one found:\n\n- `config/a.yml` or `docs/a.md`\n- `config/b.yml`\n",
+        "config/b.yml": ""
+      },
+      "expected": ["AGENTS.md:5 docs/a.md"]
+    },
+    {
+      "name": "long-tail-list-entries-with-two-extensions-none-present",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUse the first one found:\n\n- `config/a.yml` or `config/a.yaml`\n- `config/b.yml`\n"
+      },
+      "expected": [
+        "AGENTS.md:5 config/a.yaml",
+        "AGENTS.md:5 config/a.yml",
+        "AGENTS.md:6 config/b.yml"
+      ]
+    },
+    {
+      "name": "long-tail-first-found-lead-in-cut-off",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUse the first one found:\n\nNote.\n\n1. `config/local/` (highest precedence)\n2. `config/default/` (lowest precedence)\n",
+        "config/local/a.txt": ""
+      },
+      "expected": ["AGENTS.md:8 config/default/"]
+    },
+    {
+      "name": "long-tail-precedence-list-of-ranked-documents",
+      "files": {
+        "AGENTS.md": "# Guide\n\nWhen two documents disagree, follow them in precedence order:\n\nRead every one of them before you start.\n\n1. `docs/security.md` (highest precedence)\n2. `docs/old-style.md`\n3. `docs/testing.md`\n",
+        "docs/security.md": "",
+        "docs/testing.md": ""
+      },
+      "expected": ["AGENTS.md:8 docs/old-style.md"]
+    },
+    {
+      "name": "long-tail-precedence-item-ranked-highest-only",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nNote.\n\n1. `config/local.yml` (highest priority)\n2. `config/default.yml`\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-item-not-ranked-first",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nNote.\n\n1. `config/local.yml` (does not have the highest precedence)\n2. `config/default.yml`\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-items-merged",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nNote.\n\n1. `config/local.yml` (highest precedence, merged over the rest)\n2. `config/default.yml` (always loaded, required)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-logs-verb-may-name-a-tracked-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe middleware logs every request to `src/lib/old-logger.ts`.\n\nThe wrapper logs every call to `tools/old-tracer.py`.\n\nThe bot logs every decision to `docs/decisions.md`, which is versioned.\n"
+      },
+      "expected": [
+        "AGENTS.md:3 src/lib/old-logger.ts",
+        "AGENTS.md:5 tools/old-tracer.py",
+        "AGENTS.md:7 docs/decisions.md"
+      ]
+    },
+    {
+      "name": "long-tail-run-time-docs-run-ends",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nThe report goes to `<RUN_DIR>/report.md`; its source templates live in `templates/`.\n\nRegenerate `<RUN_DIR>/report.md` with the helpers in `scripts/`.\n\nTo change the columns of `<RUN_DIR>/report.md`, edit `config.yaml`.\n\nCompare `<RUN_DIR>/report.md` with the defaults in `config.yaml` at the repository root.\n\nRead `<RUN_DIR>/report.md`, then commit your changes to `config.yaml`.\n\nCheck `<RUN_DIR>/report.md` before you run `publish.sh`.\n\n| Output | Source |\n| --- | --- |\n| `<RUN_DIR>/report.md` | `templates/` |\n\nThe harness writes its summary to `<RUN_DIR>/report.md` and reads its\ndefaults from `config.yaml`, which you edit by hand.\n\nReturn `<RUN_DIR>/report.md`: `config.yaml` has the columns.\n\nReturn `<RUN_DIR>/report.md` (built by `publish.sh`).\n\nReturn `<RUN_DIR>/report.md` — `publish.sh`.\n\nReturn `<RUN_DIR>/report.md`,\n`publish.sh`.\n\nReturn `publish.sh` and `<RUN_DIR>/report.md`.\n",
+        "docs/loop.md": "Each run writes `RUN_DIR/report.md`, `RUN_DIR/templates/`, `RUN_DIR/scripts/`, `RUN_DIR/config.yaml` and `RUN_DIR/publish.sh`.\n"
+      },
+      "expected": [
+        "AGENTS.md:11 config.yaml",
+        "AGENTS.md:13 config.yaml",
+        "AGENTS.md:15 publish.sh",
+        "AGENTS.md:19 templates/",
+        "AGENTS.md:22 config.yaml",
+        "AGENTS.md:24 config.yaml",
+        "AGENTS.md:26 publish.sh",
+        "AGENTS.md:28 publish.sh",
+        "AGENTS.md:31 publish.sh",
+        "AGENTS.md:33 publish.sh",
+        "AGENTS.md:5 templates/",
+        "AGENTS.md:7 scripts/",
+        "AGENTS.md:9 config.yaml"
+      ]
+    },
+    {
+      "name": "long-tail-run-time-docs-run-ends-below-and-in-a-skill",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n",
+        "docs/loop.md": "Each run writes `RUN_DIR/report.md`, `RUN_DIR/templates/`, `RUN_DIR/scripts/`, `RUN_DIR/config.yaml` and `RUN_DIR/publish.sh`.\n",
+        "packages/a/AGENTS.md": "# A\n\nRegenerate `<RUN_DIR>/report.md` with the helpers in `scripts/`.\n",
+        ".claude/skills/x/SKILL.md": "---\nname: x\ndescription: x\n---\n\nCheck `<RUN_DIR>/report.md` with the helpers in `scripts/`.\n"
+      },
+      "expected": [".claude/skills/x/SKILL.md:6 scripts/", "packages/a/AGENTS.md:3 scripts/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-run-ends-crlf",
+      "files": {
+        "AGENTS.md": "# Guide\r\n\r\nRead [the loop](docs/loop.md).\r\n\r\nCheck `<RUN_DIR>/report.md` with the helpers in `scripts/`.\r\n",
+        "docs/loop.md": "Each run writes `RUN_DIR/report.md`, `RUN_DIR/templates/`, `RUN_DIR/scripts/`, `RUN_DIR/config.yaml` and `RUN_DIR/publish.sh`.\r\n"
+      },
+      "expected": ["AGENTS.md:5 scripts/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-only-mention-the-name",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<RUN_DIR>/report.md`, `templates/`, `scripts/`, `config.yaml`, `setup.sh`, `upload.sh` and `publish.sh`.\n",
+        "docs/loop.md": "The job no longer writes `RUN_DIR/upload.sh`.\n\nWe dropped `RUN_DIR/scripts/` last year.\n\nNever put secrets in `RUN_DIR/publish.sh`. `RUN_DIR/publish.sh` is no longer written.\n\nThe job writes the report and reads `RUN_DIR/config.yaml`.\n\nThe job writes the report with `RUN_DIR/setup.sh`.\n\nThe job writes `RUN_DIR/report.md`, and compares `RUN_DIR/templates/`.\n"
+      },
+      "expected": [
+        "AGENTS.md:5 config.yaml",
+        "AGENTS.md:5 publish.sh",
+        "AGENTS.md:5 scripts/",
+        "AGENTS.md:5 setup.sh",
+        "AGENTS.md:5 templates/",
+        "AGENTS.md:5 upload.sh"
+      ]
+    },
+    {
+      "name": "long-tail-run-time-docs-in-a-fence",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<RUN_DIR>/report.md` and `publish.sh`.\n",
+        "docs/loop.md": "```\nThe job writes `RUN_DIR/publish.sh`.\n```\n"
+      },
+      "expected": ["AGENTS.md:5 publish.sh"]
+    },
+    {
+      "name": "long-tail-precedence-list-required-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nBoth files are required.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-applied-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nAll of them are applied, later ones first.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-overriding-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nEach file overrides the ones below it.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-loaded-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nEvery file is loaded; a key in an earlier file wins.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-precedence-list-cascading-in-between",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\nValues cascade, so keep all of them up to date.\n\n1. `config/local.yml` (highest precedence)\n2. `config/default.yml` (lowest precedence)\n",
+        "config/local.yml": ""
+      },
+      "expected": ["AGENTS.md:8 config/default.yml"]
+    },
+    {
+      "name": "long-tail-branch-output-data",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI runs the test on main and saves the baseline to the `perf-data` branch. Check the newest files in `baselines/` on `perf-data`, and `reports/latest.json` on the `perf-data` branch.\n"
+      },
+      "expected": ["AGENTS.md:3 baselines/", "AGENTS.md:3 reports/latest.json"]
+    },
+    {
+      "name": "long-tail-branch-fixtures-and-sources-on-it",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI saves timings to the `perf-data` branch.\n\nCompare with `fixtures/old.json` on `perf-data`.\n\nRun the parser against `testdata/old/` on `perf-data`.\n\nValidate against `schemas/old-timing.json` on `perf-data`.\n\nRun `benchmarks/old-suite/` on `perf-data`.\n\nEdit `internal/old/` on `perf-data`.\n\nEdit `configs/old/` on `perf-data`.\n\nCI publishes the site to the `gh-pages` branch.\n\nEdit `website/old/` on `gh-pages`.\n\nThe demo sources are in `examples/old-demo/` on `gh-pages`.\n"
+      },
+      "expected": [
+        "AGENTS.md:11 benchmarks/old-suite/",
+        "AGENTS.md:13 internal/old/",
+        "AGENTS.md:15 configs/old/",
+        "AGENTS.md:19 website/old/",
+        "AGENTS.md:21 examples/old-demo/",
+        "AGENTS.md:5 fixtures/old.json",
+        "AGENTS.md:7 testdata/old/",
+        "AGENTS.md:9 schemas/old-timing.json"
+      ]
+    },
+    {
+      "name": "long-tail-branch-that-triggers-the-job",
+      "files": {
+        "AGENTS.md": "# Guide\n\nCI publishes a canary for each push to the `legacy` branch.\n\nFix the parser in `crates/old-parser/` on `legacy`.\n\nCI publishes images built on the `partners` branch.\n\nUpdate `charts/old-api/` on `partners`.\n"
+      },
+      "expected": ["AGENTS.md:5 crates/old-parser/", "AGENTS.md:9 charts/old-api/"]
+    },
+    {
+      "name": "long-tail-branch-of-a-bot-with-the-whole-tree",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe Crowdin bot uploads translations to the `l10n` branch.\n\nFix wrong strings in `locales/old-en.json` on `l10n`.\n\nThe nightly job saves refreshed snapshots to the `snapshots` branch.\n\nReview `fixtures/old-api/` on `snapshots`, then open a PR.\n"
+      },
+      "expected": ["AGENTS.md:5 locales/old-en.json", "AGENTS.md:9 fixtures/old-api/"]
+    },
+    {
+      "name": "long-tail-branch-declaration-in-the-past",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUntil 2023, CI saves timings to the `perf-data` branch.\n\nRead `baselines/` on `perf-data`.\n"
+      },
+      "expected": ["AGENTS.md:5 baselines/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-run-of-names",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nReturn `<RUN_DIR>/report.md`, `publish.sh`, and `templates/`.\n",
+        "docs/loop.md": "Each run writes `RUN_DIR/report.md`, `RUN_DIR/templates/`, `RUN_DIR/scripts/`, `RUN_DIR/config.yaml` and `RUN_DIR/publish.sh`.\n"
+      },
+      "expected": ["AGENTS.md:5 publish.sh", "AGENTS.md:5 templates/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-name-of-a-repository-file",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nWhen a run looks wrong, compare `<RUN_DIR>/report.md` and `config.yaml` (at the repository root).\n\nBug reports need `<RUN_DIR>/report.md`, `config.yaml`, and `docs/old-template.md`.\n",
+        "docs/loop.md": "Each run saves the effective configuration to `RUN_DIR/config.yaml`.\n"
+      },
+      "expected": [
+        "AGENTS.md:5 config.yaml",
+        "AGENTS.md:7 config.yaml",
+        "AGENTS.md:7 docs/old-template.md"
+      ]
+    },
+    {
+      "name": "long-tail-list-entry-pair-in-a-merged-list",
+      "files": {
+        "AGENTS.md": "# Guide\n\nMerged in precedence order:\n\n1. `config/a.yml` or `config/a.yaml`\n2. `config/b.yml`\n",
+        "config/a.yaml": ""
+      },
+      "expected": ["AGENTS.md:6 config/b.yml"]
+    },
+    {
+      "name": "long-tail-list-entry-pair-in-a-precedence-list-none-present",
+      "files": {
+        "AGENTS.md": "# Guide\n\nSettings are looked up in precedence order:\n\n1. `config/a.yml` or `config/a.yaml`\n2. `config/b.yml`\n"
+      },
+      "expected": [
+        "AGENTS.md:5 config/a.yaml",
+        "AGENTS.md:5 config/a.yml",
+        "AGENTS.md:6 config/b.yml"
+      ]
+    },
+    {
+      "name": "long-tail-list-pair-later-in-the-entry",
+      "files": {
+        "AGENTS.md": "# Guide\n\nUse the first one found:\n\n- `config/a.yml`; see `docs/x.md` or `docs/x.mdx`\n- `config/b.yml`\n",
+        "config/b.yml": ""
+      },
+      "expected": ["AGENTS.md:5 docs/x.md", "AGENTS.md:5 docs/x.mdx"]
+    },
+    {
+      "name": "long-tail-run-time-docs-writing-blocked",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nLook at `<RUN_DIR>/report.md` and `scripts/`.\n",
+        "docs/loop.md": "The sandbox blocks writes to `RUN_DIR/scripts/`.\n"
+      },
+      "expected": ["AGENTS.md:5 scripts/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-writing-forbidden",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nLook at `<RUN_DIR>/report.md` and `scripts/`.\n",
+        "docs/loop.md": "It is forbidden to create `RUN_DIR/scripts/`.\n"
+      },
+      "expected": ["AGENTS.md:5 scripts/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-writing-of-an-old-version",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nLook at `<RUN_DIR>/report.md` and `scripts/`.\n",
+        "docs/loop.md": "Versions up to 2.0 generated `RUN_DIR/scripts/`.\n"
+      },
+      "expected": ["AGENTS.md:5 scripts/"]
+    },
+    {
+      "name": "long-tail-run-time-docs-writing-of-something-else",
+      "files": {
+        "AGENTS.md": "# Guide\n\nRead [the loop](docs/loop.md).\n\nLook at `<RUN_DIR>/report.md` and `scripts/`.\n",
+        "docs/loop.md": "The run needs a worktree. It creates one and expects the helpers in `RUN_DIR/scripts/`.\n"
+      },
+      "expected": ["AGENTS.md:5 scripts/"]
+    },
+    {
+      "name": "long-tail-logs-verb-then-another-path",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe harness logs every request to stdout; `docs/logging.md` lists the fields. It logs every request, see `docs/requests.md`.\n"
+      },
+      "expected": ["AGENTS.md:3 docs/logging.md", "AGENTS.md:3 docs/requests.md"]
+    },
+    {
+      "name": "long-tail-logs-verb-committed",
+      "files": {
+        "AGENTS.md": "# Guide\n\nThe bot logs every decision to `docs/decisions.txt`; commit it.\n\nThe bot logs every decision to `docs/record.txt` and commits it.\n"
+      },
+      "expected": ["AGENTS.md:3 docs/decisions.txt", "AGENTS.md:5 docs/record.txt"]
+    },
+    {
+      "name": "long-tail-branch-a-script-is-run-on",
+      "files": {
+        "AGENTS.md": "# Guide\n\nReports are stored on the `reports` branch. Run `tools/old-report.py` on `reports`, then `scripts/old-sync.sh` reads the totals.\n\nUpdate `docs/old-guide.md` on `reports` data.\n"
+      },
+      "expected": [
+        "AGENTS.md:3 scripts/old-sync.sh",
+        "AGENTS.md:3 tools/old-report.py",
+        "AGENTS.md:5 docs/old-guide.md"
+      ]
     }
   ]
 }

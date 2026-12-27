@@ -8,13 +8,20 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `rules.allowedMissingPaths` in `.acdrc` lists glob patterns of paths that `broken-references` should expect to be absent, such as state a tool writes at run time (`.squad/log/**`), so a repository can declare them once instead of suppressing each line ([#130](https://github.com/alipajand/agent-context-doctor/issues/130)). It parallels `allowedMissingScripts`: only missing paths that match are skipped, and other checks are unaffected. Patterns have the same brace limits as `ignoreFiles`, and there may be 1000 of at most 256 characters.
+
 ### Fixed
 
+- `broken-references` no longer reports paths in `.pnpm/`, `.pnpm-store/` and `.yarn/unplugged/`, which are dependency directories like `node_modules/` ([#130](https://github.com/alipajand/agent-context-doctor/issues/130)). On the benchmark corpus its precision rises from 55.2% (37 true, 30 false) to 56.1% (37 true, 29 false), and it still finds all 37 known stale references. The other classes of the issue (a branch that holds a tool's output, names after a run-time path, "logs every … to", a precedence list cut off from its lead-in) were tried, hid stale references, and are listed with the counter-examples under "Known tradeoffs" in [docs/CHECKS.md](docs/CHECKS.md).
+- In a list of candidates ("Use the first one found:", "in precedence order:"), an entry that is itself a pair of alternatives ("`config.yml` or `config.yaml`") counts as present when either file exists. When only `config.yaml` existed, `config.yml` and the later entries of the list were reported.
+- `broken-references` takes linear time on a line with many paths after a production verb or a placeholder directory. It was quadratic, so a 1 MiB line of them took about ten seconds.
 - `command-alignment` no longer reports `make` targets that exist in the remaining Makefile forms it could not read ([#131](https://github.com/alipajand/agent-context-doctor/issues/131)). Each form was compared with GNU make, and a mistyped or removed target in it is still reported:
   - Targets named through variables with literal values (`$(BIN):`, `$(PREFIX)-build:`, `$(OBJS): %.o: %.c`), with the value the variable has at that line, and literal names that share a target list with something acd cannot expand.
   - Targets, prerequisites and `include` paths that functions make from literal values: `addprefix`, `addsuffix`, `subst`, `patsubst`, `strip`, `sort`, `filter`, `filter-out`, `basename`, `notdir`, `dir`, `foreach`, and substitutions such as `$(SRC:.c=.o)`. A result with any part acd does not know, such as `$(shell …)`, stays unknown.
   - Files included through a wildcard or such a variable (`include make/*.mk`, `include $(ROOT)/common.mk`, `-include $(wildcard *.mk)`). Links that leave the repository are not read.
-  - Rules in a `define` or variable that `$(eval …)` reads, also when the `$(eval …)` is itself behind a variable or a `$(call …)`, or when one template calls or evaluates another (`$(call inner,$(1))` or `$$(eval $$(call inner,$(1)))` inside `outer`), and a line that is only `$(RULE)`. When acd cannot tell which template an `$(eval …)` reads, such as `$(eval $(call $(1),x))`, the literal target names of every `define` in the Makefile count.
+  - Rules in a `define` or variable that `$(eval …)` reads, also when the `$(eval …)` is itself behind a variable or a `$(call …)`, or when one template calls or evaluates another (`$(call inner,$(1))` or `$(eval $(call inner,$(1)))` inside `outer`), and a line that is only `$(RULE)`. When acd cannot tell which template an `$(eval …)` reads, such as `$(eval $(call $(1),x))`, the literal target names of every `define` in the Makefile count.
   - Pattern rules with variables or wildcards in their prerequisites (`gen-%: $(SPEC_DIR)/%.yaml`), prerequisites that other pattern rules build, or a comment before the recipe.
   - `make html` and the other built-in builders of a Sphinx docs Makefile (`%: Makefile` with `sphinx-build -M $@`), and goals of a match-anything rule that only forwards to another directory (`$(MAKE) -C build $@`) when the Makefile there builds them. Any other match-anything rule still counts for nothing.
   - Targets with a leading dot or `./` or with characters such as `@` and `\:`, and Makefiles that set `.RECIPEPREFIX`.
