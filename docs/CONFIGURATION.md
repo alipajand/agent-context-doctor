@@ -19,7 +19,8 @@ Add an optional `.acdrc` file at the repo root to set defaults without changing 
   "rules": {
     "ignoreFiles": ["docs/prompts/legacy/**"],
     "disabledChecks": ["placeholder-content"],
-    "allowedMissingScripts": ["validate"]
+    "allowedMissingScripts": ["validate"],
+    "allowedMissingPaths": [".squad/log/**", "bench/results/*.json"]
   }
 }
 ```
@@ -43,7 +44,10 @@ Add an optional `.acdrc` file at the repo root to set defaults without changing 
 | `ignoreFiles` | `string[]` | Glob patterns (relative to repo root) of context files to skip entirely. Brace patterns such as `{docs,notes}/**` work; a pattern that nests braces more than 10 levels deep or expands to more than 1,000 patterns fails validation. |
 | `disabledChecks` | `string[]` | Checks to disable: `placeholder-content`, `safety-boundaries`, `validation-commands`, `final-reporting`, `risky-language`, `command-alignment`, `contradictions`, `hidden-characters`, `secrets`, `broken-references`, `file-size`, `agent-config`, `frontmatter`. Unknown values fail validation. Run `acd checks` to list them with descriptions, or see [CHECKS.md](CHECKS.md). |
 | `allowedMissingScripts` | `string[]` | Script names allowed to be absent from `package.json` without raising a `command-alignment` issue. |
+| `allowedMissingPaths` | `string[]` | Glob patterns (relative to repo root, with `/`) of paths that instruction files mention and a checkout does not have: state a tool writes at run time, per-run output, files of another checkout. A missing path that matches raises no `broken-references` issue; nothing else changes, and a path that exists is never affected. See below for the syntax. |
 | `maxFileBytes` | `number` | Size budget for primary instruction files (default `40000`). Larger files get a low `file-size` issue. |
+
+An `allowedMissingPaths` pattern has to match the whole path from the repository root. `*`, `?` and `[abc]` match within one directory or file name, `**` matches any number of directories, hidden ones included, and `{a,b}` lists alternatives. `[!a]` matches any one character but `a`; a `!` anywhere else, such as at the start of a pattern, and ranges (`{1..9}`) are read literally. `.squad/log/**` matches `.squad/log` itself and everything below it, and `.squad/log` only that path, whether it is a file or a directory. A reference is looked up from the root, the instruction file's directory and every directory in between, and is accepted when a pattern matches any of these places. A reference to a `.js` file is also looked up as its `.ts` source, so `src/*.ts` covers a missing `src/a.js`. An empty pattern, one longer than 256 characters, and a list of more than 1000 patterns are rejected, and the brace limits of `ignoreFiles` apply. The total work is bounded as well: past it, patterns match nothing more and the references are reported. Keep the patterns narrow: a pattern such as `docs/**` also hides a page that was removed. For a path each developer creates, an entry in the root `.gitignore`, or in one in a directory above the instruction file, is enough. Other `.gitignore` files are not read (an entry in `docs/.gitignore` does not cover a reference in the root `AGENTS.md`), so list such a path here.
 
 Precedence is `CLI flags > .acdrc > defaults`. Config is loaded from the resolved repo path (or `cwd` if no path is given).
 

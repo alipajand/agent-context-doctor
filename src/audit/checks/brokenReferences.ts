@@ -24,9 +24,12 @@ export type FileReference = {
 const PATH_EXTENSIONS =
   /\.(?:md|mdc|mdx|txt|ts|tsx|js|jsx|mjs|cjs|json|jsonc|ya?ml|toml|py|go|rs|rb|java|kt|swift|sh|sql|css|scss|html|vue|svelte|prisma|graphql|proto)$/i
 
-// Obvious placeholders and generated or dependency paths.
+// Obvious placeholders and generated or dependency paths. `.pnpm/`,
+// `.pnpm-store/` and `.yarn/unplugged/` are where a package manager unpacks
+// dependencies, like `node_modules/`; `.yarn/cache/`, `.yarn/patches/`,
+// `.yarn/releases/` and `vendor/` are often committed, so they are checked.
 const IGNORED =
-  /path\/to\/|your[-_]|<|>|\{|\}|\*|\?|\$|xxx|(?:^|\/)(?:foo|bar|baz)\.|^(?:node_modules|dist|build|coverage)\//i
+  /path\/to\/|your[-_]|<|>|\{|\}|\*|\?|\$|xxx|(?:^|\/)(?:foo|bar|baz)\.|^(?:node_modules|dist|build|coverage|\.pnpm|\.pnpm-store|\.yarn\/unplugged)\//i
 
 // Link targets that are placeholders in an example: `[Workflow](url)`, `![alt](path)`.
 const PLACEHOLDER_LINK = /^(?:url|uri|link|path|href|target|file|filename)$/i
@@ -192,19 +195,23 @@ function clauseBefore(masked: string, index: number, window: number): string {
   )
 }
 
-/** True when the clause makes a file rather than pointing at one: "Write the results to". */
-function producesIn(clause: string, sentence: string): boolean {
+/**
+ * True when the clause makes a file rather than pointing at one: "Write the
+ * results to". `committed` says whether the sentence mentions committing; it
+ * is tested once per sentence, not once per path on it.
+ */
+function producesIn(clause: string, committed: boolean): boolean {
+  if (committed) return false
   const produced = PRODUCES_BEFORE.exec(clause)
   if (!produced) return false
   // "Before writing code, read `x`": the path is read, not produced.
-  if (READS.test(clause.slice(produced.index + produced[0].length))) return false
-  return !COMMITTED.test(sentence)
+  return !READS.test(clause.slice(produced.index + produced[0].length))
 }
 
-function cueBefore(sentence: string, masked: string, start: number, continued: string): boolean {
+function cueBefore(sentence: string, masked: string, start: number, committed: boolean): boolean {
   const before = sentence.slice(Math.max(0, start - CUE_WINDOW), start)
   if (EXAMPLE_OR_ABSENT_BEFORE.test(before)) return true
-  return producesIn(clauseBefore(masked, start, CREATION_WINDOW), continued)
+  return producesIn(clauseBefore(masked, start, CREATION_WINDOW), committed)
 }
 
 // A verb that uses an existing file, between a production verb and a path.
@@ -215,16 +222,22 @@ const READS = /\b(?:read|see|open|consult|follow|check|load|review|edit|update|m
  * line when the sentence wraps onto it. Past the end of the line only a
  * strong cue counts: "is generated", or another repository named in code.
  */
-function cueAfter(sentence: string, start: number, end: number, continued: string): boolean {
+function cueAfter(
+  sentence: string,
+  start: number,
+  end: number,
+  continued: string,
+  committed: boolean,
+): boolean {
   const after = sentence.slice(end, end + CUE_WINDOW)
-  if (GENERATED_AFTER.test(after)) return !COMMITTED.test(continued)
+  if (GENERATED_AFTER.test(after)) return !committed
   if (EXISTS_AFTER.test(after)) {
     return CONDITION_BEFORE.test(sentence.slice(Math.max(0, start - CUE_WINDOW), start))
   }
   if (AFTER_CUE.test(after)) return true
   if (continued.length === sentence.length || end + CUE_WINDOW <= sentence.length) return false
   const across = continued.slice(end, end + CUE_WINDOW)
-  if (GENERATED_AFTER.test(across)) return !COMMITTED.test(continued)
+  if (GENERATED_AFTER.test(across)) return !committed
   return OTHER_REPOSITORY_AFTER.test(across)
 }
 
@@ -692,8 +705,21 @@ export function extractFileReferences(content: string): FileReference[] {
       if (DESCRIBES_EXCLUDED.test(sentence) || mentionsOtherRepository(sentence)) continue
       const moduleLike = MENTIONS_MODULES.test(sentence)
       const masked = maskCodeSpans(sentence)
+      const committed = COMMITTED.test(continued)
+      const copies = COPIES_INTO.test(masked)
       const spans = [...sentence.matchAll(/`([^`\s]+)`/g)]
       const alternativesOf = inlineAlternatives(sentence, masked, spans, () => ++groups)
+      // The path a list item opens with is a candidate of the list, and so are
+      // its own alternatives: "- `a.yml` or `a.yaml`".
+      const candidates = itemLead?.candidates
+      const first = spans.findIndex((m) => offset + m.index === itemStart)
+      if (candidates !== undefined && first >= 0) {
+        const group = alternativesOf[first]
+        alternativesOf[first] = candidates
+        for (let i = first + 1; group !== undefined && alternativesOf[i] === group; i++) {
+          alternativesOf[i] = candidates
+        }
+      }
       spans.forEach((m, i) => {
         if (refs.length >= MAX_REFERENCES_PER_FILE) return
         const end = m.index + m[0].length
@@ -703,7 +729,7 @@ export function extractFileReferences(content: string): FileReference[] {
         const underPlaceholder =
           previous !== undefined &&
           isPlaceholderDirectory(previous[1]) &&
-          !COPIES_INTO.test(masked) &&
+          !copies &&
           m.index - (previous.index + previous[0].length) <= MAX_SEPARATOR_LENGTH &&
           DIRECTLY_AFTER.test(sentence.slice(previous.index + previous[0].length, m.index))
         const isPath = looksLikePath(m[1])
@@ -719,14 +745,13 @@ export function extractFileReferences(content: string): FileReference[] {
         // something to produce.
         if (forbidsCreating(sentence, masked, m.index, end) || saysRemoved(sentence, end)) return
         if (
-          cueBefore(sentence, masked, m.index, continued) ||
-          cueAfter(sentence, m.index, end, continued)
+          cueBefore(sentence, masked, m.index, committed) ||
+          cueAfter(sentence, m.index, end, continued, committed)
         ) {
           return
         }
         if (inLinkedRepository(m[1], repositories)) return
-        const alternatives = leading ? itemLead?.candidates : alternativesOf[i]
-        add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'), false, alternatives)
+        add(m[1], line, !isPath, moduleLike && !m[1].startsWith('.'), false, alternativesOf[i])
       })
     }
     for (const m of text.matchAll(/(?:^|\s)@([\w./-]+\.\w+)/g)) add(m[1], line)

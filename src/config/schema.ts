@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { unsafeIgnorePatternReason } from './ignorePatterns.js'
+import { unsafeAllowedPathsReason, unsafeIgnorePatternReason } from './ignorePatterns.js'
 
 export const VALID_CHECKS = [
   'placeholder-content',
@@ -44,6 +44,19 @@ export const AcdRcSchema = z.object({
         .optional(),
       disabledChecks: z.array(z.enum(VALID_CHECKS)).optional(),
       allowedMissingScripts: z.array(z.string()).optional(),
+      allowedMissingPaths: z
+        .array(z.string())
+        .superRefine((patterns, ctx) => {
+          const unsafe = unsafeAllowedPathsReason(patterns)
+          if (!unsafe) return
+          const { index, reason } = unsafe
+          ctx.addIssue(
+            index === undefined
+              ? { code: 'custom', message: reason }
+              : { code: 'custom', message: `pattern ${reason}`, path: [index] },
+          )
+        })
+        .optional(),
       maxFileBytes: z.number().int().positive().optional(),
     })
     .optional(),

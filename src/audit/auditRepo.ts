@@ -28,6 +28,8 @@ import { checkSecrets, createMaskLookup, maskLine } from './checks/secrets.js'
 import { credentialValuesIn } from './evidence.js'
 import { computeFingerprints, FINGERPRINT_VERSION } from './baseline.js'
 import { checkBrokenReferences, extractFileReferences } from './checks/brokenReferences.js'
+import { assertSafeAllowedPaths } from '../config/ignorePatterns.js'
+import { createPathMatcher } from './pathPatterns.js'
 import { parseGitignore, type GitignoreMatcher } from './gitignore.js'
 import { buildDelegationGraph, loadImportedFiles } from './delegation.js'
 import { createPathIndex, type PathIndex } from './pathIndex.js'
@@ -70,6 +72,8 @@ export type AuditOptions = {
   ignoreFiles?: string[]
   disabledChecks?: string[]
   allowedMissingScripts?: string[]
+  /** Glob patterns of repo-relative paths that `broken-references` expects to be absent. */
+  allowedMissingPaths?: string[]
   maxFileBytes?: number
 }
 
@@ -85,6 +89,8 @@ type ReferenceContext = {
   nameExists: (name: string) => Promise<boolean>
   /** Package names a repo-relative directory's package.json depends on. */
   dependenciesOf: (dir: string) => Promise<ReadonlySet<string>>
+  /** Whether the configuration declares a repo-relative path as expected to be absent. */
+  allowedMissing: (rel: string) => boolean
 }
 
 const DEPENDENCY_FIELDS = [
@@ -295,8 +301,8 @@ function projectDirOf(filePath: string): string {
  * References from `filePath` that resolve to nothing. A target is looked up
  * from the repository root, the file's own directory, and every directory in
  * between, then as a partial path deeper in the tree. Paths that would
- * resolve outside the repository are never probed. A path a .gitignore
- * matches is expected to be absent, a bare file name counts as present when
+ * resolve outside the repository are never probed. A path that a .gitignore
+ * or `allowedMissingPaths` matches is expected to be absent, a bare file name counts as present when
  * a file with that name exists anywhere in the repository, and a module
  * specifier (`next/navigation.js`) is not a path when no directory has the
  * name of its first segment or, when no directory of that name is beside the
@@ -340,7 +346,10 @@ async function findMissingReferences(
     let ignored = false
     for (const candidate of candidates) {
       const rel = toPosix(path.relative(repoPath, candidate))
-      if (await isGitignored(context, filePath, rel, target.endsWith('/'))) {
+      if (
+        context.allowedMissing(rel) ||
+        (await isGitignored(context, filePath, rel, target.endsWith('/')))
+      ) {
         ignored = true
         break
       }
@@ -810,6 +819,10 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
   const absoluteRepo = path.resolve(repoPath)
   const disabled = new Set(opts.disabledChecks ?? [])
   const allowedScripts = new Set(opts.allowedMissingScripts ?? [])
+  const allowedPaths = opts.allowedMissingPaths ?? []
+  // The schema already rejects unsafe patterns; this covers callers of the
+  // library API.
+  assertSafeAllowedPaths(allowedPaths)
 
   const contextFiles = await detectContextFiles(absoluteRepo, opts.ignoreFiles ?? [])
   const packageScripts = await readPackageScripts(absoluteRepo)
@@ -878,6 +891,7 @@ export async function auditRepo(repoPath: string, opts: AuditOptions = {}): Prom
     existsInside: createExistenceCheck(absoluteRepo, paths),
     nameExists: createNameLookup(absoluteRepo, paths),
     dependenciesOf: createDependencyLookup(readIndexed),
+    allowedMissing: createPathMatcher(allowedPaths),
   }
 
   // Structural checks see a file together with everything it delegates to

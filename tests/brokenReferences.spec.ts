@@ -991,6 +991,7 @@ describe('remaining false-positive classes (#103)', () => {
       ['an emphasis line before blanks', `**a**${' '.repeat(mib)}x\n\`a/b.md\`\n`],
       ['wrapped lines of emphasis', `${'**a** '.repeat(mib / 6)}\n\`a/b.md\`\n`.repeat(2)],
       ['run-time paths', `\`$OUT/${'a/'.repeat(mib / 4)}b.md\`\n`],
+      ['paths written many times', 'write `a/b.md` '.repeat(mib / 15)],
     ]
     it.each(inputs)('%s', (_name, input) => {
       const start = Date.now()
@@ -1160,6 +1161,38 @@ describe('reference precision long tail (#130)', () => {
       await write('packages/a/one/lib/util.ts')
       await write('packages/a/two/lib/util.ts')
       expect(await refIssues()).toEqual([])
+    })
+  })
+
+  it('does not report the directories a package manager unpacks dependencies into', async () => {
+    await write(
+      'AGENTS.md',
+      '# Agents\n\nTypes resolve into the `.pnpm/` store, `.pnpm-store/`, or `.yarn/unplugged/`.\n',
+    )
+    expect(await refIssues()).toEqual([])
+  })
+
+  describe('a list entry that is one file with two extensions', () => {
+    const pair = '1. `config/a.yml` or `config/a.yaml`\n2. `config/b.yml`\n'
+
+    it.each(['Use the first one found:', 'Settings are looked up in precedence order:'])(
+      'is present when either file is: %s',
+      async (lead) => {
+        await write('config/a.yaml')
+        await write('AGENTS.md', `# Agents\n\n${lead}\n\n${pair}`)
+        expect(await refIssues()).toEqual([])
+      },
+    )
+
+    it('is reported with the rest of the list when none exists', async () => {
+      await write('AGENTS.md', `# Agents\n\nLooked up in precedence order:\n\n${pair}`)
+      expect(await refIssues()).toHaveLength(3)
+    })
+
+    it('does not stand in for the other layers of a merged list', async () => {
+      await write('config/a.yaml')
+      await write('AGENTS.md', `# Agents\n\nMerged in precedence order:\n\n${pair}`)
+      expect(await refIssues()).toEqual(['AGENTS.md:6: "config/b.yml"'])
     })
   })
 })
