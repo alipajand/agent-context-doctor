@@ -1,11 +1,16 @@
 /** A pattern rule with a recipe: `test-%: tests/test_%.py`. */
-export type MakePatternRule = { target: string; prerequisites: string[] }
+export type MakePatternRule = {
+  target: string
+  prerequisites: string[]
+  /** A `::` rule: make does not build its prerequisites through other pattern rules. */
+  terminal?: true
+}
 
 /**
  * A match-anything rule (`%:`) whose recipe says which goals it builds: the
  * modes of `sphinx-build -M`, or the targets of the Makefile in `forwardTo`.
  */
-export type MakeCatchAll = { prerequisites: string[]; forwardTo?: string }
+export type MakeCatchAll = { prerequisites: string[]; terminal?: true; forwardTo?: string }
 
 export type ParsedMakefile = {
   /** Targets of explicit rules, without a leading `./`, as make compares them. */
@@ -14,10 +19,18 @@ export type ParsedMakefile = {
   patterns: MakePatternRule[]
   /** The match-anything rule, only when its recipe names the goals it builds. */
   catchAll?: MakeCatchAll
+  /**
+   * Names that are only given a variable (`prod: ENV=production`). They have
+   * no rule in the Makefile, but make's built-in rules may build them.
+   */
+  variableTargets: string[]
 }
 
 /** Files an `include` names, relative to where make runs; names may hold `*` and `?`. */
 export type MakeInclude = { names: string[]; depth: number }
+
+/** The texts of included files; null for one that is there but was not read. */
+export type IncludedTexts = readonly (string | null)[]
 
 // Makefiles pull in others with `include`; a few levels are read.
 const MAX_INCLUDE_DEPTH = 2
@@ -29,6 +42,8 @@ const MAX_PATTERN_RULES = 100
 const MAX_EXPANSION_DEPTH = 10
 const MAX_VALUE_LENGTH = 64 * 1024
 const MAX_EXPANDED_LENGTH = 4 * 1024 * 1024
+// How deep `$(eval …)` is followed into text that evaluates more.
+const MAX_EVAL_DEPTH = 10
 // Only the start of a match-anything rule's recipe is read.
 const MAX_RECIPE_LINES = 20
 const MAX_RECIPE_LINE_LENGTH = 2000
@@ -54,7 +69,12 @@ const DEFINE_LINE = /^[ \t]*(?:override[ \t]+)?define(?=[ \t])/
 const ENDEF_LINE = /^[ \t]*endef(?=[ \t#]|$)/
 const SPECIAL_TARGET = /^\.[A-Z_]+$/
 const VARIABLE_NAME = /^[^\s:#=,$(){}]+$/
-const EVAL_REFERENCE = /\$[({](?:call[ \t]+)?([\w.-]+)/g
+const REFERENCE = /\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)/g
+const ONLY_REFERENCE = /^\$[({](?:(?:call|value)[ \t]+)?([\w.-]+)[,)}]/
+const EVAL = /\$[({]eval[ \t]/
+const FOREACH_VARIABLE = /\$[({]foreach[ \t]+([\w.-]+)[ \t]*,/g
+// A line that only prints.
+const PRINTS = /^[ \t]*\$[({](?:info|warning|error)[ \t]/
 
 // Variables GNU make defines itself or that the environment normally sets, so
 // a `?=` for one does not decide its value.
@@ -66,27 +86,46 @@ const PRESET_VARIABLES = new Set(
 
 type Variable = { text: string; simple: boolean }
 
+const UNKNOWN_VALUE: Variable = { text: UNKNOWN, simple: true }
+
 type OpenRule = {
   /** Pattern targets of the rule, `%` included; explicit ones are recorded at once. */
   patterns: string[]
   /** Null when a prerequisite cannot be resolved. */
   prerequisites: string[] | null
+  /** The prerequisites with the `|` before order-only ones, as make compares rules. */
+  written: string
+  terminal: boolean
   recipe: string[]
 }
 
 type State = {
   parsed: ParsedMakefile
+  /** Pattern rules with a recipe, in order. */
+  implicit: (OpenRule & { prerequisites: string[] })[]
+  implicitTargets: number
   variables: Map<string, Variable>
+  /** Variables set with `override`, which later assignments without it do not change. */
+  overridden: Set<string>
   /** Names set in each open conditional; which branch make takes is not known. */
   conditionals: Set<string>[]
   defines: Map<string, string[]>
-  catchAlls: number
   recipePrefix: string
   rule: OpenRule | null
   /** How much more text variables may expand to. */
   expandable: number
-  /** Whether the lines read are those of an evaluated `define`. */
-  evaluating: boolean
+  /** How much more text may be looked through and read for `$(eval …)`. */
+  evaluable: number
+  evalDepth: number
+  /** Whether the text of a variable holds an `$(eval …)`. */
+  variablesEvaluate: boolean
+  /** Names set by the evaluated text being read, or null outside of one. */
+  assigned: Set<string> | null
+  /** Names given a target-specific variable, and whether a line holds them as they are. */
+  variableTargets: Map<string, boolean>
+  phony: Set<string>
+  /** Whether something that may define any target could not be read. */
+  unread: boolean
 }
 
 /** The index of the bracket that closes the one at `open`, or -1. */
@@ -166,26 +205,43 @@ export function makeTargetName(name: string): string {
   return from === name.length ? name : name.slice(from)
 }
 
-function assign(state: State, name: string, operator: string, text: string): void {
+function assign(
+  state: State,
+  name: string,
+  operator: string,
+  text: string,
+  override = false,
+): void {
   if (name === '.RECIPEPREFIX') {
     // `.RECIPEPREFIX +=` is an idiom for a space.
     const prefix = expand(state, text)[0] ?? (operator === '+=' ? ' ' : '\t')
     state.recipePrefix = prefix === UNKNOWN ? '\t' : prefix
     return
   }
+  if (state.overridden.has(name) && !override) return
+  if (override) state.overridden.add(name)
+  // Make expands evaluated text before it sets what the text assigns, so the
+  // rest of that text still sees the old value.
+  if (state.assigned !== null) {
+    state.assigned.add(name)
+    return
+  }
+  if (name === 'VPATH') state.unread = true
   state.conditionals.at(-1)?.add(name)
+  state.defines.delete(name)
+  if (EVAL.test(text)) state.variablesEvaluate = true
   const known = state.variables.get(name)
   const recursive = { text: text.length > MAX_VALUE_LENGTH ? UNKNOWN : text, simple: false }
   if (operator === '!=') {
-    state.variables.set(name, { text: UNKNOWN, simple: true })
+    state.variables.set(name, UNKNOWN_VALUE)
   } else if (operator === '?=') {
     if (known !== undefined) return
     const preset = PRESET_VARIABLES.has(name)
-    state.variables.set(name, preset ? { text: UNKNOWN, simple: true } : recursive)
+    state.variables.set(name, preset ? UNKNOWN_VALUE : recursive)
   } else if (operator === '+=') {
     if (known === undefined) {
       const preset = PRESET_VARIABLES.has(name)
-      state.variables.set(name, preset ? { text: UNKNOWN, simple: true } : recursive)
+      state.variables.set(name, preset ? UNKNOWN_VALUE : recursive)
       return
     }
     const joined = `${known.text} ${known.simple ? expand(state, text) : text}`
@@ -217,35 +273,65 @@ function ruleColon(line: string): number {
   return -1
 }
 
-/** Reads the rule on `line` into the state; anything else on it is ignored. */
-function readRule(state: State, line: string): void {
+/** Reads the rule on `line` into the state, and says whether there is one. */
+function readRule(state: State, line: string): boolean {
   const colon = ruleColon(line)
-  if (colon === -1) return
-  const rest = line.slice(line[colon + 1] === ':' ? colon + 2 : colon + 1)
-  if (/^:?=/.test(rest)) return
-  // `a b &: c` builds its targets together.
-  const list = line.slice(0, colon).replace(/&$/, '')
-  const rule: OpenRule = { patterns: [], prerequisites: null, recipe: [] }
+  if (colon === -1) return false
+  const terminal = line[colon + 1] === ':'
+  const rest = line.slice(terminal ? colon + 2 : colon + 1)
+  if (/^:?=/.test(rest)) return true
+  const rule: OpenRule = {
+    patterns: [],
+    prerequisites: null,
+    written: '',
+    terminal,
+    recipe: [],
+  }
   state.rule = rule
-  if (VARIABLE_AFTER_COLON.test(rest)) return
+  const setsVariable = VARIABLE_AFTER_COLON.test(rest)
+  const end = rest.search(/[#;]/)
+  const needs = end === -1 ? rest : rest.slice(0, end)
 
+  // `a b &: c` builds its targets together, and `a\ b` is one name, which no
+  // goal acd reads can be.
+  const list = line
+    .slice(0, colon)
+    .replace(/&$/, '')
+    .replace(/\\[ \t]/g, UNKNOWN)
+  const literal = setsVariable && new Set(words(list))
   for (const word of words(expand(state, list))) {
-    if (HAS_STAND_IN.test(word) || SPECIAL_TARGET.test(word)) continue
-    if (word.includes('%')) rule.patterns.push(word)
-    else if (!/^~|[*?[]/.test(word)) {
-      state.parsed.targets.add(makeTargetName(word.replace(/\\([:#])/g, '$1')))
+    if (HAS_STAND_IN.test(word)) state.unread = true
+    else if (word === '.PHONY') readPhony(state, needs)
+    else if (SPECIAL_TARGET.test(word)) state.unread ||= word === '.DEFAULT'
+    else if (word.includes('%')) {
+      if (!setsVariable) rule.patterns.push(word)
+    } else if (!/^~|[*?[]/.test(word)) {
+      const name = makeTargetName(word.replace(/\\([:#])/g, '$1'))
+      if (literal) {
+        const seen = state.variableTargets.get(name) ?? false
+        state.variableTargets.set(name, seen || literal.has(word))
+      } else state.parsed.targets.add(name)
     }
   }
-  if (rule.patterns.length === 0) return
-  const end = rest.search(/[#;]/)
+  if (rule.patterns.length === 0) return true
   if (rest[end] === ';') rule.recipe.push(rest.slice(end + 1))
-  rule.prerequisites = resolvedNames(state, end === -1 ? rest : rest.slice(0, end))
+  const expanded = words(expand(state, needs))
+  rule.written = expanded.join(' ')
+  rule.prerequisites = resolvedNames(expanded)
+  return true
 }
 
-/** The prerequisites in `text`, or null when one of them is not known. */
-function resolvedNames(state: State, text: string): string[] | null {
+function readPhony(state: State, needs: string): void {
+  for (const word of words(expand(state, needs))) {
+    if (HAS_STAND_IN.test(word)) state.unread = true
+    else state.phony.add(makeTargetName(word))
+  }
+}
+
+/** The names of prerequisites, or null when one of them is not known. */
+function resolvedNames(expanded: readonly string[]): string[] | null {
   const names: string[] = []
-  for (const word of words(expand(state, text))) {
+  for (const word of expanded) {
     if (word === '|' || word === EXISTING_FILES) continue
     const name = word.startsWith(`${RUN_DIRECTORY}/`) ? word.slice(2) : word
     if (HAS_STAND_IN.test(name)) return null
@@ -256,37 +342,75 @@ function resolvedNames(state: State, text: string): string[] | null {
 
 /** Records the pattern targets of the open rule, now that its recipe is known. */
 function closeRule(state: State): void {
-  const { rule, parsed } = state
+  const { rule } = state
   state.rule = null
-  if (rule === null || rule.prerequisites === null) return
-  const { prerequisites, recipe } = rule
-  for (const target of rule.patterns) {
-    if (target === '%') {
-      if (recipe.length === 0) continue
-      // Which of several match-anything rules make takes is not worked out.
-      if (++state.catchAlls > 1) delete parsed.catchAll
-      else {
-        const goals = catchAllGoals(recipe)
-        if (goals !== null) parsed.catchAll = { prerequisites, ...goals }
-      }
-    } else if (recipe.length > 0) {
-      if (parsed.patterns.length < MAX_PATTERN_RULES)
-        parsed.patterns.push({ target, prerequisites })
-    } else {
-      // `%.o: %.c` without a recipe cancels the rule with that target and prerequisites.
-      parsed.patterns = parsed.patterns.filter(
-        (p) =>
-          p.target !== target ||
-          p.prerequisites.length !== prerequisites.length ||
-          p.prerequisites.some((name, i) => name !== prerequisites[i]),
-      )
-    }
+  if (rule === null || rule.patterns.length === 0) return
+  const { patterns, prerequisites, written, recipe } = rule
+  if (recipe.length > 0 && patterns.includes('%')) state.unread = true
+  if (prerequisites === null) {
+    state.unread = true
+    return
+  }
+  // A rule takes the place of the first one with the same prerequisites and
+  // one of its patterns as the only target; without a recipe it cancels it.
+  const replaced = state.implicit.findIndex(
+    (old) =>
+      old.written === written &&
+      old.patterns.every((p) => p === old.patterns[0]) &&
+      patterns.includes(old.patterns[0]),
+  )
+  if (replaced !== -1) {
+    state.implicitTargets -= state.implicit[replaced].patterns.length
+    state.implicit.splice(replaced, 1)
+  }
+  if (recipe.length === 0) return
+  state.implicitTargets += patterns.length
+  if (state.implicitTargets > MAX_PATTERN_RULES) {
+    state.implicitTargets -= patterns.length
+    state.unread = true
+  } else {
+    state.implicit.push({ ...rule, prerequisites })
   }
 }
 
+/** The result, once the whole Makefile is read. */
+function finish(state: State): ParsedMakefile {
+  const { parsed } = state
+  closeRule(state)
+  const catchAlls = state.implicit.filter((rule) => rule.patterns.includes('%'))
+  for (const { patterns, prerequisites, terminal } of state.implicit) {
+    // Make drops a match-anything rule for a name that a more specific
+    // pattern matches, also when that is another target of the same rule.
+    if (patterns.includes('%') && !terminal) continue
+    for (const target of patterns) {
+      if (target === '%') continue
+      parsed.patterns.push({ target, prerequisites, ...(terminal ? { terminal } : {}) })
+    }
+  }
+  // Which of several match-anything rules make takes is not worked out.
+  if (catchAlls.length === 1 && catchAlls[0].patterns.length === 1) {
+    const { prerequisites, terminal, recipe } = catchAlls[0]
+    const goals = catchAllGoals(recipe)
+    if (goals !== null) {
+      parsed.catchAll = { prerequisites, ...(terminal ? { terminal } : {}), ...goals }
+    }
+  }
+  for (const [name, literal] of state.variableTargets) {
+    if (parsed.targets.has(name)) continue
+    // Make has nothing to do for a phony target without a rule, and the rule
+    // may be in what acd could not read.
+    if ((state.unread && literal) || state.phony.has(name)) parsed.targets.add(name)
+    else parsed.variableTargets.push(name)
+  }
+  return parsed
+}
+
 const GOAL = String.raw`["']?\$(?:@|\(@\)|\{@\})["']?`
-const SPHINX_MODE = new RegExp(String.raw`[ \t]-M[ \t]+${GOAL}(?=[ \t]|$)`)
-const SPHINX_COMMAND = /\$[({]SPHINXBUILD[)}]|\bsphinx-build\b|-m[ \t]+sphinx\b/
+const PYTHON = String.raw`(?:python3?|\$\(PYTHON3?\)|\$\{PYTHON3?\})`
+// `sphinx-build` reads `-M` only as its first argument.
+const SPHINX_MODE = new RegExp(
+  String.raw`^[ \t@+-]*(?:(?:uv|poetry)[ \t]+run[ \t]+)?(?:["']?(?:\$\(SPHINXBUILD\)|\$\{SPHINXBUILD\}|(?:[\w.$(){}/-]*/)?sphinx-build)["']?|${PYTHON}[ \t]+-m[ \t]+sphinx(?:[.]cmd[.]build)?)[ \t]+-M[ \t]+${GOAL}(?=[ \t]|$)`,
+)
 const MAKE_OPTIONS = String.raw`(?:[ \t]+(?:-s|--silent|--no-print-directory))*`
 const SUB_MAKE = String.raw`(?:\$\(MAKE\)|\$\{MAKE\}|make)`
 const DIRECTORY = String.raw`["']?([\w.@][\w.@/-]*)["']?`
@@ -302,10 +426,7 @@ const FORWARDS = [
  */
 function catchAllGoals(recipe: readonly string[]): { forwardTo?: string } | null {
   const lines = recipe.filter((line) => line.trim() !== '' && line.length <= MAX_RECIPE_LINE_LENGTH)
-  for (const line of lines) {
-    const mode = SPHINX_MODE.exec(line)
-    if (mode && SPHINX_COMMAND.test(line.slice(0, mode.index))) return {}
-  }
+  if (lines.some((line) => SPHINX_MODE.test(line))) return {}
   if (recipe.length !== 1 || lines.length !== 1) return null
   for (const forward of FORWARDS) {
     const match = forward.exec(lines[0])
@@ -331,41 +452,44 @@ export const SPHINX_MODES: ReadonlySet<string> = new Set(
  * resumed with the texts of the files they stand for.
  *
  * Explicit targets are those of rules, also inside either branch of a
- * conditional. A pattern rule counts only with a recipe and when all its
- * prerequisites are known. The match-anything rule `%` counts only in the
- * forms of `catchAllGoals`. Recipes are not run and functions not evaluated.
+ * conditional and in text that `$(eval …)` reads. A pattern rule counts only
+ * with a recipe and when all its prerequisites are known. The match-anything
+ * rule `%` counts only in the forms of `catchAllGoals`. Recipes are not run
+ * and functions not evaluated. A name that is only given a variable counts
+ * when its rule may be in something that could not be read.
  */
-export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefile, string[]> {
+export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefile, IncludedTexts> {
   const state: State = {
-    parsed: { targets: new Set(), patterns: [] },
+    parsed: { targets: new Set(), patterns: [], variableTargets: [] },
+    implicit: [],
+    implicitTargets: 0,
     variables: new Map(),
+    overridden: new Set(),
     conditionals: [],
     defines: new Map(),
-    catchAlls: 0,
     recipePrefix: '\t',
     rule: null,
     expandable: MAX_EXPANDED_LENGTH,
-    evaluating: false,
+    evaluable: MAX_EXPANDED_LENGTH,
+    evalDepth: 0,
+    variablesEvaluate: false,
+    assigned: null,
+    variableTargets: new Map(),
+    phony: new Set(),
+    unread: false,
   }
   yield* readText(state, text, 0)
-  closeRule(state)
-  return state.parsed
+  return finish(state)
 }
 
-function* readText(
-  state: State,
-  text: string,
-  depth: number,
-): Generator<MakeInclude, void, string[]> {
+type Reading = Generator<MakeInclude, void, IncludedTexts>
+
+function* readText(state: State, text: string, depth: number): Reading {
   const lines = text.replace(STAND_INS, '').replace(/\r\n/g, '\n').replace(/\\\n/g, ' ').split('\n')
   yield* readLines(state, lines, depth)
 }
 
-function* readLines(
-  state: State,
-  lines: readonly string[],
-  depth: number,
-): Generator<MakeInclude, void, string[]> {
+function* readLines(state: State, lines: readonly string[], depth: number): Reading {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     const isRecipe = line.startsWith(state.recipePrefix)
@@ -380,8 +504,13 @@ function* readLines(
     const assignment = ASSIGNMENT.exec(line)
     if (assignment) {
       closeRule(state)
-      const value = withoutComment(line.slice(assignment[0].length)).replace(/^[ \t]+/, '')
-      assign(state, assignment[2], assignment[3], value.replace(/\\#/g, '#'))
+      const [matched, modifiers, name, operator] = assignment
+      const value = withoutComment(line.slice(matched.length)).replace(/^[ \t]+/, '')
+      // `=` and `?=` keep the text; the others expand it here.
+      const expands =
+        operator === '+=' ? state.variables.get(name)?.simple : !/^\??=$/.test(operator)
+      if (expands) yield* readEvaluated(state, value, depth)
+      assign(state, name, operator, value.replace(/\\#/g, '#'), modifiers.includes('override'))
       continue
     }
     if (DEFINE_LINE.test(line)) {
@@ -391,32 +520,43 @@ function* readLines(
     }
     const directive = DIRECTIVE.exec(line)
     if (directive) {
-      const word = directive[1]
-      if (word.startsWith('if')) state.conditionals.push(new Set())
-      else if (word === 'else' || word === 'endif') endBranch(state, word === 'endif')
-      else {
-        closeRule(state)
-        const rest = line.slice(directive[0].length)
-        if (word === 'undefine') state.variables.delete(rest.trim())
-        if (word.endsWith('include')) yield* readIncludes(state, rest, depth)
-      }
+      yield* readEvaluated(state, line, depth)
+      yield* readDirective(state, directive[1], line.slice(directive[0].length), depth)
       continue
     }
     closeRule(state)
-    if (/^[ \t]*\$[({]/.test(line) && line.includes('eval')) {
-      yield* readEvaluated(state, line, depth)
-    }
+    const evaluated = yield* readEvaluated(state, line, depth)
     // Make takes a line that starts with a tab for a recipe, never for a rule.
-    if (!isRecipe) readRule(state, line)
+    if (isRecipe) continue
+    // `$(RULE)` is read as the line it stands for.
+    const rule = lineBehind(state, line)
+    if (!readRule(state, rule) && !evaluated && rule.includes('$') && !PRINTS.test(rule)) {
+      state.unread = true
+    }
+  }
+}
+
+function* readDirective(state: State, word: string, rest: string, depth: number): Reading {
+  if (word.startsWith('if')) state.conditionals.push(new Set())
+  else if (word === 'else' || word === 'endif') endBranch(state, word === 'endif')
+  else {
+    closeRule(state)
+    const undefines = /^[ \t]+undefine[ \t]+(.*)/.exec(rest)
+    if (word === 'override' && undefines) state.variables.delete(undefines[1].trim())
+    if (word === 'undefine' && !state.overridden.has(rest.trim())) {
+      state.variables.delete(rest.trim())
+      state.defines.delete(rest.trim())
+    }
+    // Built-in rules then also find their sources in other directories.
+    if (word === 'vpath') state.unread = true
+    if (word.endsWith('include')) yield* readIncludes(state, rest, depth)
   }
 }
 
 /** After a branch, a variable it set has a value only if make took the branch. */
 function endBranch(state: State, closes: boolean): void {
   const branch = state.conditionals.at(-1)
-  for (const name of branch ?? []) {
-    state.variables.set(name, { text: UNKNOWN, simple: true })
-  }
+  for (const name of branch ?? []) state.variables.set(name, UNKNOWN_VALUE)
   branch?.clear()
   if (closes) state.conditionals.pop()
 }
@@ -429,61 +569,174 @@ function readDefine(state: State, lines: readonly string[], start: number): numb
     else if (ENDEF_LINE.test(lines[end]) && --open === 0) break
   }
   const name = DEFINED_NAME.exec(lines[start])?.[1]
-  if (name !== undefined) {
-    state.conditionals.at(-1)?.add(name)
-    state.variables.set(name, { text: UNKNOWN, simple: true })
-    state.defines.set(name, lines.slice(start + 1, end))
+  const override = lines[start].trimStart().startsWith('override')
+  if (name !== undefined && (override || !state.overridden.has(name))) {
+    if (override) state.overridden.add(name)
+    const inBranch = state.conditionals.at(-1)
+    inBranch?.add(name)
+    state.variables.set(name, UNKNOWN_VALUE)
+    const body = lines.slice(start + 1, end)
+    const other = state.defines.get(name)
+    // Either branch of a conditional may be the one that defines it.
+    if (inBranch !== undefined && other !== undefined) for (const line of body) other.push(line)
+    else state.defines.set(name, body)
+    state.variablesEvaluate ||= body.some((line) => EVAL.test(line))
   }
   return end
 }
 
-/** The rules of each `define` that `$(eval $(call name,…))` on `line` instantiates, read once. */
-function* readEvaluated(
-  state: State,
-  line: string,
-  depth: number,
-): Generator<MakeInclude, void, string[]> {
-  if (state.evaluating) return
-  state.evaluating = true
-  for (const reference of line.matchAll(EVAL_REFERENCE)) {
-    const body = state.defines.get(reference[1])
-    if (body === undefined) continue
-    state.defines.delete(reference[1])
-    yield* readLines(state, body, depth)
-    closeRule(state)
-  }
-  state.evaluating = false
+/** The text of a variable before it is expanded, or null when it is not known. */
+function textOf(state: State, name: string): string | null {
+  if (state.evaluable < 0) return null
+  const text = state.defines.get(name)?.join('\n') ?? state.variables.get(name)?.text ?? UNKNOWN
+  return text !== UNKNOWN && spend(state, text.length) ? text : null
 }
 
-function* readIncludes(
+function spend(state: State, length: number): boolean {
+  state.evaluable -= length + 1
+  if (state.evaluable < 0) state.unread = true
+  return state.evaluable >= 0
+}
+
+/** The text a line that is only `$(NAME)` stands for when that is one line, or the line itself. */
+function lineBehind(state: State, line: string): string {
+  let text = line
+  for (let depth = 0; depth < MAX_EXPANSION_DEPTH; depth++) {
+    const reference = text.trim()
+    const name = ONLY_REFERENCE.exec(reference)?.[1]
+    if (name === undefined || closingBracket(reference, 1) !== reference.length - 1) return text
+    const lines = (textOf(state, name) ?? '').split('\n').filter((l) => l.trim() !== '')
+    if (lines.length !== 1) return text
+    text = lines[0]
+  }
+  return line
+}
+
+/**
+ * Reads what each `$(eval …)` evaluates that make runs when it expands
+ * `text`, also through the variables in it, and says whether there is any.
+ */
+function* readEvaluated(
   state: State,
   text: string,
   depth: number,
-): Generator<MakeInclude, void, string[]> {
-  if (depth >= MAX_INCLUDE_DEPTH) return
-  const names = words(expand(state, withoutComment(text), true))
-    .map((name) => (name.startsWith(`${RUN_DIRECTORY}/`) ? name.slice(2) : name))
-    .filter((name) => !HAS_STAND_IN.test(name) && !/^~|[%[]/.test(name))
-    .slice(0, MAX_NAMES_PER_INCLUDE)
-  if (names.length === 0) return
-  for (const included of yield { names, depth }) {
-    yield* readText(state, included, depth + 1)
+  followed = 0,
+): Generator<MakeInclude, boolean, IncludedTexts> {
+  if (!text.includes('$') || (!state.variablesEvaluate && !EVAL.test(text))) return false
+  if (!spend(state, text.length)) return true
+  if (followed > MAX_EXPANSION_DEPTH) {
+    state.unread = true
+    return true
+  }
+  const shadow: Variable = { text: UNKNOWN, simple: true }
+  const shadowed = new Map<string, Variable | undefined>()
+  for (const [, name] of text.matchAll(FOREACH_VARIABLE)) {
+    if (shadowed.has(name)) continue
+    shadowed.set(name, state.variables.get(name))
+    state.variables.set(name, shadow)
+  }
+
+  let evaluates = false
+  let around = ''
+  let from = 0
+  for (const match of text.matchAll(new RegExp(EVAL, 'g'))) {
+    if (match.index < from) continue
+    const end = closingBracket(text, match.index + 1)
+    if (end === -1) break
+    around += text.slice(from, match.index)
+    from = end + 1
+    evaluates = true
+    yield* readCode(state, text.slice(match.index + match[0].length, end), depth)
+  }
+  if (state.variablesEvaluate) {
+    around += text.slice(from)
+    for (const [, name] of around.matchAll(REFERENCE)) {
+      const behind = textOf(state, name)
+      if (behind !== null && (yield* readEvaluated(state, behind, depth, followed + 1))) {
+        evaluates = true
+      }
+    }
+  }
+
+  for (const [name, variable] of shadowed) {
+    if (state.variables.get(name) !== shadow) continue
+    if (variable === undefined) state.variables.delete(name)
+    else state.variables.set(name, variable)
+  }
+  return evaluates
+}
+
+/** Reads the argument of an `$(eval …)`: a line, or references to variables that hold lines. */
+function* readCode(state: State, code: string, depth: number): Reading {
+  if (state.evalDepth >= MAX_EVAL_DEPTH || !spend(state, code.length)) {
+    state.unread = true
+    return
+  }
+  const texts: string[] = []
+  if (hasTextOutsideReferences(code)) texts.push(code)
+  else {
+    for (const [, name] of code.matchAll(REFERENCE)) {
+      const text = textOf(state, name)
+      if (text !== null) texts.push(text)
+    }
+    if (texts.length === 0) state.unread = true
+  }
+  state.evalDepth++
+  for (const text of texts) {
+    const outer = state.assigned
+    state.assigned = new Set()
     closeRule(state)
+    yield* readLines(state, text.split('\n'), depth)
+    closeRule(state)
+    forgetAssigned(state)
+    state.assigned = outer
+  }
+  state.evalDepth--
+}
+
+function hasTextOutsideReferences(code: string): boolean {
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '$' && (code[i + 1] === '(' || code[i + 1] === '{')) {
+      i = closingBracket(code, i + 1)
+      if (i === -1) return true
+    } else if (code[i] !== ' ' && code[i] !== '\t') return true
+  }
+  return false
+}
+
+/** How often and in which order evaluated text sets a variable is not worked out. */
+function forgetAssigned(state: State): void {
+  for (const name of state.assigned ?? []) {
+    state.conditionals.at(-1)?.add(name)
+    state.variables.set(name, UNKNOWN_VALUE)
+    state.defines.delete(name)
   }
 }
 
-/** `readMakefile` for a single file: its `include` lines are skipped. */
-export function parseMakefile(text: string): ParsedMakefile {
-  const steps = readMakefile(text)
-  let step = steps.next()
-  while (!step.done) step = steps.next([])
-  return step.value
+function* readIncludes(state: State, text: string, depth: number): Reading {
+  forgetAssigned(state)
+  const listed = words(expand(state, withoutComment(text), true))
+  const names = listed
+    .map((name) => (name.startsWith(`${RUN_DIRECTORY}/`) ? name.slice(2) : name))
+    .filter((name) => !HAS_STAND_IN.test(name) && !/^~|[%[]/.test(name))
+    .slice(0, MAX_NAMES_PER_INCLUDE)
+  if (names.length < listed.length) state.unread = true
+  if (names.length === 0) return
+  if (depth >= MAX_INCLUDE_DEPTH) {
+    state.unread = true
+    return
+  }
+  for (const included of yield { names, depth }) {
+    if (included === null) state.unread = true
+    else yield* readText(state, included, depth + 1)
+    closeRule(state)
+  }
 }
 
 /**
  * The prerequisites a pattern rule needs to build `name`, with `%` replaced
- * by the stem, or null when the pattern does not match. The `%` stands for a
- * stem of at least one character.
+ * by the stem, or null when the pattern does not match. The `%` stands for at
+ * least one character, which may be that of the directory: `%-x` builds `d/-x`.
  */
 export function patternPrerequisitesFor(rule: MakePatternRule, name: string): string[] | null {
   // A pattern without a slash is matched against the file name alone, and the
@@ -494,7 +747,8 @@ export function patternPrerequisitesFor(rule: MakePatternRule, name: string): st
   const at = rule.target.indexOf('%')
   const prefix = rule.target.slice(0, at)
   const suffix = rule.target.slice(at + 1)
-  if (file.length <= prefix.length + suffix.length) return null
+  const fixed = prefix.length + suffix.length
+  if (file.length < fixed || name.length === fixed) return null
   if (!file.startsWith(prefix) || !file.endsWith(suffix)) return null
   const stem = file.slice(prefix.length, file.length - suffix.length)
   // GNU make puts the stem in place of the first `%` of each prerequisite

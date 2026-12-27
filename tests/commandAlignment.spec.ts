@@ -9,10 +9,21 @@ import {
   checkCommandAlignment,
   checkCommandsWithoutPackageJson,
 } from '../src/audit/checks/commandAlignment.js'
-import { parseMakefile, patternPrerequisitesFor, readMakefile } from '../src/audit/makefile.js'
+import {
+  patternPrerequisitesFor,
+  readMakefile,
+  type ParsedMakefile,
+} from '../src/audit/makefile.js'
 import { auditRepo } from '../src/audit/auditRepo.js'
 
-const parseMakeTargets = (makefile: string) => parseMakefile(makefile).targets
+/** A Makefile whose `include` lines find no file. */
+function readAlone(makefile: string): ParsedMakefile {
+  const steps = readMakefile(makefile)
+  let step = steps.next()
+  while (!step.done) step = steps.next([])
+  return step.value
+}
+const parseMakeTargets = (makefile: string) => readAlone(makefile).targets
 
 let tmpDir: string
 
@@ -706,6 +717,8 @@ describe('make targets that GNU make runs (#131)', () => {
   it('matches a pattern without a slash against the file name, as GNU make does', () => {
     const rule = { target: '%.html', prerequisites: ['src/%.md', 'q.txt'] }
     expect(patternPrerequisitesFor(rule, 'd/a.html')).toEqual(['d/src/a.md', 'q.txt'])
+    expect(patternPrerequisitesFor(rule, 'd/.html')).toEqual(['d/src/.md', 'q.txt'])
+    expect(patternPrerequisitesFor(rule, '.html')).toBeNull()
     expect(patternPrerequisitesFor({ ...rule, target: 'd/%.html' }, 'd/a.html')).toEqual([
       'src/a.md',
       'q.txt',
@@ -833,13 +846,24 @@ describe('make targets that GNU make runs (#131)', () => {
   })
 
   it('counts the match-anything rule only when its recipe names its goals', () => {
-    const none = { targets: new Set(), patterns: [] }
-    const catchAll = (text: string) => parseMakefile(text).catchAll
+    const none = { targets: new Set(), patterns: [], variableTargets: [] }
+    const catchAll = (text: string) => readAlone(text).catchAll
     expect(catchAll('%:\n\t@$(MAKE) -C sub $@\n')).toEqual({ prerequisites: [], forwardTo: 'sub' })
     expect(catchAll('%:\n\tcd sub && ${MAKE} -s "$@"\n')?.forwardTo).toBe('sub')
     expect(catchAll('%: Makefile\n\t@uv run sphinx-build -M $@ . _build\n')).toEqual({
       prerequisites: ['Makefile'],
     })
+    for (const command of [
+      '@$(SPHINXBUILD)',
+      '-"${SPHINXBUILD}"',
+      '.venv/bin/sphinx-build',
+      'poetry run sphinx-build',
+      'python -m sphinx',
+      '@uv run python3 -m sphinx',
+      '$(PYTHON) -m sphinx.cmd.build',
+    ]) {
+      expect(catchAll(`%:\n\t${command} -M $@ . _build\n`)).toEqual({ prerequisites: [] })
+    }
     for (const recipe of [
       '@echo $@',
       '$(MAKE) -C $(DIR) $@',
@@ -848,15 +872,20 @@ describe('make targets that GNU make runs (#131)', () => {
       '$(MAKE) -C sub $@\n\t@echo done',
       'sphinx-build -M html . _build',
       'tool -M $@',
+      '@echo "did you mean sphinx-build -M $@ ?"; exit 1',
+      '# sphinx-build -M $@',
+      'sphinx-build-wrap -M $@ . _build',
+      'my-sphinx-build -M $@ . _build',
+      'sphinx-build -b html . _build; tool -M $@',
     ]) {
-      expect(parseMakefile(`%:\n\t${recipe}\n`)).toEqual(none)
+      expect(readAlone(`%:\n\t${recipe}\n`)).toEqual(none)
     }
-    expect(parseMakefile('%: a\n\t@:\n%:\n\t$(MAKE) -C sub $@\n')).toEqual(none)
+    expect(readAlone('%: a\n\t@:\n%:\n\t$(MAKE) -C sub $@\n')).toEqual(none)
   })
 
   it('reads pattern rules with a recipe and prerequisites it can resolve', () => {
     expect(
-      parseMakefile(
+      readAlone(
         [
           'SPEC_DIR = spec',
           'test-%: tests/test_%.py | venv',
@@ -1165,6 +1194,243 @@ describe('make targets that GNU make runs (#131)', () => {
       ['win', 'mac', 'lin'],
       ['wni'],
     ],
+    [
+      'a name with only a variable, next to things acd reads',
+      {
+        Makefile:
+          'BIN := app\n$(BIN) lint:\n\techo\nt-%:\n\techo\n-include local.mk extra.mk\n' +
+          '$(info $(BIN) $(NOPE))\nprod: ENV=production\n',
+        'extra.mk': 'extra:\n\techo\n',
+      },
+      ['app', 'extra'],
+      ['prod'],
+    ],
+    [
+      'a name with only a variable whose rule a function names',
+      { Makefile: 'prod: ENV=production\n$(addprefix p,rod $(NOPE)):\n\techo\n' },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable whose rule is evaluated',
+      {
+        Makefile:
+          'define R\n$(1):\n\techo\nendef\nprod: ENV=production\n' +
+          '$(foreach e,prod dev,$(eval $(call R,$(e))))\n',
+      },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable whose rule a conditional names',
+      { Makefile: 'ifdef CI\nT := prod\nendif\n$(T):\n\techo\nprod: ENV=production\n' },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable, and includes that are not read',
+      {
+        Makefile: 'include a.mk\nprod: ENV=production\n',
+        'a.mk': 'include b.mk\n',
+        'b.mk': 'include c.mk\n',
+        'c.mk': 'prod:\n\techo\n',
+      },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable, and an include from a function',
+      { Makefile: 'include $(shell ls *.mk)\nprod: ENV=production\n' },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable, and a pattern that is not read',
+      { Makefile: 'prod-%: $(NOPE)\n\techo\nprod-a: ENV=production\n' },
+      ['prod-a'],
+      ['prod-b'],
+    ],
+    [
+      'a name with only a variable, and a match-anything rule',
+      { Makefile: 'prod: ENV=production\n%:\n\techo $@\n' },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'a name with only a variable, and .DEFAULT',
+      { Makefile: 'prod: ENV=production\n.DEFAULT:\n\techo $@\n' },
+      ['prod'],
+      ['prdo'],
+    ],
+    [
+      'names with only a variable that built-in rules build, or that exist',
+      {
+        Makefile: 'prog tool main.o docs gone gone.o: LDLIBS=-lm\ntool.o:\n\tcc\n',
+        'prog.c': '',
+        'main.cpp': '',
+        'docs/a.md': '',
+      },
+      ['prog', 'tool', 'main.o', 'docs'],
+      ['gone', 'gone.o', 'porg'],
+    ],
+    [
+      'a name with only a variable whose source a pattern rule builds',
+      {
+        Makefile:
+          'gen don x-a: LDLIBS=-lm\n%n.c: %.in\n\techo\nx-%: nofile\n\techo\n%.o:: %n.c\n\techo\n',
+        'ge.in': '',
+      },
+      ['gen'],
+      ['don', 'x-a', 'gne'],
+    ],
+    [
+      'a name with only a variable whose source vpath finds',
+      { Makefile: 'prog: LDLIBS=-lm\nvpath %.c src\n', 'src/prog.c': '' },
+      ['prog'],
+      ['porg'],
+    ],
+    [
+      'a name with only a variable that a variable holds, next to a list acd cannot read',
+      { Makefile: 'T := prod\n$(NOPE):\n\techo\n$(T): ENV=production\ndev: ENV=x\n' },
+      ['dev'],
+      ['prod'],
+    ],
+    [
+      'a phony name with only a variable',
+      { Makefile: '.PHONY: prod\nprod test: ENV=production\n' },
+      ['prod'],
+      ['test', 'prdo'],
+    ],
+    [
+      'a define evaluated through a variable that calls it',
+      {
+        Makefile: 'define TPL\nfoo: ;\nendef\nadd = $(eval $(call TPL,$(1)))\n$(call add,x)\n',
+      },
+      ['foo'],
+      ['fooo'],
+    ],
+    [
+      'a define evaluated through another define',
+      {
+        Makefile:
+          'define TPL\nfoo: ;\nendef\ndefine add\n$(eval $(call TPL,$(1)))\nendef\n$(call add,x)\n',
+      },
+      ['foo'],
+      ['fooo'],
+    ],
+    [
+      'defines evaluated through a reference, an assignment, a prerequisite and value',
+      {
+        Makefile:
+          'define A\na: ;\nendef\ndefine B\nb: ;\nendef\ndefine C\nc: ;\nendef\ndefine D\nd: ;\nendef\n' +
+          'RA = $(eval $(A))\n$(RA)\nRB := $(eval $(B))\nRC = $(eval $(C))\nall: $(RC) a\n$(eval $(value D))\n',
+      },
+      ['a', 'b', 'c', 'd', 'all'],
+      ['e'],
+    ],
+    [
+      'a line that is only a reference to a rule',
+      { Makefile: 'define X\nfoo: ;\nendef\nR = bar: ;\nS = $(R)\n$(X)\n$(S)\n' },
+      ['foo', 'bar'],
+      ['baz'],
+    ],
+    [
+      'defines that are only printed, stored or evaluated in a recipe',
+      {
+        Makefile:
+          'define USAGE\nlint: runs the linter\nendef\ndefine T\ntest: ;\nendef\n$(info $(USAGE) # evaluated)\n' +
+          '$(eval HELP := $(USAGE))\nadd = $(eval $(T))\nall:\n\t$(add)\n',
+      },
+      ['all'],
+      ['lint', 'test'],
+    ],
+    [
+      'a define with a body in each branch of a conditional',
+      {
+        Makefile:
+          'ifdef CI\ndefine X\nfoo: ;\nendef\nelse\ndefine X\nbar: ;\nendef\nendif\n$(eval $(X))\n',
+      },
+      ['foo', 'bar'],
+      ['baz'],
+    ],
+    [
+      'pattern rules without a recipe that cancel no other rule',
+      {
+        Makefile:
+          't-% u-%:\n\techo\nt-%:\nv-% w-%:\n\techo\nv-% w-%:\nx-%: conf\n\techo\nx-%: | conf\n',
+        conf: '',
+      },
+      ['t-x', 'u-x', 'v-x', 'w-x', 'x-x'],
+      ['s-x'],
+    ],
+    [
+      'pattern rules without a recipe that cancel one',
+      {
+        Makefile: 't-%: | conf\n\techo\nt-%: | conf\nu-%:\n\techo\nu-% v-%:\nw-%:\n\techo\n',
+        conf: '',
+      },
+      ['w-x'],
+      ['t-x', 'u-x', 'v-x'],
+    ],
+    [
+      'a double-colon pattern rule, whose prerequisite no pattern rule builds',
+      {
+        Makefile:
+          '%.html:: %.md\n\techo\n%.md: %.src\n\techo\n%.pdf: %.html\n\techo\n%.txt: %.md\n\techo\n',
+        'a.src': '',
+        'b.md': '',
+      },
+      ['a.md', 'a.txt', 'b.html', 'b.pdf'],
+      ['a.html', 'a.pdf'],
+    ],
+    [
+      'a variable set with override',
+      {
+        Makefile:
+          'override BIN := app\nBIN := web\nBIN += lib\n$(BIN):\n\techo\n' +
+          'override BIN := cli\n$(BIN):\n\techo\n',
+      },
+      ['app', 'cli'],
+      ['web', 'lib'],
+    ],
+    [
+      'variables that evaluated text sets',
+      {
+        Makefile:
+          'A := one\nB := two\nC := three\n$(A)-x:\n\techo\n$(eval A := web)\n' +
+          '$(foreach v,a b,$(eval B := $(v)))\n$(A) $(B) $(C):\n\techo\n',
+      },
+      ['one-x', 'three'],
+      ['one', 'two'],
+    ],
+    [
+      'a define that uses a variable it sets',
+      {
+        Makefile:
+          'OLD := web\ndefine X\nNAME := app\nOLD := lib\n$(NAME) $(OLD)-x: ;\nendef\n$(eval $(call X))\n',
+      },
+      ['web-x'],
+      ['app', 'lib-x'],
+    ],
+    [
+      'the variable of a foreach, which hides one of the same name',
+      { Makefile: 'v := app\n$(foreach v,a b,$(eval $(v)-x: ;))\n$(v)-y: ;\n' },
+      ['app-y'],
+      ['app-x'],
+    ],
+    [
+      'a match-anything rule that another one cancels',
+      { Makefile: 'all: ;\n%:\n\t$(MAKE) -C build $@\n%:\n', 'build/Makefile': 'foo: ;\n' },
+      ['all'],
+      ['foo'],
+    ],
+    ['names with an escaped blank', { Makefile: 'a\\ b c:\n\techo\n' }, ['c'], ['a', 'b']],
+    [
+      'a pattern that shares its rule with a match-anything one',
+      { Makefile: '% %.o: conf\n\techo\nt-%: conf\n\techo\n', conf: '' },
+      ['t-x'],
+      ['x.o'],
+    ],
   ])('%s', async (_name, files, built, missing) => {
     for (const [rel, body] of Object.entries(files)) await write(rel, body)
     const goals = [...built, ...missing]
@@ -1203,6 +1469,40 @@ describe('make targets that GNU make runs (#131)', () => {
     ])
   })
 
+  it.each([
+    ['a wildcard', '-include .deps/*.d\ninclude docker.mk\n'],
+    ['a wildcard function', 'include $(wildcard .deps/*.d)\ninclude docker.mk\n'],
+    ['a wildcard in an included file', 'include nested.mk\n'],
+    ['files that are missing', `${'-include gone.mk\n'.repeat(30)}include docker.mk\n`],
+  ])('reads a named include after more than the cap of %s', async (_name, makefile) => {
+    await write('Makefile', makefile)
+    await write('nested.mk', 'include .deps/*.d\ninclude docker.mk\n')
+    await write('docker.mk', 'up:\n\techo\n')
+    for (let i = 10; i < 35; i++) await write(`.deps/${i}.d`, `t${i}.o: all\n`)
+    await write('AGENTS.md', 'Run `make up` and `make pu`.\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "pu"',
+    ])
+  })
+
+  it('accepts a name with only a variable when files of a wildcard include are not read', async () => {
+    await write('Makefile', 'include mk/*.mk\nprod: ENV=production\n')
+    await write('AGENTS.md', 'Run `make prod` and `make prdo`.\n')
+    for (let i = 10; i < 30; i++) await write(`mk/${i}.mk`, `t${i}:\n\techo\n`)
+    expect(await makeIssues()).toHaveLength(2)
+    await write('mk/30.mk', 'prod:\n\techo\n')
+    expect(await makeIssues()).toEqual([
+      'AGENTS.md:1 Instruction references missing make target: "prdo"',
+    ])
+  })
+
+  it.each(['make lnt<br>', 'make lnt</code>', 'make lnt<<EOF', 'make lnt< in', 'make lnt<file>'])(
+    'checks a goal that a `<` ends: %s',
+    (command) => {
+      expect(extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`)[0]?.script).toBe('lnt')
+    },
+  )
+
   it('reads the goal after options that take a value, and no placeholders', () => {
     const goals = (command: string) =>
       extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`).map((ref) => ref.script)
@@ -1220,6 +1520,8 @@ describe('make targets that GNU make runs (#131)', () => {
     }
     expect(goals('make test-<name>')).toEqual([])
     expect(goals('make test-...')).toEqual([])
+    expect(goals('make build/<name>')).toEqual([])
+    expect(goals('make build:<name>')).toEqual([])
     expect(goals('make lint...')).toEqual(['lint'])
     expect(goals('make lint < input')).toEqual(['lint'])
     // Make reads both files, so neither alone decides.
@@ -1255,6 +1557,29 @@ describe('make targets that GNU make runs (#131)', () => {
       'cancelled pattern rules',
       () => `${many(`t-%: ${many('a ', 5_000)}\n\techo\n`, 100)}${many('t-%:\n', 100_000)}`,
     ],
+    [
+      'a define that many lines evaluate',
+      () => `define A\n${many('$(B) x\n', 60_000)}endef\n${many('$(eval $(A))\n', 40_000)}`,
+    ],
+    [
+      'variables that evaluate and refer to each other',
+      () =>
+        `${Array.from({ length: 12 }, (_, i) => `V${i} = $(eval x)${many(`$(V${(i + 1) % 12})`, 2_000)}\n`).join('')}${many('$(V0)\n', 100_000)}`,
+    ],
+    ['nested evals', () => many('$(eval ', 140_000)],
+    ['closed nested evals', () => `${many('$(eval ', 70_000)}x${many(')', 70_000)}`],
+    [
+      'references to a long define',
+      () => `define A\n${many('a\n', 200_000)}endef\n${many('$(A)\n', 100_000)}`,
+    ],
+    [
+      'evals that set variables in a foreach',
+      () => many('$(foreach a,b,$(eval c := d))\n', 35_000),
+    ],
+    [
+      'names with only a variable',
+      () => Array.from({ length: 40_000 }, (_, i) => `p${i}: A=1\n`).join(''),
+    ],
     ['escaped comments', () => `X := ${many('\\#', 400_000)}`],
     ['modifiers after a colon', () => `x: ${many('export ', 140_000)}`],
     ['modifiers and no name', () => `${many('override ', 110_000)}!`],
@@ -1265,10 +1590,11 @@ describe('make targets that GNU make runs (#131)', () => {
       'the recipe of a match-anything rule',
       () => `%:\n\t${many('$(SPHINXBUILD) -M ', 100)}\n${many('\t-M $@\n', 100_000)}`,
     ],
+    ['long paths before sphinx-build', () => many(`%:\n${many(`\t${many('a/', 990)}\n`, 20)}`, 25)],
   ])('reads a Makefile in linear time: %s', (_name, makefile) => {
     const text = makefile()
     const start = performance.now()
-    parseMakefile(text)
+    readAlone(text)
     expect(performance.now() - start).toBeLessThan(5_000)
   })
 
@@ -1300,8 +1626,8 @@ describe('make targets that GNU make runs (#131)', () => {
     parseMakeTargets(`a${' '.repeat(1024 * 1024)}&x`)
     parseMakeTargets('\\\n'.repeat(500_000))
     parseMakeTargets(`${'% '.repeat(200_000)}:\n${'\techo\n'.repeat(200_000)}`)
-    parseMakefile(`${'a-% '.repeat(200_000)}: ${'export '.repeat(200_000)}x\n\techo\n`)
-    parseMakefile(`${'a-%: b-%\n\techo\n'.repeat(200_000)}`)
+    readAlone(`${'a-% '.repeat(200_000)}: ${'export '.repeat(200_000)}x\n\techo\n`)
+    readAlone(`${'a-%: b-%\n\techo\n'.repeat(200_000)}`)
     expect(performance.now() - start).toBeLessThan(5_000)
   })
 })

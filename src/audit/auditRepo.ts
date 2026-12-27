@@ -469,10 +469,16 @@ function aliasKey(issue: ContextIssue): string {
   ].join('\0')
 }
 
-// Files read for the `include` lines of a Makefile, and as many again for
-// those of the files it includes; and names with a wildcard looked up for both.
+// Files read for the `include` lines of a Makefile that name them, as many
+// for those with a wildcard, and as many again for the files it includes.
 const MAX_MAKE_INCLUDES = 20
+// Names looked up for them, and names with a wildcard.
+const MAX_MAKE_INCLUDE_NAMES = 400
 const MAX_MAKE_INCLUDE_WILDCARDS = 20
+// Text of included files kept for the other Makefiles that include them.
+const MAX_CACHED_INCLUDES = 64 * 1024 * 1024
+// Names with only a variable that are looked up for make's built-in rules.
+const MAX_VARIABLE_TARGETS = 100
 
 /** A normalized path that is not below the directory it is relative to. */
 function escapesRoot(rel: string): boolean {
@@ -495,37 +501,101 @@ type MakefileAccess = {
  */
 async function readMakefileAt(
   read: RepoReader,
-  paths: PathIndex,
+  readIncluded: RepoReader,
+  access: MakefileAccess,
   rel: string,
   dir: string,
 ): Promise<ParsedMakefile | null> {
   const content = await read(rel)
   if (content === '') return null
-  const includesRead: number[] = []
+  const named: number[] = [0, 0]
+  const matched: number[] = [0, 0]
+  let lookups = 0
   let wildcards = 0
   const steps = readMakefile(content)
   let step = steps.next()
   while (!step.done) {
     const { names, depth } = step.value
-    const texts: string[] = []
+    const texts: (string | null)[] = []
     for (const name of names) {
       const included = path.posix.normalize(path.posix.join(dir, name))
-      if (path.posix.isAbsolute(name) || escapesRoot(included)) continue
-      const left = MAX_MAKE_INCLUDES - (includesRead[depth] ?? 0)
-      if (left <= 0) break
-      let files = [included]
-      if (/[*?]/.test(included)) {
-        if (++wildcards > MAX_MAKE_INCLUDE_WILDCARDS) continue
-        files = await paths.matching(included, left)
-      }
-      for (const file of files) {
-        includesRead[depth] = (includesRead[depth] ?? 0) + 1
-        texts.push(await read(file))
+      if (path.posix.isAbsolute(name) || escapesRoot(included)) {
+        texts.push(null)
+      } else if (/[*?]/.test(included)) {
+        const left = MAX_MAKE_INCLUDES - matched[depth]
+        const files =
+          ++wildcards > MAX_MAKE_INCLUDE_WILDCARDS ? [] : await access.matching(included, left + 1)
+        for (const file of files.slice(0, left)) texts.push(await readIncluded(file))
+        matched[depth] += Math.min(files.length, left)
+        if (files.length > left || wildcards > MAX_MAKE_INCLUDE_WILDCARDS) texts.push(null)
+      } else if (++lookups > MAX_MAKE_INCLUDE_NAMES || named[depth] >= MAX_MAKE_INCLUDES) {
+        texts.push(null)
+      } else {
+        const text = await readIncluded(included)
+        if (text === '') continue
+        named[depth]++
+        texts.push(text)
       }
     }
     step = steps.next(texts)
   }
-  return step.value
+  const parsed = step.value
+  const work = { left: MAX_RULE_WORK }
+  for (const [i, name] of parsed.variableTargets.entries()) {
+    if (i >= MAX_VARIABLE_TARGETS || (await builtWithoutRule(access, parsed, dir, name, work))) {
+      parsed.targets.add(name)
+    }
+  }
+  return parsed
+}
+
+// What make's built-in rules build a program and an object file from.
+const PROGRAM_SOURCES = 'o c cc C cpp p f F r s S sh l y mod w web'.split(' ')
+const DERIVED = /\.(?:o|c|r|p|s|ln|tex|dvi|info)$/
+const DERIVED_SOURCES = 'c cc C cpp p f F r s S l y mod w web tex texinfo texi txinfo'.split(' ')
+
+/**
+ * Whether make may build `name`, which has no rule in the Makefile, because
+ * the file exists or through a built-in rule: `prog` from `prog.c`.
+ */
+async function builtWithoutRule(
+  access: MakefileAccess,
+  parsed: ParsedMakefile,
+  dir: string,
+  name: string,
+  work: { left: number },
+): Promise<boolean> {
+  const inDir = path.posix.normalize(path.posix.join(dir, name))
+  if (path.posix.isAbsolute(name) || name.startsWith('~') || escapesRoot(inDir)) return true
+  const sources = PROGRAM_SOURCES.map((extension) => `${name}.${extension}`)
+  if (DERIVED.test(name)) {
+    const stem = name.replace(DERIVED, '')
+    sources.push(...DERIVED_SOURCES.map((extension) => `${stem}.${extension}`))
+  }
+  if (await access.exists(inDir)) return true
+  for (const source of sources) {
+    if (parsed.targets.has(source)) return true
+    if (await access.exists(path.posix.normalize(path.posix.join(dir, source)))) return true
+    // The names of sources have an extension, so this follows no match-anything rule.
+    if (await builtByRule(access, parsed, dir, source, work)) return true
+  }
+  return false
+}
+
+/** Reads files that several Makefiles include once, up to `MAX_CACHED_INCLUDES`. */
+function createIncludeReader(read: RepoReader): RepoReader {
+  const texts = new Map<string, string>()
+  let cached = 0
+  return async (rel) => {
+    const known = texts.get(rel)
+    if (known !== undefined) return known
+    const text = await read(rel)
+    if (cached + text.length <= MAX_CACHED_INCLUDES) {
+      cached += text.length
+      texts.set(rel, text)
+    }
+    return text
+  }
 }
 
 /** The Makefile of the repo-relative `dir` (`GNUmakefile`, `makefile`, `Makefile`), or null. */
@@ -558,14 +628,16 @@ function createMakefileAccess(
     }
     return parsed
   }
+  const readIncluded = createIncludeReader(read)
   const readAt: MakefileAccess['readAt'] = (rel, dir) =>
-    once(`${rel}\0${dir}`, () => readMakefileAt(read, paths, rel, dir))
-  return {
+    once(`${rel}\0${dir}`, () => readMakefileAt(read, readIncluded, access, rel, dir))
+  const access: MakefileAccess = {
     readAt,
     readIn: (dir) => once(dir, () => readMakefileIn(readAt, dir)),
     exists,
     matching: (pattern, limit) => paths.matching(pattern, limit),
   }
+  return access
 }
 
 // A file built from a file that another pattern rule builds, and so on.
@@ -580,8 +652,8 @@ const WILDCARD_WORK = 2_000
  * match-anything rule builds `goal`. Every prerequisite, with `%` replaced by
  * the stem, has to be a file there, a target of the Makefile, or something
  * another of its pattern rules builds. As in make, no rule is used twice in
- * such a chain, and a match-anything rule is neither part of one nor used
- * when the pattern of another rule matches the goal.
+ * such a chain, a `::` rule starts none, and a match-anything rule is neither
+ * part of one nor used when the pattern of another rule matches the goal.
  */
 async function builtByRule(
   access: MakefileAccess,
@@ -591,7 +663,8 @@ async function builtByRule(
   work: { left: number },
   forwarded = false,
 ): Promise<boolean> {
-  const available = async (need: string, used: readonly number[]): Promise<boolean> => {
+  // Without `used`, through no other pattern rule.
+  const available = async (need: string, used: readonly number[] | null): Promise<boolean> => {
     if (parsed.targets.has(makeTargetName(need))) return true
     if (need.startsWith('~')) return false
     const rel = path.posix.normalize(path.posix.join(dir, need))
@@ -602,11 +675,12 @@ async function builtByRule(
       return match !== undefined && access.exists(match)
     }
     if (await access.exists(rel)) return true
-    return used.length < MAX_PATTERN_CHAIN && (await byPattern(need, used)) === true
+    if (used === null || used.length >= MAX_PATTERN_CHAIN) return false
+    return (await byPattern(need, used)) === true
   }
   const allAvailable = async (
     needs: readonly string[],
-    used: readonly number[],
+    used: readonly number[] | null,
   ): Promise<boolean> => {
     for (const need of needs) if (!(await available(need, used))) return false
     return true
@@ -620,7 +694,7 @@ async function builtByRule(
       const needs = patternPrerequisitesFor(rule, name)
       if (needs === null) continue
       work.left -= needs.length
-      if (await allAvailable(needs, [...used, index])) return true
+      if (await allAvailable(needs, rule.terminal ? null : [...used, index])) return true
       matched = false
     }
     return matched
@@ -633,7 +707,7 @@ async function builtByRule(
   // type, so only plain goals count.
   if (rule === undefined || /[./]/.test(goal)) return false
   const needs = patternPrerequisitesFor({ target: '%', ...rule }, goal)
-  if (needs === null || !(await allAvailable(needs, []))) return false
+  if (needs === null || !(await allAvailable(needs, rule.terminal ? null : []))) return false
   if (rule.forwardTo === undefined) return SPHINX_MODES.has(goal)
   const to = path.posix.normalize(path.posix.join(dir, rule.forwardTo)).replace(/\/+$/, '')
   if (forwarded || escapesRoot(to)) return false

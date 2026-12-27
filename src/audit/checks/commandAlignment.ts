@@ -731,8 +731,10 @@ export function extractMakeTargets(content: string): MakeReference[] {
         const target = tokens[i] === undefined ? undefined : withoutTrailingPunctuation(tokens[i])
         if (!target || target.includes('=') || !TOKEN.test(target)) continue
         // `make test-<name>` and `make test-...` stand for several targets.
-        const cutOff = i === tokens.length - 1 && line[match.index + match[0].length] === '<'
-        if (cutOff || (tokens[i].endsWith('...') && /[-_/]$/.test(target))) continue
+        const opensPlaceholder =
+          i === tokens.length - 1 && line[match.index + match[0].length] === '<'
+        if (opensPlaceholder && /[-_./:]$/.test(tokens[i])) continue
+        if (tokens[i].endsWith('...') && /[-_/]$/.test(target)) continue
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
         // Another directory or Makefile has its own targets.
