@@ -485,28 +485,36 @@ export type MakeReference = ExtractedCommand & {
 
 // Options of `make` that take the next word as their value.
 const OPTION_WITH_VALUE = new Set(
-  '-C -f -I -o -W --directory --file --makefile --include-dir --old-file --assume-old --what-if --new-file --assume-new --eval'.split(
+  '-C -E -f -I -o -W --directory --file --makefile --include-dir --old-file --assume-old --what-if --new-file --assume-new --eval'.split(
     ' ',
   ),
 )
-// Options that take the next word only when it is a number: `make -j 4 lint`.
-const OPTION_WITH_NUMBER = /^(?:-[a-zA-Z]*[jl]|--jobs|--load-average|--max-load)$/
-const NUMBER = /^\d+(?:\.\d+)?$/
+// Options that take the next word only when it looks like a number to make:
+// `make -j 4 lint`, but `make -j 4.5` builds `4.5`, and `make -l 4x` nothing.
+const OPTION_WITH_NUMBER: readonly (readonly [RegExp, RegExp])[] = [
+  [/^(?:-[a-zA-Z]*j|--jobs)$/, /^\d+$/],
+  [/^(?:-[a-zA-Z]*l|--load-average|--max-load)$/, /^[\d.]/],
+]
+// How many words of a `make` command are read to find the goal after its options.
+const MAX_COMMAND_WORDS = 40
 // Options that run another directory's or another file's Makefile:
 // `-C docs`, `-Cdocs`, `--directory=docs`, `-f docker.mk`, `--file=docker.mk`.
 const OTHER_DIRECTORY = /^(?:-C|--directory(?:=|$))/
 const FILE_OPTION = /^(?:-f|--(?:file|makefile)(?==|$))=?/
+/** Rules given on the command line, so the Makefile alone does not decide. */
+const EVAL_OPTION = /^(?:-E|--eval(?:=|$))/
 const DEFAULT_MAKEFILE = /^(?:\.\/)?(?:GNUmakefile|makefile|Makefile)$/
 
 /**
  * The Makefile the options before a target choose: '' for the default one,
  * the path for another (`-f docker.mk`, `--file=build/app.mk`), or null when
- * they change directory, or name no file or several, which cannot be checked.
+ * they change directory, name no file or several, or hold rules (`--eval`),
+ * which cannot be checked.
  */
 function chosenMakefile(options: readonly string[]): string | null {
   let chosen: string | undefined
   for (const [k, option] of options.entries()) {
-    if (OTHER_DIRECTORY.test(option)) return null
+    if (OTHER_DIRECTORY.test(option) || EVAL_OPTION.test(option)) return null
     const file = FILE_OPTION.exec(option)
     if (!file) continue
     const value = option.length > file[0].length ? option.slice(file[0].length) : options[k + 1]
@@ -514,6 +522,19 @@ function chosenMakefile(options: readonly string[]): string | null {
     chosen = DEFAULT_MAKEFILE.test(value) ? '' : value.replace(/^\.\//, '')
   }
   return chosen ?? ''
+}
+
+/** The index of the first word after the options, which may be past the end. */
+function afterOptions(words: readonly string[]): number {
+  let i = 0
+  while (i < words.length && words[i].startsWith('-')) {
+    const [option, next = ''] = [words[i], words[i + 1]]
+    const takesNext =
+      OPTION_WITH_VALUE.has(option) ||
+      OPTION_WITH_NUMBER.some(([name, value]) => name.test(option) && value.test(next))
+    i += takesNext ? 2 : 1
+  }
+  return i
 }
 
 // Words after "make" in prose: "make sure", "make it worthwhile".
@@ -528,6 +549,9 @@ const CHANGE_DIRECTORY = /(?:^|[\s`;&(|])cd\s+(?:--\s+)?["']?([\w.@-][\w.@/-]{0,
 // A directory named in inline code on the line: `deploy/operator/`, `python/`.
 const CODE_DIRECTORY = /`(\.?[\w@-][\w.@-]*(?:\/[\w.@-]+)*\/?)`/g
 const MAX_DIRS_PER_LINE = 8
+// The rest of a goal from its `<`: `<name>`, `<service name>`.
+const PLACEHOLDER = /^<[^\s<>](?:[^<>]*[^\s<>])?>/
+const MAX_PLACEHOLDER = 100
 const OUTSIDE_DIRECTORY = /`\.\.\/[\w.@-]|(?:^|[\s`;&(|])cd\s+["']?\.\.\//
 const NAMES_SIBLING = /`\.\.\/[\w.@-]/
 
@@ -721,19 +745,26 @@ export function extractMakeTargets(content: string): MakeReference[] {
           if (escapes || (sibling !== -1 && sibling < match.index)) continue
         }
         const tokens = match[1].trim().split(/\s+/)
-        let i = 0
-        while (i < tokens.length && tokens[i].startsWith('-')) {
-          const takesNext =
-            OPTION_WITH_VALUE.has(tokens[i]) ||
-            (OPTION_WITH_NUMBER.test(tokens[i]) && NUMBER.test(tokens[i + 1] ?? ''))
-          i += takesNext ? 2 : 1
+        let raw = match[0]
+        let i = afterOptions(tokens)
+        const nextWord = /\s+[^\s`'"&|;()<>]+/y
+        while (i >= tokens.length && tokens.length < MAX_COMMAND_WORDS) {
+          nextWord.lastIndex = match.index + raw.length
+          const next = nextWord.exec(line)
+          if (next === null) break
+          raw += next[0]
+          tokens.push(next[0].trim())
+          i = afterOptions(tokens)
         }
         const target = tokens[i] === undefined ? undefined : withoutTrailingPunctuation(tokens[i])
         if (!target || target.includes('=') || !TOKEN.test(target)) continue
-        // `make test-<name>` and `make test-...` stand for several targets.
-        const opensPlaceholder =
-          i === tokens.length - 1 && line[match.index + match[0].length] === '<'
-        if (opensPlaceholder && /[-_./:]$/.test(tokens[i])) continue
+        // `make test-<name>` and `make test-...` stand for several targets, while
+        // `make test-<in.txt` reads its input from a file.
+        const isPlaceholder =
+          i === tokens.length - 1 &&
+          /[-_./:]$/.test(tokens[i]) &&
+          PLACEHOLDER.test(line.slice(match.index + raw.length).slice(0, MAX_PLACEHOLDER))
+        if (isPlaceholder) continue
         if (tokens[i].endsWith('...') && /[-_/]$/.test(target)) continue
         // In a fenced block "make changes" is a command; in prose it is English.
         if (!inFence && MAKE_PROSE.has(target.toLowerCase())) continue
@@ -746,7 +777,7 @@ export function extractMakeTargets(content: string): MakeReference[] {
         const dirs = [...new Set([...(changedTo ? [changedTo] : []), ...codeDirs])]
         const ref: MakeReference = {
           script: target,
-          raw: match[0].trim(),
+          raw: raw.trim(),
           line: idx + 1,
           dirs,
           column: match.index,

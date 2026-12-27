@@ -106,7 +106,13 @@ type OpenRule = {
   written: string
   terminal: boolean
   recipe: string[]
+  /** How many rules came before it, and before the branch of a conditional it is in. */
+  order: number
+  branchStart: number
 }
+
+/** A branch of a conditional: the names it sets and how many rules came before it. */
+type Branch = { names: Set<string>; start: number }
 
 type State = {
   parsed: ParsedMakefile
@@ -116,8 +122,10 @@ type State = {
   variables: Map<string, Variable>
   /** Variables set with `override`, which later assignments without it do not change. */
   overridden: Set<string>
-  /** Names set in each open conditional; which branch make takes is not known. */
-  conditionals: Set<string>[]
+  /** The open conditionals; which branch make takes is not known. */
+  conditionals: Branch[]
+  /** How many rules were read. */
+  rules: number
   defines: Map<string, string[]>
   /** The text of each `define` that no `$(eval …)` was seen to read. */
   unevaluated: Set<string[]>
@@ -329,7 +337,7 @@ function assign(
     return
   }
   if (name === 'VPATH') state.unread = true
-  state.conditionals.at(-1)?.add(name)
+  state.conditionals.at(-1)?.names.add(name)
   state.defines.delete(name)
   if (EVAL.test(text)) state.variablesEvaluate = true
   const known = state.variables.get(name)
@@ -402,6 +410,8 @@ function readRule(state: State, line: string): boolean {
     written: '',
     terminal,
     recipe: [],
+    order: state.rules++,
+    branchStart: state.conditionals.at(-1)?.start ?? 0,
   }
   state.rule = rule
   const setsVariable = VARIABLE_AFTER_COLON.test(rest)
@@ -477,8 +487,10 @@ function closeRule(state: State): void {
   }
   // A rule takes the place of the first one with the same prerequisites and
   // one of its patterns as the only target; without a recipe it cancels it.
+  // Inside a conditional it may not, unless the first one is in the same branch.
   const replaced = state.implicit.findIndex(
     (old) =>
+      old.order >= rule.branchStart &&
       old.written === written &&
       old.patterns.every((p) => p === old.patterns[0]) &&
       patterns.includes(old.patterns[0]),
@@ -511,13 +523,15 @@ function finish(state: State): ParsedMakefile {
       parsed.patterns.push({ target, prerequisites, ...(terminal ? { terminal } : {}) })
     }
   }
-  // Which of several match-anything rules make takes is not worked out.
-  if (catchAlls.length === 1 && catchAlls[0].patterns.length === 1) {
-    const { prerequisites, terminal, recipe } = catchAlls[0]
+  // Which of several match-anything rules make takes is not worked out, except
+  // that only one of the branches of a conditional has it.
+  const alternatives = catchAlls.every(
+    ({ patterns, written }) => patterns.length === 1 && written === catchAlls[0].written,
+  )
+  for (const { prerequisites, terminal, recipe } of alternatives ? catchAlls : []) {
     const goals = catchAllGoals(recipe)
-    if (goals !== null) {
-      parsed.catchAll = { prerequisites, ...(terminal ? { terminal } : {}), ...goals }
-    }
+    if (goals === null) continue
+    parsed.catchAll ??= { prerequisites, ...(terminal ? { terminal } : {}), ...goals }
   }
   for (const [name, literal] of state.variableTargets) {
     if (parsed.targets.has(name)) continue
@@ -592,6 +606,7 @@ export function* readMakefile(text: string): Generator<MakeInclude, ParsedMakefi
     variables: new Map(),
     overridden: new Set(),
     conditionals: [],
+    rules: 0,
     defines: new Map(),
     unevaluated: new Set(),
     recipePrefix: '\t',
@@ -726,7 +741,7 @@ function setUnresolved(state: State): void {
 }
 
 function* readDirective(state: State, word: string, rest: string, depth: number): Reading {
-  if (word.startsWith('if')) state.conditionals.push(new Set())
+  if (word.startsWith('if')) state.conditionals.push({ names: new Set(), start: state.rules })
   else if (word === 'else' || word === 'endif') endBranch(state, word === 'endif')
   else {
     closeRule(state)
@@ -745,9 +760,12 @@ function* readDirective(state: State, word: string, rest: string, depth: number)
 /** After a branch, a variable it set has a value only if make took the branch. */
 function endBranch(state: State, closes: boolean): void {
   const branch = state.conditionals.at(-1)
-  for (const name of branch ?? []) state.variables.set(name, UNKNOWN_VALUE)
-  branch?.clear()
+  for (const name of branch?.names ?? []) state.variables.set(name, UNKNOWN_VALUE)
   if (closes) state.conditionals.pop()
+  else if (branch !== undefined) {
+    branch.names.clear()
+    branch.start = state.rules
+  }
 }
 
 /** Skips the `define` at `start`, whose lines are text and no rules; returns its last line. */
@@ -763,7 +781,7 @@ function readDefine(state: State, lines: readonly string[], start: number): numb
   if (name !== undefined && (override || !state.overridden.has(name))) {
     if (override) state.overridden.add(name)
     const inBranch = state.conditionals.at(-1)
-    inBranch?.add(name)
+    inBranch?.names.add(name)
     state.variables.set(name, UNKNOWN_VALUE)
     const body = lines.slice(start + 1, end)
     const other = state.defines.get(name)
@@ -977,7 +995,7 @@ function* readReferences(state: State, references: readonly Reference[], depth: 
 /** How often and in which order evaluated text sets a variable is not worked out. */
 function forgetAssigned(state: State): void {
   for (const name of state.assigned ?? []) {
-    state.conditionals.at(-1)?.add(name)
+    state.conditionals.at(-1)?.names.add(name)
     state.variables.set(name, UNKNOWN_VALUE)
     state.defines.delete(name)
   }

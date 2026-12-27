@@ -28,9 +28,11 @@ export type PathIndex = {
   /**
    * Paths a repo-relative pattern with `*` and `?` in its segments matches,
    * sorted, at most `limit`. As in a shell, a wildcard does not match a
-   * leading dot. Symlinked directories are not entered.
+   * leading dot. Not `complete` when there may be others: the pattern is over
+   * a limit, or it leads into something the walk did not enter, such as a
+   * symlinked directory.
    */
-  matching(pattern: string, limit: number): Promise<string[]>
+  matching(pattern: string, limit: number): Promise<{ paths: string[]; complete: boolean }>
   /**
    * Whether the repo-relative `/`-separated path exists, as far as the index
    * can tell without touching the disk. 'unknown' when the walk did not cover
@@ -218,15 +220,18 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
       return found
     },
     async matching(pattern, limit) {
-      const { all } = await load()
+      const { all, links, complete: walked } = await load()
       const names = await loadNames()
+      let complete = walked
       let candidates = 0
       let dirs = ['']
       for (const segment of pattern.split('/')) {
         const wildcard = /[*?]/.test(segment)
-        if (wildcard && segment.length > MAX_WILDCARD_SEGMENT) return []
+        if (wildcard && segment.length > MAX_WILDCARD_SEGMENT) return { paths: [], complete: false }
+        if (SKIPPED_DIRECTORIES.has(segment)) complete = false
         const next: string[] = []
         for (const dir of dirs) {
+          if (links.has(dir)) complete = false
           const matches = !wildcard
             ? [segment]
             : (names.get(dir) ?? []).filter(
@@ -236,10 +241,11 @@ export function createPathIndex(repoPath: string, maxPaths = MAX_INDEXED_PATHS):
         }
         dirs = next
       }
-      return dirs
-        .filter((rel) => all.has(rel))
-        .sort()
-        .slice(0, limit)
+      const found = dirs.filter((rel) => all.has(rel)).sort()
+      return {
+        paths: found.slice(0, limit),
+        complete: complete && candidates <= MAX_WILDCARD_CANDIDATES && found.length <= limit,
+      }
     },
   }
 }

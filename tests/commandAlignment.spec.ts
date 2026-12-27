@@ -1373,6 +1373,34 @@ describe('make targets that GNU make runs (#131)', () => {
       ['t-x', 'u-x', 'v-x'],
     ],
     [
+      'pattern rules without a recipe in another branch of a conditional, or only in one',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nelse\na-%:\nendif\nifdef CI\nb-%:\nelse\nb-%: ;\nendif\n' +
+          'c-%: ;\nifdef CI\nc-%:\nendif\nifdef CI\nd-%: ;\nelse ifdef X\nd-%:\nendif\n',
+      },
+      ['a-x', 'b-x', 'c-x', 'd-x'],
+      ['e-x'],
+    ],
+    [
+      'pattern rules without a recipe in the same branch or after the conditional',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nifdef X\nendif\na-%:\nendif\nifdef CI\nb-%: ;\nendif\nb-%:\nc-%: ;\n',
+      },
+      ['c-x'],
+      ['a-x', 'b-x'],
+    ],
+    [
+      'a match-anything rule in each branch of a conditional',
+      {
+        Makefile: 'ifdef CI\n%:\n\techo $@\nelse\n%:\n\t$(MAKE) -C build $@\nendif\n',
+        'build/Makefile': 'foo: ;\n',
+      },
+      ['foo'],
+      ['fooo'],
+    ],
+    [
       'a double-colon pattern rule, whose prerequisite no pattern rule builds',
       {
         Makefile:
@@ -1559,12 +1587,32 @@ describe('make targets that GNU make runs (#131)', () => {
     ])
   })
 
-  it.each(['make lnt<br>', 'make lnt</code>', 'make lnt<<EOF', 'make lnt< in', 'make lnt<file>'])(
-    'checks a goal that a `<` ends: %s',
-    (command) => {
-      expect(extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`)[0]?.script).toBe('lnt')
-    },
-  )
+  it('accepts a name with only a variable when a wildcard include is not looked up', async () => {
+    const dir = 'm'.repeat(70)
+    await write('AGENTS.md', 'Run `make prod` and `make prdo`.\n')
+    await write('mk/a.mk', 'prod: ;\n')
+    await write(`${dir}/a.mk`, 'prod: ;\n')
+    await fs.symlink(path.join(tmpDir, 'mk'), path.join(tmpDir, 'linked'))
+    for (const pattern of [`${dir}*/a.mk`, 'linked/*.mk']) {
+      await write('Makefile', `include ${pattern}\nprod: ENV=production\n`)
+      expect(await makeIssues()).toEqual([
+        'AGENTS.md:1 Instruction references missing make target: "prdo"',
+      ])
+    }
+    await write('Makefile', '-include gone/*.mk\nprod: ENV=production\n')
+    expect(await makeIssues()).toHaveLength(2)
+  })
+
+  it.each([
+    'make lnt<br>',
+    'make lnt</code>',
+    'make lnt<<EOF',
+    'make lnt< in',
+    'make lnt<file>',
+    'make lnt<in.txt',
+  ])('checks a goal that a `<` ends: %s', (command) => {
+    expect(extractMakeTargets(`\`\`\`sh\n${command}\n\`\`\`\n`)[0]?.script).toBe('lnt')
+  })
 
   it('reads the goal after options that take a value, and no placeholders', () => {
     const goals = (command: string) =>
@@ -1574,6 +1622,10 @@ describe('make targets that GNU make runs (#131)', () => {
       '-kj 4',
       '--jobs 4',
       '-l 2.5',
+      '-l .5',
+      '-kl 5.',
+      '--max-load .5',
+      '-l',
       '-j',
       '-I inc',
       '-o old',
@@ -1581,14 +1633,28 @@ describe('make targets that GNU make runs (#131)', () => {
     ]) {
       expect(goals(`make ${options} lint`)).toEqual(['lint'])
     }
+    expect(goals('make -j 4 -I inc lint test')).toEqual(['lint'])
+    expect(goals('make -k -s -B -j 4 -o a -W b -l .5 lint')).toEqual(['lint'])
+    expect(goals('make -j 4 -I inc && make -s lint')).toEqual(['lint'])
+    expect(goals(`make ${'-k '.repeat(100_000)}lint`)).toEqual([])
+    // Make takes these for goals.
+    expect(goals('make -j .5 lint')).toEqual(['.5'])
+    expect(goals('make -j 4.5 lint')).toEqual(['4.5'])
     expect(goals('make test-<name>')).toEqual([])
     expect(goals('make test-...')).toEqual([])
+    expect(goals('make test-<service name>')).toEqual([])
+    expect(goals('make test-<in.txt')).toEqual(['test-'])
+    expect(goals('make test-<in.txt >out.txt')).toEqual(['test-'])
     expect(goals('make build/<name>')).toEqual([])
     expect(goals('make build:<name>')).toEqual([])
     expect(goals('make lint...')).toEqual(['lint'])
     expect(goals('make lint < input')).toEqual(['lint'])
     // Make reads both files, so neither alone decides.
     expect(goals('make -f a.mk -f b.mk lint')).toEqual([])
+    // The command line may hold the rule.
+    expect(goals('make --eval lint:all lint')).toEqual([])
+    expect(goals('make --eval=lint:all lint')).toEqual([])
+    expect(goals('make -E lint:all lint')).toEqual([])
   })
 
   const many = (text: string, n: number) => text.repeat(n)
@@ -1863,6 +1929,18 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(await missing(rules.length + 20)).toEqual([all[0]])
     expect(await missing(rules.length)).toEqual([])
     expect(await missing(0)).toEqual([])
+  })
+
+  it('counts the bytes of a Makefile, not its characters', async () => {
+    const makefile = '#éééé\nall: ;\n'
+    await write('Makefile', makefile)
+    await write('AGENTS.md', 'Run `make gone`.\n')
+    const issues = async (makefileText: number) =>
+      (await auditRepoWithin({ makefileText }, tmpDir)).issues.filter(
+        (i) => i.category === 'command-alignment',
+      )
+    expect(await issues(17)).toHaveLength(1)
+    expect(await issues(makefile.length)).toEqual([])
   })
 
   it('stops at two levels of includes', () => {

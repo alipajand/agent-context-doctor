@@ -25,7 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the [Keep a 
   - Pattern rules with variables or wildcards in their prerequisites (`gen-%: $(SPEC_DIR)/%.yaml`), prerequisites that other pattern rules build, or a comment before the recipe.
   - `make html` and the other built-in builders of a Sphinx docs Makefile (`%: Makefile` with `sphinx-build -M $@`), and goals of a match-anything rule that only forwards to another directory (`$(MAKE) -C build $@`) when the Makefile there builds them. Any other match-anything rule still counts for nothing.
   - Targets with a leading dot or `./` or with characters such as `@` and `\:`, and Makefiles that set `.RECIPEPREFIX`.
-  - `make -j 4 lint`, which was reported as a missing target "4", and the same for `-l`, `-I`, `-o` and `-W`; `make test-<name>` and `make test-...` are placeholders (`make lint<br>` is still checked), and a command with several `-f` files is not checked.
+  - `make -j 4 lint`, which was reported as a missing target "4", and the same for `-l`, `-I`, `-o` and `-W`; `make test-<name>` and `make test-...` are placeholders (`make lint<br>` and the input redirection `make lint <file` are still checked), the goal is found after any options (`make -j 4 -I inc lint`), and a command with several `-f` files or with `--eval` is not checked.
 
   An audit reads at most 64 MiB of Makefile text, counting a file each time a Makefile includes it; `make` commands that need a Makefile past that are not checked.
 

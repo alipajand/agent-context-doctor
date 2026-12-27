@@ -34,14 +34,31 @@ describe('createPathIndex', () => {
     }
     await fs.symlink(path.join(tmpDir, 'mk'), path.join(tmpDir, 'mods/z'))
     const index = createPathIndex(tmpDir)
-    expect(await index.matching('mk/*.mk', 10)).toEqual(['mk/a.mk', 'mk/b.mk'])
-    expect(await index.matching('mk/*.mk', 1)).toEqual(['mk/a.mk'])
-    expect(await index.matching('m?/*a*k', 10)).toEqual(['mk/a.mk'])
-    expect(await index.matching('mk/.*.mk', 10)).toEqual(['mk/.c.mk'])
-    expect(await index.matching('mods/*/*.mk', 10)).toEqual(['mods/x/r.mk', 'mods/y/s.mk'])
-    expect(await index.matching('mods/*/r.mk', 10)).toEqual(['mods/x/r.mk'])
-    expect(await index.matching('*/', 10)).toEqual([])
-    expect(await index.matching('nope/*.mk', 10)).toEqual([])
+    const matching = async (pattern: string, limit: number) =>
+      (await index.matching(pattern, limit)).paths
+    expect(await matching('mk/*.mk', 10)).toEqual(['mk/a.mk', 'mk/b.mk'])
+    expect(await matching('mk/*.mk', 1)).toEqual(['mk/a.mk'])
+    expect(await matching('m?/*a*k', 10)).toEqual(['mk/a.mk'])
+    expect(await matching('mk/.*.mk', 10)).toEqual(['mk/.c.mk'])
+    expect(await matching('mods/*/*.mk', 10)).toEqual(['mods/x/r.mk', 'mods/y/s.mk'])
+    expect(await matching('mods/*/r.mk', 10)).toEqual(['mods/x/r.mk'])
+    expect(await matching('*/', 10)).toEqual([])
+    expect(await matching('nope/*.mk', 10)).toEqual([])
+  })
+
+  it('says when a wildcard pattern may match more than it lists', async () => {
+    for (const rel of ['mk/a.mk', 'mk/b.mk', 'node_modules/m/a.mk']) await write(rel)
+    await fs.symlink(path.join(tmpDir, 'mk'), path.join(tmpDir, 'linked'))
+    const complete = async (pattern: string, limit: number, maxPaths?: number) =>
+      (await createPathIndex(tmpDir, maxPaths).matching(pattern, limit)).complete
+    expect(await complete('mk/*.mk', 2)).toBe(true)
+    expect(await complete('nope/*.mk', 2)).toBe(true)
+    expect(await complete('mk/*.mk', 1)).toBe(false)
+    expect(await complete('mk/*.mk', 2, 1)).toBe(false)
+    expect(await complete(`mk/${'*'.repeat(65)}`, 2)).toBe(false)
+    expect(await complete('linked/*.mk', 2)).toBe(false)
+    expect(await complete('*/a.mk', 9)).toBe(false)
+    expect(await complete('node_modules/*/a.mk', 2)).toBe(false)
   })
 
   it('finds names and suffixes, and tells directories from files', async () => {

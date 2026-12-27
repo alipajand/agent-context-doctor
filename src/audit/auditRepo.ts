@@ -532,7 +532,7 @@ async function readMakefileAt(
 ): Promise<ParsedMakefile | null> {
   const content = await read(rel)
   if (content === '') return null
-  access.text.left -= content.length
+  access.text.left -= Buffer.byteLength(content)
   if (access.text.left < 0) return INCOMPLETE
   const named: number[] = [0, 0]
   const matched: number[] = [0, 0]
@@ -549,11 +549,13 @@ async function readMakefileAt(
         texts.push(null)
       } else if (/[*?]/.test(included)) {
         const left = MAX_MAKE_INCLUDES - matched[depth]
-        const files =
-          ++wildcards > MAX_MAKE_INCLUDE_WILDCARDS ? [] : await access.matching(included, left + 1)
-        for (const file of files.slice(0, left)) texts.push(await readIncluded(file))
-        matched[depth] += Math.min(files.length, left)
-        if (files.length > left || wildcards > MAX_MAKE_INCLUDE_WILDCARDS) texts.push(null)
+        const { paths, complete } =
+          ++wildcards > MAX_MAKE_INCLUDE_WILDCARDS
+            ? { paths: [], complete: false }
+            : await access.matching(included, left)
+        for (const file of paths) texts.push(await readIncluded(file))
+        matched[depth] += paths.length
+        if (!complete) texts.push(null)
       } else if (++lookups > MAX_MAKE_INCLUDE_NAMES || named[depth] >= MAX_MAKE_INCLUDES) {
         texts.push(null)
       } else {
@@ -563,7 +565,7 @@ async function readMakefileAt(
         texts.push(text)
       }
     }
-    for (const text of texts) access.text.left -= text?.length ?? 0
+    for (const text of texts) access.text.left -= Buffer.byteLength(text ?? '')
     if (access.text.left < 0) return INCOMPLETE
     step = steps.next(texts)
   }
@@ -697,8 +699,8 @@ async function builtByRule(
     if (path.posix.isAbsolute(need) || escapesRoot(rel)) return false
     if (/[*?]/.test(need)) {
       work.left -= WILDCARD_WORK
-      const [match] = await access.matching(rel, 1)
-      return match !== undefined && access.exists(match)
+      const { paths, complete } = await access.matching(rel, 1)
+      return paths.length === 0 ? !complete : access.exists(paths[0])
     }
     if (await access.exists(rel)) return true
     if (used === null || used.length >= MAX_PATTERN_CHAIN) return false
