@@ -59,6 +59,19 @@ describe('createPathIndex', () => {
     expect(await complete('linked/*.mk', 2)).toBe(false)
     expect(await complete('*/a.mk', 9)).toBe(false)
     expect(await complete('node_modules/*/a.mk', 2)).toBe(false)
+    expect(await complete('node_*/*/a.mk', 20)).toBe(false)
+    expect(await complete('mk/node_m?dules/a.mk', 2)).toBe(false)
+    expect(await complete('.g*/a.mk', 2)).toBe(false)
+  })
+
+  it('counts a skipped directory that a bare `*` matches only where there is one', async () => {
+    for (const rel of ['mk/a.mk', 'web/x/a.mk', 'web/node_modules/a.mk']) await write(rel)
+    const complete = async (pattern: string) =>
+      (await createPathIndex(tmpDir).matching(pattern, 9)).complete
+    expect(await complete('*/a.mk')).toBe(true)
+    expect(await complete('mk/*/a.mk')).toBe(true)
+    expect(await complete('web/*/a.mk')).toBe(false)
+    expect(await complete('*/*/a.mk')).toBe(false)
   })
 
   it('finds names and suffixes, and tells directories from files', async () => {

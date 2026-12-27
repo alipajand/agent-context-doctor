@@ -21,8 +21,11 @@ export type ParsedMakefile = {
   targets: Set<string>
   /** Pattern rules that can build a target, except the match-anything `%`. */
   patterns: MakePatternRule[]
-  /** The match-anything rule, only when its recipe names the goals it builds. */
-  catchAll?: MakeCatchAll
+  /**
+   * The match-anything rule, only when its recipe names the goals it builds:
+   * one for each branch of a conditional that has it, of which make takes one.
+   */
+  catchAlls?: MakeCatchAll[]
   /**
    * Names that are only given a variable (`prod: ENV=production`). They have
    * no rule in the Makefile, but make's built-in rules may build them.
@@ -822,16 +825,19 @@ function closeRule(state: State): void {
   // A rule takes the place of the first one with the same prerequisites and
   // one of its patterns as the only target; without a recipe it cancels it.
   // Inside a conditional it may not, unless the first one is in the same branch.
-  const replaced = state.implicit.findIndex(
-    (old) =>
-      old.order >= rule.branchStart &&
-      old.written === written &&
-      old.patterns.every((p) => p === old.patterns[0]) &&
-      patterns.includes(old.patterns[0]),
-  )
-  if (replaced !== -1) {
-    state.implicitTargets -= state.implicit[replaced].patterns.length
-    state.implicit.splice(replaced, 1)
+  const isReplaced = (old: OpenRule): boolean =>
+    old.order >= rule.branchStart &&
+    old.written === written &&
+    old.patterns.every((p) => p === old.patterns[0]) &&
+    patterns.includes(old.patterns[0])
+  const pattern = state.implicit.find(isReplaced)?.patterns[0]
+  if (pattern !== undefined) {
+    // More than one only from branches of a conditional, of which make took one.
+    state.implicit = state.implicit.filter((old) => {
+      if (!isReplaced(old) || old.patterns[0] !== pattern) return true
+      state.implicitTargets -= old.patterns.length
+      return false
+    })
   }
   if (recipe.length === 0) return
   state.implicitTargets += patterns.length
@@ -865,7 +871,8 @@ function finish(state: State): ParsedMakefile {
   for (const { prerequisites, terminal, recipe } of alternatives ? catchAlls : []) {
     const goals = catchAllGoals(recipe)
     if (goals === null) continue
-    parsed.catchAll ??= { prerequisites, ...(terminal ? { terminal } : {}), ...goals }
+    parsed.catchAlls ??= []
+    parsed.catchAlls.push({ prerequisites, ...(terminal ? { terminal } : {}), ...goals })
   }
   for (const [name, literal] of state.variableTargets) {
     if (parsed.targets.has(name)) continue

@@ -847,7 +847,7 @@ describe('make targets that GNU make runs (#131)', () => {
 
   it('counts the match-anything rule only when its recipe names its goals', () => {
     const none = { targets: new Set(), patterns: [], variableTargets: [] }
-    const catchAll = (text: string) => readAlone(text).catchAll
+    const catchAll = (text: string) => readAlone(text).catchAlls?.[0]
     expect(catchAll('%:\n\t@$(MAKE) -C sub $@\n')).toEqual({ prerequisites: [], forwardTo: 'sub' })
     expect(catchAll('%:\n\tcd sub && ${MAKE} -s "$@"\n')?.forwardTo).toBe('sub')
     expect(catchAll('%: Makefile\n\t@uv run sphinx-build -M $@ . _build\n')).toEqual({
@@ -1392,6 +1392,30 @@ describe('make targets that GNU make runs (#131)', () => {
       ['a-x', 'b-x'],
     ],
     [
+      'pattern rules in both branches of a conditional that a rule without a recipe cancels',
+      {
+        Makefile:
+          'ifdef CI\na-%: ;\nelse\na-%: ;\nendif\na-%:\n' +
+          'ifdef CI\nb-%: ;\nelse\nb-%: ;\nendif\nifdef X\nb-%:\nendif\n' +
+          'ifdef CI\nc-%: ;\nelse\nc-%: ;\nendif\nc-%:\nc-%: ;\n',
+      },
+      ['b-x', 'c-x'],
+      ['a-x'],
+    ],
+    [
+      'rules in the branches of a conditional that forward to different directories',
+      {
+        Makefile:
+          'ifdef CI\n%:\n\t$(MAKE) -C ci $@\nelse ifdef X\n%:\n\t$(MAKE) -C x $@\n' +
+          'else\n%:\n\t$(MAKE) -C local $@\nendif\n',
+        'ci/Makefile': 'foo: ;\n',
+        'x/Makefile': 'baz: ;\n',
+        'local/Makefile': 'bar: ;\n',
+      },
+      ['foo', 'bar', 'baz'],
+      ['fooo'],
+    ],
+    [
       'a match-anything rule in each branch of a conditional',
       {
         Makefile: 'ifdef CI\n%:\n\techo $@\nelse\n%:\n\t$(MAKE) -C build $@\nendif\n',
@@ -1811,6 +1835,52 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(await makeIssues()).toHaveLength(2)
   })
 
+  it('accepts a name with only a variable when a wildcard include may match node_modules', async () => {
+    await write('AGENTS.md', 'Run `make prod` and `make prdo`.\n')
+    await write('node_modules/m/a.mk', 'prod: ;\n')
+    for (const pattern of ['node_*/*/a.mk', '*/m/a.mk']) {
+      await write('Makefile', `include ${pattern}\nprod: ENV=production\n`)
+      expect(await makeIssues()).toEqual([
+        'AGENTS.md:1 Instruction references missing make target: "prdo"',
+      ])
+    }
+  })
+
+  it.each([
+    ['a file the option names', 'make olint -f other.mk'],
+    ['a file a cluster of options names', 'make olint -skf other.mk'],
+    ['a file before the target', 'make -kf other.mk olint'],
+    ['a quoted file', 'make olint V="a b" --file="other.mk"'],
+    ['a file that may be generated', 'make lint -f build/gen.mk'],
+    ['a file a variable names', 'make lint -f $FILE'],
+    ['another directory', 'make dlint -s -C docs'],
+    ['another directory in a cluster', 'make dlint -kCdocs'],
+  ])('reads options after the target or in a cluster: %s', async (_name, command) => {
+    await write('Makefile', 'lint: ;\n')
+    await write('other.mk', 'olint: ;\n')
+    await write('docs/Makefile', 'dlint: ;\n')
+    await write('AGENTS.md', `Run \`${command}\`.\n`)
+    expect(await makeIssues()).toEqual([])
+  })
+
+  it.each([
+    ['make olint -f other.mk -C docs && make lnt', 'lnt'],
+    ['make lnt -f other.mk', 'lnt'],
+    ['make lnt -s -f Makefile', 'lnt'],
+    ['make lnt -k -j 4', 'lnt'],
+    ['make lnt # not -C docs', 'lnt'],
+    ['make lnt; git -C docs status', 'lnt'],
+    ['make lnt -- -C docs', 'lnt'],
+    ['make -kf other.mk lint', 'lint'],
+  ])('still checks the target of `%s`', async (command, target) => {
+    await write('Makefile', 'lint: ;\n')
+    await write('other.mk', 'olint: ;\n')
+    await write('AGENTS.md', `Run \`${command}\`.\n`)
+    expect(await makeIssues()).toEqual([
+      `AGENTS.md:1 Instruction references missing make target: "${target}"`,
+    ])
+  })
+
   it.each([
     'make lnt<br>',
     'make lnt</code>',
@@ -1851,6 +1921,12 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(goals('make test-<name>')).toEqual([])
     expect(goals('make test-...')).toEqual([])
     expect(goals('make test-<service name>')).toEqual([])
+    expect(goals('make test-< name>')).toEqual(['test-'])
+    expect(goals('make test-<name >')).toEqual(['test-'])
+    expect(goals('make test-<>')).toEqual(['test-'])
+    expect(goals('make test-<<name>')).toEqual(['test-'])
+    expect(goals(`make test-<${'x'.repeat(98)}>`)).toEqual([])
+    expect(goals(`make test-<${'x'.repeat(99)}>`)).toEqual(['test-'])
     expect(goals('make test-<in.txt')).toEqual(['test-'])
     expect(goals('make test-<in.txt >out.txt')).toEqual(['test-'])
     expect(goals('make build/<name>')).toEqual([])
@@ -1863,6 +1939,20 @@ describe('make targets that GNU make runs (#131)', () => {
     expect(goals('make --eval lint:all lint')).toEqual([])
     expect(goals('make --eval=lint:all lint')).toEqual([])
     expect(goals('make -E lint:all lint')).toEqual([])
+    expect(goals('make -kE lint:all lint')).toEqual([])
+    expect(goals('make -sElint:all lint')).toEqual([])
+    expect(goals('make -s -k -B -n lint --eval=lint:')).toEqual([])
+    expect(goals('make lint -k -E "lint: ;"')).toEqual([])
+    // The rest of the word is the value of an option that takes one.
+    expect(goals('make -fE lint')).toEqual(['lint'])
+    expect(goals('make -kIE lint')).toEqual(['lint'])
+    expect(goals('make -kf docker.mk lint')).toEqual(['lint'])
+    expect(goals('make -kI inc lint')).toEqual(['lint'])
+    expect(goals('make -ko 4 lint')).toEqual(['lint'])
+    expect(goals('make -lj 4')).toEqual(['4'])
+    expect(goals('make -kC docs lint')).toEqual([])
+    expect(goals('make lint -C docs')).toEqual([])
+    expect(goals('make lint -j 4 test')).toEqual(['lint'])
   })
 
   const many = (text: string, n: number) => text.repeat(n)
